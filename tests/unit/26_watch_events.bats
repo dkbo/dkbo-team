@@ -287,3 +287,68 @@ kill_watchers() { pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true; }
   [ "$ok" = 1 ] || { cat "$(ewlog)" >&2; false; }
   grep -Eq "^[0-9T:-]+ signal TERM events pid $p\$" "$(ewlog)"
 }
+
+# --- AC6：事件路徑的審批寬限（同 09_watch，事件命中不得在寬限內搶先通知）---
+as_claude() { # AGENT — 登記成 claude，並讓夾具的 claude kind 有 150 秒寬限（不 sleep，改標記時間戳）
+  echo "2026-09-10T10:00 spawn $1 (claude M)" >> "$d/process.md"
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+}
+aged() { echo $(( $(date +%s) - $1 )); }
+hit() { printf '{"id":"cli:pane:wait-output","result":{"matched_line":"Do you want","pane_id":"wC:p3"}}\n' > "$HERDR_STUB_RESPONSES/pane_wait-output.json"; }
+
+@test "AC6 events: claude 員工命中審批，第一次只記標記、不通知" {
+  as_claude login-qa; hit; screen 'Do you want to proceed?\n❯ 1. Yes'
+  dk-watch --events --once
+  [ -f "$d/.blocked/login-qa" ]
+  refute_grep '^notification show' "$HERDR_STUB_LOG"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+  refute_grep 'blocked login-qa' "$d/process.md"
+}
+@test "AC6 events: 寬限內再命中仍不通知；超過寬限通知恰好一次" {
+  as_claude login-qa; hit; screen 'Do you want to proceed?\n❯ 1. Yes'
+  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
+  dk-watch --events --once
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+  aged 200 > "$d/.blocked/login-qa"
+  dk-watch --events --once; dk-watch --events --once
+  [ "$(grep -c '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG")" -eq 1 ]
+  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批' "$HERDR_STUB_LOG")" -eq 1 ]
+}
+@test "AC6 events: 寬限內畫面已恢復（訂閱沒命中）刪標記並記 block self-cleared" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
+  HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
+  [ ! -f "$d/.blocked/login-qa" ]
+  grep -Eq ' block self-cleared login-qa (19|2[0-9])s$' "$d/process.md"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+}
+@test "AC6 events: 訂閱沒命中但畫面讀不到時不誤記自解" {
+  as_claude login-qa
+  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
+  HERDR_STUB_MISSING="login-qa" HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once   # agent read 回 agent_not_found
+  [ -f "$d/.blocked/login-qa" ]
+  refute_grep 'block self-cleared' "$d/process.md"
+}
+@test "AC6 events: codex（agy）員工命中審批照舊當場通知" {
+  hit; screen 'Requesting permission for:\nRun this command?'
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"   # 夾具裡 login-qa 是 agy，沒有寬限
+  dk-watch --events --once
+  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批$' "$HERDR_STUB_LOG"
+}
+
+# --- AC6 複看修復：herdr 仍回 blocked 時，訂閱逾時不能把輪詢的標記當自解清掉 ---
+@test "AC6 events: herdr 仍回 blocked、畫面沒命中字樣：訂閱逾時不清標記、不記 self-cleared" {
+  as_claude login-qa; screen 'thinking...'
+  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
+  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
+  HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
+  [ -f "$d/.blocked/login-qa" ]
+  refute_grep 'block self-cleared' "$d/process.md"
+}
+@test "AC6 events: 同條件 herdr 不再 blocked 才算自解（對照上一條）" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
+  HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
+  [ ! -f "$d/.blocked/login-qa" ]
+  grep -Eq ' block self-cleared login-qa (99|10[0-9])s$' "$d/process.md"
+}

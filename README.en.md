@@ -107,8 +107,9 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   skills/             init, add-role, plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE
   roles/  kinds/      role files; flag mappings per AI CLI
+  hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
   bin/  lib/          dk-* scripts and shared functions
   templates/          brief, slice, state, report and chore templates
   tasks/<date-short>/ all memory for one task

@@ -107,8 +107,9 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   skills/             init、add-role，與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
+  hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
   bin/  lib/          dk-* 腳本與共用函式
   templates/          brief、切片、state、report、chore 範本
   tasks/<日期-短名>/  一個任務的全部記憶

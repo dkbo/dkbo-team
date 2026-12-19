@@ -71,6 +71,7 @@ fi
 # CLI 那側的 session 顯示名：pane 上看到的是 <任務>-<角色>，不是 CLI 自己取的標題（領導已經是 dk/<short>）。
 # 名字合 [a-z0-9_-]、不含空白，可以跟 $args 一起不加引號展開。codex、agy 沒有對應旗標，回空字串。
 dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args="$args $sess"
+guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard；dk-leader 不接
 brief_for="$dir/brief.md"; [ -f "$dir/briefs/$sname.md" ] && brief_for="$dir/briefs/$sname.md"
 report="$dir/state/$sname.report.md"
 

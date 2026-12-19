@@ -10,7 +10,7 @@ teardown() { teardown_project; }
   [[ "$split" == *"--env DK_TASK_DIR=$d"* ]]; [[ "$split" == *"--env DK_ROLE=frontend"* ]]
   [[ "$split" == *"--env DK_AGENT=login-frontend-cart"* ]]; [[ "$split" == *"--env DK_LEADER=leader-login"* ]]
   [[ "$split" == *"--env DK_ISOLATED=0"* ]]
-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart$' "$HERDR_STUB_LOG"
+  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
   p=$(grep '^agent prompt login-frontend-cart' "$HERDR_STUB_LOG")
   [[ "$p" == *"$DK_ROOT/roles/frontend.md"* ]]; [[ "$p" == *"$d/brief.md"* ]]; [[ "$p" == *"$d/state/frontend-cart.report.md"* ]]
   [[ "$p" == *"$d/state/frontend-cart.md"* ]]; [[ "$p" == *"禁止使用 subagent"* ]]; [[ "$p" == *"--wait --until working --timeout 15000" ]]
@@ -205,7 +205,7 @@ multirepo_task() {   # setup 建的是單 repo fixture；多 repo 要從頭再�
 @test "AC8: 單 repo 模式的 --add-dir 只有主樹（0.9.2 不變）" {
   run dk-spawn backend; [ "$status" -eq 0 ]
   start=$(grep '^agent start login-backend' "$HERDR_STUB_LOG")
-  [[ "$start" == *"--add-dir $PROJECT --name login-backend" ]]   # 就這一個，後面只剩 session 名
+  [[ "$start" == *"--add-dir $PROJECT --name login-backend --settings $DK_ROOT/hooks/claude-employee.settings.json" ]]   # 就這一個，後面只剩 session 名與 guard 旗標
   [ "$(grep -o -- '--add-dir' <<< "$start" | wc -l)" -eq 1 ]
 }
 
@@ -214,7 +214,7 @@ multirepo_task() {   # setup 建的是單 repo fixture；多 repo 要從頭再�
   sed -i 's/^DK_WORKTREE=.*/DK_WORKTREE=""/' "$d/.task.env"; rm -f "$d/.repos"
   run dk-spawn reviewer p1 --isolated; [ "$status" -eq 0 ]
   grep -q -- "--cwd $PROJECT --no-focus" "$HERDR_STUB_LOG"
-  grep -q -- '--add-dir '"$PROJECT"' --name login-reviewer-p1$' "$HERDR_STUB_LOG"
+  grep -q -- '--add-dir '"$PROJECT"' --name login-reviewer-p1 --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
 }
 
 @test "AC8: 所有權表沒有這位成員時 cwd 退回 DK_WORKTREE（主 repo）" {
@@ -280,7 +280,7 @@ down_claude() { # 讓 claude 在專案層熔斷到未來（epoch 現在+3600）
 
 @test "員工的 CLI session 名＝agent 名，pane 上看得出是哪位角色；codex 沒有對應旗標就不帶" {
   run dk-spawn qa; [ "$status" -eq 0 ]
-  grep -q '^agent start login-qa --kind claude .* --name login-qa$' "$HERDR_STUB_LOG"
+  grep -q '^agent start login-qa --kind claude .* --name login-qa --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
   run dk-spawn backend --kind codex; [ "$status" -eq 0 ]
   start=$(grep '^agent start login-backend' "$HERDR_STUB_LOG")
   [[ "$start" != *"--name"* ]]
@@ -370,4 +370,15 @@ hold_panes_lock() {
   refute_grep -q '^pane split' "$HERDR_STUB_LOG"
   grep -q "^tab create --workspace wB --cwd $PROJECT --label login-pm --no-focus " "$HERDR_STUB_LOG"
   grep -Eq '^login-pm wB:p10 [0-9]+ dev 0 0$' "$d/.panes"; refute_grep -q '^DK_TABS="2=' "$d/.task.env"
+}
+
+@test "noprompt AC4: claude 員工的 agent start 接 --settings <DK_ROOT>/hooks/claude-employee.settings.json，codex 員工不帶" {
+  d=$(fixture_task login 使用者登入)
+  run dk-spawn qa; [ "$status" -eq 0 ]
+  start=$(grep '^agent start login-qa ' "$HERDR_STUB_LOG")
+  [[ "$start" == *" --name login-qa --settings $DK_ROOT/hooks/claude-employee.settings.json" ]]   # 接在既有參數（含 session 名）後面
+  [ "$(grep -o -- '--settings' <<< "$start" | wc -l)" -eq 1 ]
+  run dk-spawn backend --kind codex; [ "$status" -eq 0 ]
+  start=$(grep '^agent start login-backend ' "$HERDR_STUB_LOG")
+  [[ "$start" != *"--settings"* ]]
 }

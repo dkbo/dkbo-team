@@ -136,22 +136,60 @@ screen_hits() { # TEXT RE — 空 TEXT 一律不算命中
   printf '%s' "$1" | grep -qiE "$2"
 }
 
+# 審批寬限：claude 的審批多半會在幾十秒內自己被拒絕（KIND_BLOCK_GRACE_SEC，見 kinds/claude.sh），
+# 立刻通知領導只會換來一次不必要的重派。寬限 > 0 的 kind 第一次看到只記標記，等滿寬限仍卡著才通知；
+# 沒設（codex、agy）或讀不到一律 0，行為與沒有這個機制時完全相同。讀法同 dk_kind_re：子殼 source。
+block_grace() { # KIND → 秒數（沒設、不是數字、kind 檔不存在都是 0）
+  local kind="${1:-}" v=""
+  if [ -n "$kind" ] && [ -f "$DK_ROOT/kinds/$kind.sh" ]; then
+    v=$(
+      # shellcheck disable=SC1090
+      . "$DK_ROOT/kinds/$kind.sh" >/dev/null 2>&1
+      printf '%s' "${KIND_BLOCK_GRACE_SEC:-0}"
+    )
+  fi
+  [[ "$v" =~ ^[0-9]+$ ]] || v=0
+  printf '%s\n' "$v"
+}
+# 標記是寬限內自己解開的嗎：寬限 > 0、標記還在、且沒通知過（通知過領導就不叫自解）。
+# 印出等了幾秒；不是就回非零。呼叫端各自記錄（任務寫 process.md，雜務寫 messages.log）。
+block_selfcleared_secs() { # MARKER GRACE NOW
+  [ "$2" -gt 0 ] && [ -f "$1" ] || return 1
+  grep -q '^notified$' "$1" && return 1
+  printf '%s\n' $(( $3 - $(head -1 "$1") ))
+}
+task_block_clear() { # agent — 任務模式：畫面不再卡審批時清標記；寬限內恢復的記一行 block self-cleared
+  local agent="$1" m="$dir/.blocked/$1" g secs
+  [ -f "$m" ] || return 0
+  g=$(block_grace "$(agent_kind "$agent")")
+  if secs=$(block_selfcleared_secs "$m" "$g" "$(date +%s)"); then dk_process "block self-cleared $agent ${secs}s"; fi
+  rm -f "$m"
+}
+
 handle_block() { # agent immediate — immediate=1 時不等 DK_BLOCK_SEC：畫面上有審批 UI 是
-  # 確定的事實，不是狀態機的推測，沒有理由再壓 60 秒才說
-  local agent="$1" m since
+  # 確定的事實，不是狀態機的推測，沒有理由再壓 60 秒才說。寬限 > 0 的 kind 兩條路都要等滿寬限
+  # （herdr 狀態那條路取 DK_BLOCK_SEC 與寬限的較大值）。
+  local agent="$1" m since grace need="" waited=""
   m="$dir/.blocked/$agent"
+  grace=$(block_grace "$(agent_kind "$agent")")
   if [ ! -f "$m" ]; then
     echo "$now" > "$m"
-    [ "${2:-0}" = 1 ] || return 0
+    [ "${2:-0}" = 1 ] && [ "$grace" -eq 0 ] || return 0
   fi
   grep -q '^delivered$' "$m" && return 0
   since=$(head -1 "$m")
-  [ "${2:-0}" = 1 ] || [ $((now - since)) -ge "$thr" ] || return 0
+  if [ "$grace" -gt 0 ]; then
+    need="$grace"; [ "${2:-0}" = 1 ] || [ "$thr" -le "$grace" ] || need="$thr"
+    [ $((now - since)) -ge "$need" ] || return 0
+    waited="（已等 $((now - since)) 秒未自解）"
+  else
+    [ "${2:-0}" = 1 ] || [ $((now - since)) -ge "$thr" ] || return 0
+  fi
   if ! grep -q '^notified$' "$m"; then
     herdr notification show "dkbo: $agent blocked" --body "需要人按審批" --sound request >/dev/null 2>&1 </dev/null || true
     dk_process "blocked $agent"; echo notified >> "$m"
   fi
-  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批"; then echo delivered >> "$m"; fi
+  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then echo delivered >> "$m"; fi
 }
 
 handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：那行字在撞到的當下就在畫面上了
@@ -219,29 +257,38 @@ assess() { # agent [list] — 讀一次畫面並處理。回 0 表示畫面說�
 }
 
 chore_tick() {   # chores have no reviewers and no waves: blocked detection only
-  local now list rec agent leader st m since
+  local now list rec agent leader st m since kind grace need secs waited
   compgen -G "$crdir/*" >/dev/null 2>&1 || exit 0   # 最後一件雜務關掉了，守望自己退
   now=$(date +%s); list=$(dk_h_soft agent list) || return 0
   mkdir -p "$cmark"
   for rec in "$crdir"/*; do
     agent=$(basename "$rec"); leader=$(sed -n 's/^leader=//p' "$rec" | head -1)
+    # 雜務沒有 process.md，kind 記在記錄檔的 kind= 行（dk-chore 寫）；舊記錄檔沒有這行＝寬限 0
+    kind=$(sed -n 's/^kind=//p' "$rec" | head -1); grace=$(block_grace "$kind")
     st=$(agent_status "$agent" "$list")
     m="$cmark/$agent"
     if [ "$st" = blocked ]; then
       if [ ! -f "$m" ]; then echo "$now" > "$m"; continue; fi
       grep -q '^delivered$' "$m" && continue
       since=$(head -1 "$m")
-      if [ $((now - since)) -ge "$thr" ]; then
+      need="$thr"; [ "$grace" -le "$thr" ] || need="$grace"; waited=""
+      [ "$grace" -le 0 ] || waited="（已等 $((now - since)) 秒未自解）"
+      if [ $((now - since)) -ge "$need" ]; then
         if ! grep -q '^notified$' "$m"; then
           herdr notification show "dkbo: $agent blocked" --body "雜務員工卡在審批" --sound request >/dev/null 2>&1 </dev/null || true
           echo notified >> "$m"
         fi
-        if notify_leader "$leader" "" "[BLOCKED] from dk-watch: $agent 卡在審批"; then
+        if notify_leader "$leader" "" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then
           echo "$(dk_now) dk-watch -> $leader [BLOCKED] $agent 卡在審批" >> "$cdir/messages.log"
           echo delivered >> "$m"
         fi
       fi
-    else rm -f "$m"; fi
+    else
+      if secs=$(block_selfcleared_secs "$m" "$grace" "$now"); then
+        mkdir -p "$cdir"; echo "$(dk_now) dk-watch block self-cleared $agent ${secs}s" >> "$cdir/messages.log"
+      fi
+      rm -f "$m"
+    fi
   done
 }
 
@@ -323,7 +370,7 @@ tick() {
     if assess "$agent" "$list"; then continue; fi   # 畫面上有審批／額度：當場處理，不必等門檻
     st=$(agent_status "$agent" "$list")
     if [ "$st" = blocked ]; then handle_block "$agent" 0   # herdr 說它卡了但畫面沒佐證：給一個門檻的緩衝
-    else rm -f "$dir/.blocked/$agent"; fi                  # .limit 不在這裡清：額度不會自己好
+    else task_block_clear "$agent"; fi                     # .limit 不在這裡清：額度不會自己好
   done < "$dir/.panes"
   dk_task_env   # pick up DK_KIND_DOWN changes made since the watcher started (settings.env is read once at start)
   while read -r agent _pane epoch group _; do   # reviewer timeout (spec §3.2)
@@ -421,8 +468,21 @@ events_arm() { # agent pane — 等這個 pane 的畫面冒出審批或額度。
   local agent="$1" pane="$2" kind re
   kind=$(agent_kind "$agent")
   re="(?i)$(dk_kind_re "$kind" block)|$(dk_kind_re "$kind" quota)"
-  herdr pane wait-output "$pane" --regex "$re" --source recent --lines "${DK_READ_LINES:-30}" \
-    --timeout "${DK_EVENT_WAIT_MS:-30000}" >/dev/null 2>&1 </dev/null || return 0
+  if ! herdr pane wait-output "$pane" --regex "$re" --source recent --lines "${DK_READ_LINES:-30}" \
+         --timeout "${DK_EVENT_WAIT_MS:-30000}" >/dev/null 2>&1 </dev/null; then
+    # 沒命中：若寬限內留著標記，而畫面確實讀得到、也確實不再卡審批，就是它自己解開了。
+    # 讀不到畫面（空字串）不算證據，標記留給輪詢那條路處理。
+    # herdr 仍回 blocked 時標記是輪詢那條路的（claude 的審批 herdr 認得、畫面字樣不一定命中），
+    # 清掉會讓它的寬限計時每輪歸零、永遠等不到通知，所以 herdr 說 blocked 就一律不碰。
+    local txt; txt=$(pane_text "$agent")
+    if [ -f "$dir/.blocked/$agent" ] && [ -n "$txt" ] && ! screen_hits "$txt" "$(dk_kind_re "$kind" block)" \
+       && [ "$(agent_status "$agent" "$(dk_h_soft agent list 2>/dev/null || true)")" != blocked ]; then
+      task_block_clear "$agent"
+    fi
+    return 0
+  fi
+  # now 是 events_tick 那一輪開頭取的，等待最久 30 秒；寬限要比的是「現在」，重取
+  now=$(date +%s)
   # 命中了才回頭讀整個畫面：matched_line 只有一行，分不出額度與審批誰擋在前面
   assess "$agent"
 }

@@ -165,3 +165,33 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
     dk_kind_load "$k"; [ -z "$(kind_session_args '')" ] || { echo "$k 對空名字吐了東西"; false; }
   done
 }
+
+# --- kind_guard_args：員工的 PreToolUse guard 接線（noprompt AC4）--------------------
+@test "kind_guard_args: claude 回 --settings <DK_ROOT 絕對路徑>/hooks/claude-employee.settings.json，codex 與 agy 回空" {
+  dk_kind_load claude; [ "$(kind_guard_args)" = "--settings $DK_ROOT/hooks/claude-employee.settings.json" ]
+  dk_kind_load codex;  [ -z "$(kind_guard_args)" ]
+  dk_kind_load agy;    [ -z "$(kind_guard_args)" ]
+}
+@test "kind_guard_args: 三個 kind 都宣告了它，且 kind_args 的輸出不含 --settings" {
+  for k in claude codex agy; do
+    grep -q '^kind_guard_args()' "$DK_ROOT/kinds/$k.sh" || { echo "$k 沒有 kind_guard_args"; false; }
+    a=$(dk_kind_args "$k" "$(sed -n 's/.*M=\([^ ]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
+    [[ "$a" != *"--settings"* ]] || { echo "$k: $a"; false; }   # dk-leader 與 13／23 共用 kind_args，guard 旗標只走新函式
+  done
+}
+@test "claude-employee.settings.json：只有一個 PreToolUse、matcher Bash，command 不寫死絕對路徑" {
+  f="$DK_ROOT/hooks/claude-employee.settings.json"
+  jq -e . "$f" >/dev/null
+  [ "$(jq -r '.hooks | keys | join(",")' "$f")" = PreToolUse ]
+  [ "$(jq -r '.hooks.PreToolUse | length' "$f")" -eq 1 ]
+  [ "$(jq -r '.hooks.PreToolUse[0].matcher' "$f")" = Bash ]
+  [ "$(jq -r '.hooks.PreToolUse[0].hooks | length' "$f")" -eq 1 ]
+  [ "$(jq -r '.hooks.PreToolUse[0].hooks[0].type' "$f")" = command ]
+  [ "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$f")" = '"$DK_ROOT"/hooks/dk-guard' ]
+}
+@test "KIND_BLOCK_GRACE_SEC：claude 是 150，codex 與 agy 不設" {
+  [ "$( . "$DK_ROOT/kinds/claude.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 150 ]
+  [ "$( . "$DK_ROOT/kinds/codex.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
+  [ "$( . "$DK_ROOT/kinds/agy.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
+  [ "$(grep -c '^KIND_BLOCK_GRACE_SEC=' "$DK_ROOT/kinds/claude.sh")" -eq 1 ]
+}
