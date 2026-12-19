@@ -1,0 +1,1922 @@
+# 消除審批停頓 — wave 1 since 60053b9 — 2026-12-19T23:27
+# files changed: 29 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/PROTOCOL.md                         |   2 +-
+ .dkbo/README.md                           |  13 +-
+ .dkbo/bin/dk-chore                        |   2 +
+ .dkbo/bin/dk-spawn                        |   1 +
+ .dkbo/bin/dk-watch                        |  84 ++++++-
+ .dkbo/hooks/LICENSE-mattpocock-skills     |  21 ++
+ .dkbo/hooks/claude-employee.settings.json |  12 +
+ .dkbo/hooks/dk-guard                      | 392 ++++++++++++++++++++++++++++++
+ .dkbo/install.sh                          |   1 +
+ .dkbo/kinds/agy.sh                        |   2 +
+ .dkbo/kinds/claude.sh                     |   9 +
+ .dkbo/kinds/codex.sh                      |   2 +
+ .dkbo/settings.env                        |   1 +
+ .dkbo/skills/run/SKILL.md                 |   2 +-
+ .dkbo/templates/seed/settings.seed.env    |   1 +
+ CHANGELOG.md                              |   9 +-
+ README.en.md                              |   3 +-
+ README.md                                 |   3 +-
+ tests/unit/03_kinds.bats                  |  30 +++
+ tests/unit/07_spawn.bats                  |  19 +-
+ tests/unit/09_watch.bats                  | 116 +++++++++
+ tests/unit/11_chore.bats                  |  11 +
+ tests/unit/14_install.bats                |   8 +
+ tests/unit/23_leader_kind.bats            |   2 +-
+ tests/unit/25_docs_policy.bats            |  42 ++++
+ tests/unit/26_watch_events.bats           |  65 +++++
+ tests/unit/34_kind_down.bats              |   4 +-
+ tests/unit/37_shellcheck.bats             |   5 +-
+ tests/unit/40_guard.bats                  | 255 +++++++++++++++++++
+ 29 files changed, 1089 insertions(+), 28 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/PROTOCOL.md b/.dkbo/PROTOCOL.md
+index 6784ec7..7e3262e 100644
+--- a/.dkbo/PROTOCOL.md
++++ b/.dkbo/PROTOCOL.md
+@@ -30,21 +30,21 @@
+ - QUESTION 若 brief 沒有答案，被問的人不得自己決定；提問者 ESCALATE。同一波同一對員工 QUESTION 最多兩則。
+ - 任何「選 A 或 B」、任何共用契約的變更，一律 ESCALATE。
+ - 只能修改切片所有權劃給你的檔案。要動別人的檔 → 用 QUESTION 請擁有者改，或 ESCALATE。
+ - 禁止使用 subagent、禁止自行開 pane 或啟動其他 agent。
+ - 測試：做的過程只跑跟改動相關的測試檔；專案的完整測試只在送 `[DONE]`／`[FIXED]` 前跑一次。wave-close 會再跑一次完整測試當閘，而同波夥伴共用 worktree，每多跑一次全套就拖慢每個人。取紅（證明新測試會紅）一律 cp 到獨立目錄或 `git archive <base>` 解到暫存目錄做，不在共用 worktree 用 `git stash`／`git checkout -- <檔>`：夥伴並跑的測試會讀到舊碼而假紅，stash 堆疊也跨 worktree 共用。
+ - 只有本人能寫自己的 state 與 report 檔；員工不寫 process.md、brief.md、report.md（任務結案報告）。
+ - dk-msg 回傳非零（對方卡住、送不進）：把這件事寫進 state 的 `blocked_by`，繼續做別的事。
+ 
+ ## 停止條件（碰到就停手並 ESCALATE，不要自行變通）
+ 不 push、不改寫歷史（rebase/amend 已推送的 commit、force）、不刪分支、不動所有權外的檔、不裝依賴（it 角色除外）、不改 `.dkbo/` 下的規則檔。
+-不跑會跳權限確認的指令：`rm -rf`、`git push`、`git reset --hard`、`git clean`、部署類（`pnpm deploy`／`pnpm cp`）。你跑在 acceptEdits 模式，這類指令會停在「Do you want to proceed?」等人按，而你的 pane 沒人在看。要刪專案內的檔就 `rm -r <單一路徑>`（不加 `-f`）或用工具自帶的清理指令（如 `vite --force`），做不到就 ESCALATE。
++claude 員工的 Bash 指令會先過 PreToolUse hook（guard）：會讓人停在審批的危險指令（push、`reset --hard`、`git clean`、刪分支、`git stash` 與還原整批檔案、`rm -rf`、帶萬用字元或 `$(…)` 的 rm、部署類 `pnpm deploy`／`pnpm cp`）當場被拒絕，訊息以 `dkbo guard:` 開頭並附替代做法。收到就照訊息做，做不到就 ESCALATE，不要換寫法繞過。scratchpad 不用清；worktree 內刪檔用 `rm -r <一個寫明的路徑>`，不帶 `-f`、不用萬用字元、不用 `$(…)`；工具自帶的清理指令（如 `vite --force`）可用。codex、agy 員工沒有這層 guard，同樣不碰上列指令。
+ 
+ ## state 檔（`touched:` 底下的清單項以外 ≤20 行，每完成一個子步驟就覆寫）
+ ```
+ status: working | blocked | done
+ wave: 1
+ current: 正在做什麼（一句）
+ touched:
+   - src/api/login.ts
+ todo:
+   - 錯誤碼對齊前端
+diff --git a/.dkbo/README.md b/.dkbo/README.md
+index 4c4b3ee..a2177a8 100644
+--- a/.dkbo/README.md
++++ b/.dkbo/README.md
+@@ -76,48 +76,57 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+ ## 給 dashboard 讀的 JSON
+ `dk-status` 把 `.dkbo/tasks/` 的任務記憶（INDEX、`.task.env`、brief、process、messages、state、`.panes`、`.repos`）與專案層 kinds-down 轉成 JSON，給另一個 repo 的 dashboard 讀，dashboard 不必自己解析 markdown。兩種用法：
+ 
+ ```
+ .dkbo/bin/dk-status --json            # list：全部任務的摘要（依資料夾名升冪）＋未過期的 kinds_down
+ .dkbo/bin/dk-status --json login      # detail：單一任務（資料夾名或短名；短名取日期最晚的）的完整內容
+ ```
+ 
+ stdout 是單行 JSON，exit 0；找不到任務 exit 1，用法錯 exit 2。它只讀檔：不呼叫 herdr、不寫任何檔、不看 session 綁定，在 herdr 外照樣能跑；即時狀態由 dashboard 自己訂 herdr events，用 `panes[].pane` 對上。相容規則：只加欄位不升 `schema_version`，改名、刪欄、改型別、改語意才升；消費端遇到不認識的欄位要忽略。每個鍵的型別、來源與說明見 [status-schema.md](status-schema.md)。
+ 
++## 員工 guard
++claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`），把已知會停在權限審批的指令當場拒絕，而不是讓員工的 pane 停在沒人看的對話框。
++- 擋什麼：`git push`；`git reset --hard`、`git clean`；刪分支；`git stash`（`list`、`show` 以外）、`git checkout .`、`git restore .`、`git checkout -- <路徑>`、不帶 `--staged` 的 `git restore <路徑>`；`rm` 同時帶遞迴與強制旗標、`rm` 的參數含萬用字元或 `$(…)`；`pnpm deploy`、`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 `#` 註解不算指令），每段先去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 `if`、`then`、`do`、`while` 等保留字前綴，只看指令字與參數，所以引號裡的 `git push` 字樣不會誤擋；`bash -c`、`sh -c` 的字串遞迴判一層。
++- 拒絕訊息以 `dkbo guard: 已擋下` 開頭，附替代做法，員工照做或 ESCALATE。專案自己的清單：`settings.env` 的 `DK_GUARD_DENY_RE`（一條 ERE，預設空字串＝無；對每一段比對，命中就拒絕）。
++- 只對 claude 員工生效：`dk-spawn`、`dk-chore` 靠 `kind_guard_args` 加 `--settings $DK_ROOT/hooks/claude-employee.settings.json`；codex、agy 員工與領導（`dk-leader`）都不掛。
++- 失敗放行：stdin 不是 JSON、沒有 `.tool_input.command`、沒有 `jq` 時整條放行（內建清單也不判）；讀不到 `DK_ROOT` 或 `settings.env`、`DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。guard 是省停頓用的，不是安全邊界；邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對。已知不處理：`xargs rm`、`find -delete`、`eval`、子殼 `(…)`、`{ …; }`。
++- 來源與授權：做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`。`install.sh` 會讓 `hooks/dk-guard` 可執行；用 rsync 升級的專案要確認它有執行權限。
++
+ ## 目錄
+ | 路徑 | 用途 |
+ |---|---|
+ | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
+ | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
+ | `skills/` | `init`、`add-role`，與 `brain`／`plan`／`run` 三篇階段規範 |
+ | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
+-| `kinds/` | 各 AI CLI 的旗標對應 |
++| `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串），claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
++| `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills` |
+ | `bin/` | `dk-*` 腳本，全部封裝 herdr |
+ | `tasks/<日期-短名>/` | 一個任務的全部記憶：request.md、brief、process、report、messages.log、state/ |
+ | `tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md` | 跨任務記憶 |
+ 
+ ## 更新 dkbo
+ 只更新核心，保留你的 `tasks/`、`PROJECT.md`、`decisions.md` 與自訂角色：
+ 先用 .dkbo/bin/dk-version 看目前版本，再到 tags 頁挑要升的版本。
+ ```bash
+ VER=v0.21.0 && tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp"
+ rsync -a --exclude=tasks --exclude=PROJECT.md --exclude=decisions.md --exclude='roles/*' --exclude=.sessions --exclude=settings.env "$tmp/.dkbo/" ./.dkbo/
+ rsync -a --ignore-existing "$tmp/.dkbo/roles/" ./.dkbo/roles/   # 只補新角色，不覆蓋既有
+ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update dkbo"
+ ```
+ 
+ ## 疑難排解
+ | 症狀 | 原因 / 處理 |
+ |---|---|
+ | `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。 |
+ | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
+-| 員工卡住不動 | 卡在審批對話框。dk-watch 會通知（任務員工與雜務員工都會）；切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
++| 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
+ | `herdr 0.8.x is older than the 0.9.0 dkbo needs` | dkbo 對 herdr 的 JSON 形狀與 `--ratio`／`--amount` 語義是實測 0.9.0 得到的，舊版會讓版面歪掉、watcher 靜靜失效，所以直接拒跑。升級 herdr。 |
+ | `herdr X is newer than the 0.9.x series dkbo verified` | 只是提醒，照跑。跑一次 `tests/integration/herdr-real.sh`（零 token）確認形狀沒變，沒問題就把 `.dkbo/lib/common.sh` 的 `DK_HERDR_VERIFIED` 往上調。 |
+ | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |
+ | 新任務一派 reviewer 就跳過某個 kind | `dk-watch` 判定撞額度、專案層熔斷還沒恢復。`dk-kind` 看清單與恢復時間，`dk-kind up <k>` 解除；不要叫員工自己跑，命中行會印在他畫面上。 |
+ | codex / agy 不照協定回訊 | 確認 `AGENTS.md` 最後一行是入口行，且該 worktree 分支含這個 commit。 |
+ | 領導自己開始寫程式 | 提醒它讀 `.dkbo/LEADER.md` 與當前階段那篇（`skills/{brain,plan,run}/SKILL.md`）；必要時 `/clear` 後重新叫該 skill。 |
+ | 領導收到 `[TIMEOUT]` | reviewer 超過 `DK_REVIEW_TIMEOUT_MIN` 沒 DONE，多半是該 CLI 用量到頂（訊息含 rate limit / quota / 429 / usage limit 會標 `(quota?)`）。訊息寫「逾時但仍在工作（未熔斷）」的是它還在寫，照常等；一般的 `[TIMEOUT]` 表示該 kind 本任務內熔斷，領導 `dk-wave-close --agent <reviewer>` 後照 `skills/run/SKILL.md` 補位（再跑 `dk-review --kinds <k>`）。「閒置 N 分鐘未交」是 dev／qa 停著沒交，不熔斷，先看 messages.log 有沒有它在等的訊息。 |
+ | 領導收到 `[LIMIT]` | `dk-watch` 判定撞額度：先讀 `.blocked/<員工>.limit` 的 `hit:` 行（或 `herdr agent read`）確認不是誤判；真的撞到會同時寫進跨任務的專案層熔斷檔，讓下一個任務自動跳過該 kind，誤判用 `dk-kind up <k>` 解除。 |
+ | `dk-wave-close` 拒絕 | 印出的每一條都是缺的東西：裁定行、dev 的 `## 測試`、測試失敗、`unowned change`（本波改了沒人擁有的檔）。補齊再跑；真要跳過用 `--force` 並在 process 記理由。 |
+ | 跑了 `git clean -xdf` 之後雜務關不掉 | `.dkbo/.sessions/chores/<agent>` 是正在跑的雜務的身分證，因為是 gitignored 所以 `git clean -xdf` 會把它連同其他忽略檔一起清掉；雜務本身（pane、worktree、branch）沒事，但 `dk-chore-close` 從此找不到它。復原：`dk-chore-close <agent> --abandon`（清掉 pane、worktree、branch，不 merge）。 |
+diff --git a/.dkbo/bin/dk-chore b/.dkbo/bin/dk-chore
+index ed65e7c..82fa470 100755
+--- a/.dkbo/bin/dk-chore
++++ b/.dkbo/bin/dk-chore
+@@ -15,20 +15,21 @@ rf="$DK_ROOT/roles/$role.md"; [ -f "$rf" ] || dk_die "no role file $rf (use add-
+ [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
+ spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
+ if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
+ args=$(dk_kind_args "$kind" "$spec")
+ # 編號只需要保證「同時在跑的不撞」，而 .sessions/chores/<agent> 存在 ⟺ 它還在跑，那才是該問的
+ # 地方。從 _chores 檔案數來的全域遞增只增不減，而且人整理過那個目錄就會重算 —— 0.5.1 修的撞號
+ # 正是那樣來的。改成回收最小可用號之後，編號與檔案佈局徹底脫鉤，號碼永遠停在同時在跑的件數。
+ n=1; while compgen -G "$DK_ROOT/.sessions/chores/chore-*-$n" >/dev/null 2>&1; do n=$((n+1)); done
+ agent="chore-$role-$n"; slug=$(dk_slug "${instr:0:24}"); slug="${slug:-chore$n}"
+ dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args="$args $sess"   # pane 上看得出是哪位雜務員工（同 dk-spawn）
++guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard（同 dk-spawn）
+ [[ "$agent" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || dk_die "agent name '$agent' must match [a-z][a-z0-9_-]{0,31} (shorten the role)"
+ # 日期在資料夾上而不在檔名裡：展開 _chores/ 看到的是幾個日期，不是幾百個檔。
+ cdir="$DK_ROOT/tasks/_chores/$(dk_today)"; mkdir -p "$cdir"
+ # 防撞後綴不能再用 $n —— 它現在會回收，同一天同 slug 的第三件會撞回第二件的檔名（而舊寫法
+ # 只試一次就放棄，第三件會靜靜覆蓋掉第二件的雜務檔）。遞增找到第一個空位為止。
+ cf="$cdir/$slug.md"; i=2
+ while [ -e "$cf" ]; do cf="$cdir/$slug-$i.md"; i=$((i+1)); done
+ branch="-"; ws="-"; split_from=(--current)   # ws stays "-": code chores use a plain git worktree, same as tasks (see dk-task-new)
+ if [ "$code" = 1 ]; then
+   branch="chore/$slug"; cwd="${DK_WORKTREE_DIR:-$DK_PROJECT_ROOT/.worktrees}/chore-$slug"
+@@ -67,20 +68,21 @@ mkdir -p "$(dirname "$crec")"
+ # 整理的那一個 —— 整理過後 n 會重算，同名雜務就會撿到上一輪留下的 [DONE]。記下起點，關閉時只看之後的行。
+ clog="$DK_ROOT/tasks/_chores/messages.log"; nlog=0
+ [ -f "$clog" ] && nlog=$(wc -l < "$clog" | tr -d ' ')
+ { printf 'file=%s\n'      "$cf"
+   printf 'instr=%s\n'     "${instr%%$'\n'*}"   # 首行；全文留在雜務檔給人看
+   printf 'branch=%s\n'    "$branch"
+   printf 'workspace=%s\n' "$ws"
+   printf 'pane=%s\n'      "$pane"
+   printf 'leader=%s\n'    "$leader"
+   printf 'logline=%s\n'   "$nlog"
++  printf 'kind=%s\n'       "$kind"   # dk-watch --chores 靠它查該 kind 的審批寬限；缺這行視為寬限 0
+ } > "$crec.tmp"
+ mv "$crec.tmp" "$crec"   # atomic：record 是後面破壞性操作的唯一輸入，不容許半寫的檔案
+ # shellcheck disable=SC2086
+ if ! herdr agent start "$agent" --kind "$kind" --pane "$pane" -- $args >/dev/null; then
+   herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+   rm -f "$cf" "$crec"
+   dk_die "agent start failed for $agent (pane $pane closed)"
+ fi
+ # 員工從這一刻起活在 worktree 裡，rollback 的契約（「沒人進去過就清乾淨」）到此為止。
+ # 再往後任何一步失敗都不准動 worktree：那裡有一個正在跑的 agent 和它還沒 commit 的改動。
+diff --git a/.dkbo/bin/dk-spawn b/.dkbo/bin/dk-spawn
+index 50e5e35..a31134e 100755
+--- a/.dkbo/bin/dk-spawn
++++ b/.dkbo/bin/dk-spawn
+@@ -64,20 +64,21 @@ if [ -f "$dir/briefs/$sname.md" ] && [ -f "$dir/brief.md" ] \
+   sw=$(head -1 "$dir/briefs/$sname.md" | sed -n 's/.*（波 \([0-9][0-9]*\)）$/\1/p')
+   if [ -z "${DK_WAVE:-}" ]; then
+     dk_die "沒有開著的波（DK_WAVE 是空的），$sname 手上的切片是第 ${sw:-?} 波留下的：先 dk-wave-open <N>，成功了再派"
+   elif [ -n "$sw" ] && [ "$sw" != "$DK_WAVE" ]; then
+     dk_die "$sname 的切片是第 $sw 波的，現在開的是第 $DK_WAVE 波：它在本波就先 dk-wave-open $DK_WAVE --refresh 重產切片，不在本波就別派它"
+   fi
+ fi
+ # CLI 那側的 session 顯示名：pane 上看到的是 <任務>-<角色>，不是 CLI 自己取的標題（領導已經是 dk/<short>）。
+ # 名字合 [a-z0-9_-]、不含空白，可以跟 $args 一起不加引號展開。codex、agy 沒有對應旗標，回空字串。
+ dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args="$args $sess"
++guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard；dk-leader 不接
+ brief_for="$dir/brief.md"; [ -f "$dir/briefs/$sname.md" ] && brief_for="$dir/briefs/$sname.md"
+ report="$dir/state/$sname.report.md"
+ 
+ # 成員的家 = 它第一個可改 glob 所在 repo 的 worktree（決策⑧：不另立欄位，第一個 glob 就是宣告）。
+ # DK_WORKTREE 為空＝任務還沒實體化（計畫階段的 reviewer），那時只有主樹可用。
+ mcwd="${DK_WORKTREE:-$DK_PROJECT_ROOT}"; mrepo=""; mrepo_wt=""
+ if [ -n "${DK_WORKTREE:-}" ]; then
+   # 跳脫感知切欄（同 dk_owned）：可改欄的 \| 不是分隔，切完才還原成字面 |。
+   # awk 變數不能叫 m、c、p、i、j、v、nf、line：DK__BRIEF_SPLIT 自己用它們，會被蓋掉。
+   first_glob=$(dk_brief_owners "$dir/brief.md" 2>/dev/null | awk -v who="$sname" "$DK__BRIEF_SPLIT"'c[1]==who{print c[2]; exit}' \
+diff --git a/.dkbo/bin/dk-watch b/.dkbo/bin/dk-watch
+index bf54323..104ea16 100755
+--- a/.dkbo/bin/dk-watch
++++ b/.dkbo/bin/dk-watch
+@@ -129,36 +129,74 @@ pane_text() { # agent → 畫面純文字。herdr 失敗或 pane 已關時回空
+   local raw txt
+   raw=$(herdr agent read "$1" --lines "${DK_READ_LINES:-30}" 2>/dev/null </dev/null || true)
+   txt=$(printf '%s' "$raw" | jq -r '.result.read.text // .result.text // empty' 2>/dev/null || true)
+   printf '%s' "${txt:-$raw}"
+ }
+ screen_hits() { # TEXT RE — 空 TEXT 一律不算命中
+   [ -n "$1" ] || return 1
+   printf '%s' "$1" | grep -qiE "$2"
+ }
+ 
++# 審批寬限：claude 的審批多半會在幾十秒內自己被拒絕（KIND_BLOCK_GRACE_SEC，見 kinds/claude.sh），
++# 立刻通知領導只會換來一次不必要的重派。寬限 > 0 的 kind 第一次看到只記標記，等滿寬限仍卡著才通知；
++# 沒設（codex、agy）或讀不到一律 0，行為與沒有這個機制時完全相同。讀法同 dk_kind_re：子殼 source。
++block_grace() { # KIND → 秒數（沒設、不是數字、kind 檔不存在都是 0）
++  local kind="${1:-}" v=""
++  if [ -n "$kind" ] && [ -f "$DK_ROOT/kinds/$kind.sh" ]; then
++    v=$(
++      # shellcheck disable=SC1090
++      . "$DK_ROOT/kinds/$kind.sh" >/dev/null 2>&1
++      printf '%s' "${KIND_BLOCK_GRACE_SEC:-0}"
++    )
++  fi
++  [[ "$v" =~ ^[0-9]+$ ]] || v=0
++  printf '%s\n' "$v"
++}
++# 標記是寬限內自己解開的嗎：寬限 > 0、標記還在、且沒通知過（通知過領導就不叫自解）。
++# 印出等了幾秒；不是就回非零。呼叫端各自記錄（任務寫 process.md，雜務寫 messages.log）。
++block_selfcleared_secs() { # MARKER GRACE NOW
++  [ "$2" -gt 0 ] && [ -f "$1" ] || return 1
++  grep -q '^notified$' "$1" && return 1
++  printf '%s\n' $(( $3 - $(head -1 "$1") ))
++}
++task_block_clear() { # agent — 任務模式：畫面不再卡審批時清標記；寬限內恢復的記一行 block self-cleared
++  local agent="$1" m="$dir/.blocked/$1" g secs
++  [ -f "$m" ] || return 0
++  g=$(block_grace "$(agent_kind "$agent")")
++  if secs=$(block_selfcleared_secs "$m" "$g" "$(date +%s)"); then dk_process "block self-cleared $agent ${secs}s"; fi
++  rm -f "$m"
++}
++
+ handle_block() { # agent immediate — immediate=1 時不等 DK_BLOCK_SEC：畫面上有審批 UI 是
+-  # 確定的事實，不是狀態機的推測，沒有理由再壓 60 秒才說
+-  local agent="$1" m since
++  # 確定的事實，不是狀態機的推測，沒有理由再壓 60 秒才說。寬限 > 0 的 kind 兩條路都要等滿寬限
++  # （herdr 狀態那條路取 DK_BLOCK_SEC 與寬限的較大值）。
++  local agent="$1" m since grace need="" waited=""
+   m="$dir/.blocked/$agent"
++  grace=$(block_grace "$(agent_kind "$agent")")
+   if [ ! -f "$m" ]; then
+     echo "$now" > "$m"
+-    [ "${2:-0}" = 1 ] || return 0
++    [ "${2:-0}" = 1 ] && [ "$grace" -eq 0 ] || return 0
+   fi
+   grep -q '^delivered$' "$m" && return 0
+   since=$(head -1 "$m")
+-  [ "${2:-0}" = 1 ] || [ $((now - since)) -ge "$thr" ] || return 0
++  if [ "$grace" -gt 0 ]; then
++    need="$grace"; [ "${2:-0}" = 1 ] || [ "$thr" -le "$grace" ] || need="$thr"
++    [ $((now - since)) -ge "$need" ] || return 0
++    waited="（已等 $((now - since)) 秒未自解）"
++  else
++    [ "${2:-0}" = 1 ] || [ $((now - since)) -ge "$thr" ] || return 0
++  fi
+   if ! grep -q '^notified$' "$m"; then
+     herdr notification show "dkbo: $agent blocked" --body "需要人按審批" --sound request >/dev/null 2>&1 </dev/null || true
+     dk_process "blocked $agent"; echo notified >> "$m"
+   fi
+-  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批"; then echo delivered >> "$m"; fi
++  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then echo delivered >> "$m"; fi
+ }
+ 
+ handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：那行字在撞到的當下就在畫面上了
+   local agent="$1" txt="${2:-}" kind m hits first_hit epoch tag msg
+   m="$dir/.blocked/$agent.limit"
+   if [ ! -f "$m" ]; then
+     kind=$(agent_kind "$agent")
+     # AC5：畫面上撞額度的原文是唯一證據——通知只說「撞額度」三個字，領導得回去讀畫面才知道真假。
+     # 留最多 5 行命中的畫面原文在 .limit 檔（去頭尾空白、每行截 160 字），第一條也附進送給領導的訊息。
+     # 截斷用 dk_utf8_trunc（按字元）不用 `cut -c`（按位元組，會切出半個 UTF-8 字元讓 herdr 拒收）。
+@@ -212,43 +250,52 @@ assess() { # agent [list] — 讀一次畫面並處理。回 0 表示畫面說
+   skip_screen_check "$agent" "$list" && return 1
+   txt=$(pane_text "$agent"); [ -n "$txt" ] || return 1
+   kind=$(agent_kind "$agent")
+   # 額度優先於審批：兩種字樣同時在畫面上時，擋住去路的是額度
+   if screen_hits "$txt" "$(dk_kind_re "$kind" quota)"; then handle_limit "$agent" "$txt"; return 0; fi
+   if screen_hits "$txt" "$(dk_kind_re "$kind" block)"; then handle_block "$agent" 1; return 0; fi
+   return 1
+ }
+ 
+ chore_tick() {   # chores have no reviewers and no waves: blocked detection only
+-  local now list rec agent leader st m since
++  local now list rec agent leader st m since kind grace need secs waited
+   compgen -G "$crdir/*" >/dev/null 2>&1 || exit 0   # 最後一件雜務關掉了，守望自己退
+   now=$(date +%s); list=$(dk_h_soft agent list) || return 0
+   mkdir -p "$cmark"
+   for rec in "$crdir"/*; do
+     agent=$(basename "$rec"); leader=$(sed -n 's/^leader=//p' "$rec" | head -1)
++    # 雜務沒有 process.md，kind 記在記錄檔的 kind= 行（dk-chore 寫）；舊記錄檔沒有這行＝寬限 0
++    kind=$(sed -n 's/^kind=//p' "$rec" | head -1); grace=$(block_grace "$kind")
+     st=$(agent_status "$agent" "$list")
+     m="$cmark/$agent"
+     if [ "$st" = blocked ]; then
+       if [ ! -f "$m" ]; then echo "$now" > "$m"; continue; fi
+       grep -q '^delivered$' "$m" && continue
+       since=$(head -1 "$m")
+-      if [ $((now - since)) -ge "$thr" ]; then
++      need="$thr"; [ "$grace" -le "$thr" ] || need="$grace"; waited=""
++      [ "$grace" -le 0 ] || waited="（已等 $((now - since)) 秒未自解）"
++      if [ $((now - since)) -ge "$need" ]; then
+         if ! grep -q '^notified$' "$m"; then
+           herdr notification show "dkbo: $agent blocked" --body "雜務員工卡在審批" --sound request >/dev/null 2>&1 </dev/null || true
+           echo notified >> "$m"
+         fi
+-        if notify_leader "$leader" "" "[BLOCKED] from dk-watch: $agent 卡在審批"; then
++        if notify_leader "$leader" "" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then
+           echo "$(dk_now) dk-watch -> $leader [BLOCKED] $agent 卡在審批" >> "$cdir/messages.log"
+           echo delivered >> "$m"
+         fi
+       fi
+-    else rm -f "$m"; fi
++    else
++      if secs=$(block_selfcleared_secs "$m" "$grace" "$now"); then
++        mkdir -p "$cdir"; echo "$(dk_now) dk-watch block self-cleared $agent ${secs}s" >> "$cdir/messages.log"
++      fi
++      rm -f "$m"
++    fi
+   done
+ }
+ 
+ # 這一波的交付，不是上一波留在檔裡的 status: done。state 檔跨波共用而 `.devdone` 標記逐波，
+ # 只看 `^status: done` 的話，開波到員工動筆之間的空窗就會被判成「dev 全員完成」——
+ # 誤發之後標記寫成 delivered，真完成時永遠不再通知（BACKLOG 2026-09-19，flowgap 波 3／4 實測）。
+ # 判準不用 state 的 `wave:` 欄：員工漏填會靜默永不通知，比誤報更糟。改比 dk-spawn 當下存的
+ # 內容快照（cksum；不用 mtime，`date -r` 在 GNU 與 BSD 語義不同）。
+ # 認定過就落一個逐波的 latch：重派會以當下內容重取快照，沒有 latch 的話已完成的成員會被打回
+ # 未完成，同波其他人交齊了也沒人通知領導。沒有快照檔（legacy 任務、手寫的 .panes）就照舊只看
+@@ -316,21 +363,21 @@ idle_check() { # NOW LIST
+ 
+ tick() {
+   [ -f "$dir/.panes" ] || exit 0
+   local now list; now=$(date +%s); list=$(dk_h_soft agent list) || return 0
+   mkdir -p "$dir/.blocked"
+   while read -r agent _pane; do
+     [ -n "$agent" ] || continue
+     if assess "$agent" "$list"; then continue; fi   # 畫面上有審批／額度：當場處理，不必等門檻
+     st=$(agent_status "$agent" "$list")
+     if [ "$st" = blocked ]; then handle_block "$agent" 0   # herdr 說它卡了但畫面沒佐證：給一個門檻的緩衝
+-    else rm -f "$dir/.blocked/$agent"; fi                  # .limit 不在這裡清：額度不會自己好
++    else task_block_clear "$agent"; fi                     # .limit 不在這裡清：額度不會自己好
+   done < "$dir/.panes"
+   dk_task_env   # pick up DK_KIND_DOWN changes made since the watcher started (settings.env is read once at start)
+   while read -r agent _pane epoch group _; do   # reviewer timeout (spec §3.2)
+     [ "${group:-}" = review ] && [[ "$agent" == *-reviewer-* || "$agent" == *-reviewer ]] && [[ "${epoch:-}" =~ ^[0-9]+$ ]] || continue
+     m="$dir/.blocked/$agent.timeout"
+     if [ -f "$m" ]; then
+       grep -q '^delivered$' "$m" && continue   # 已送達；否則落到下面重試
+     else
+       # status: done 只有「這一輪寫的」才算數。首輪交完後被派複看又卡住的 reviewer，它的 state 還停在
+       # 上一輪的 done —— 無條件 skip 會讓熔斷、桌面通知、[TIMEOUT] 三個出口全程空轉，它就此永久靜默
+@@ -414,22 +461,35 @@ tick() {
+       fi
+       if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[TIMEOUT] from dk-watch: wave $DK_WAVE 超過 $DK_WAVE_TIMEOUT_MIN 分鐘未收尾"; then echo delivered >> "$m"; fi
+     fi
+   fi
+ }
+ 
+ events_arm() { # agent pane — 等這個 pane 的畫面冒出審批或額度。等不到就安靜回來
+   local agent="$1" pane="$2" kind re
+   kind=$(agent_kind "$agent")
+   re="(?i)$(dk_kind_re "$kind" block)|$(dk_kind_re "$kind" quota)"
+-  herdr pane wait-output "$pane" --regex "$re" --source recent --lines "${DK_READ_LINES:-30}" \
+-    --timeout "${DK_EVENT_WAIT_MS:-30000}" >/dev/null 2>&1 </dev/null || return 0
++  if ! herdr pane wait-output "$pane" --regex "$re" --source recent --lines "${DK_READ_LINES:-30}" \
++         --timeout "${DK_EVENT_WAIT_MS:-30000}" >/dev/null 2>&1 </dev/null; then
++    # 沒命中：若寬限內留著標記，而畫面確實讀得到、也確實不再卡審批，就是它自己解開了。
++    # 讀不到畫面（空字串）不算證據，標記留給輪詢那條路處理。
++    # herdr 仍回 blocked 時標記是輪詢那條路的（claude 的審批 herdr 認得、畫面字樣不一定命中），
++    # 清掉會讓它的寬限計時每輪歸零、永遠等不到通知，所以 herdr 說 blocked 就一律不碰。
++    local txt; txt=$(pane_text "$agent")
++    if [ -f "$dir/.blocked/$agent" ] && [ -n "$txt" ] && ! screen_hits "$txt" "$(dk_kind_re "$kind" block)" \
++       && [ "$(agent_status "$agent" "$(dk_h_soft agent list 2>/dev/null || true)")" != blocked ]; then
++      task_block_clear "$agent"
++    fi
++    return 0
++  fi
++  # now 是 events_tick 那一輪開頭取的，等待最久 30 秒；寬限要比的是「現在」，重取
++  now=$(date +%s)
+   # 命中了才回頭讀整個畫面：matched_line 只有一行，分不出額度與審批誰擋在前面
+   assess "$agent"
+ }
+ 
+ events_tick() { # 一輪訂閱：每個 pane 一個等待者，誰先命中誰先被處理
+   [ -f "$dir/.panes" ] || exit 0
+   local agent pane
+   now=$(date +%s); mkdir -p "$dir/.blocked"
+   dk_task_env   # DK_KIND_DOWN 可能被上一輪或輪詢那邊改過
+   while read -r agent pane _; do
+diff --git a/.dkbo/hooks/LICENSE-mattpocock-skills b/.dkbo/hooks/LICENSE-mattpocock-skills
+new file mode 100644
+index 0000000..f1dd2c0
+--- /dev/null
++++ b/.dkbo/hooks/LICENSE-mattpocock-skills
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Matt Pocock
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/.dkbo/hooks/claude-employee.settings.json b/.dkbo/hooks/claude-employee.settings.json
+new file mode 100644
+index 0000000..c6dd9a1
+--- /dev/null
++++ b/.dkbo/hooks/claude-employee.settings.json
+@@ -0,0 +1,12 @@
++{
++  "hooks": {
++    "PreToolUse": [
++      {
++        "matcher": "Bash",
++        "hooks": [
++          { "type": "command", "command": "\"$DK_ROOT\"/hooks/dk-guard" }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/.dkbo/hooks/dk-guard b/.dkbo/hooks/dk-guard
+new file mode 100755
+index 0000000..a0c8db4
+--- /dev/null
++++ b/.dkbo/hooks/dk-guard
+@@ -0,0 +1,392 @@
++#!/usr/bin/env bash
++# dk-guard — claude 員工的 PreToolUse hook（matcher Bash；接線見 hooks/claude-employee.settings.json）。
++#
++# 用途：claude 員工以 `--permission-mode auto` 跑（kinds/claude.sh 的 kind_args），已知的危險指令仍會停在權限審批
++# 等人按，而員工的 pane 沒人在看。
++# 這支 hook 在指令執行前就拒絕已知會跳審批的指令，並告訴員工該改用什麼做法，省掉那段停頓。
++#
++# 介面：stdin 讀 Claude Code PreToolUse 的 JSON，取 .tool_input.command。
++#   拒絕：exit 2，stderr 印一行 `dkbo guard: 已擋下 <樣式名>。<替代做法>。做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。`
++#   放行：exit 0，不印任何東西。
++#
++# 比對：先把指令依未加引號的 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 # 註解不算指令），
++# 每段去掉開頭的 `VAR=值` 指派、sudo／command／env／time／nohup／exec／timeout 包裝與 shell 保留字
++# （if then else elif do while until !），只看該段的指令字與其參數 ——
++# 所以 `git commit -m "fix git push docs"`、`echo "rm -rf x"` 不會被誤擋。`bash -c`／`sh -c` 的字串遞迴判一層。
++# 專案自訂：$DK_ROOT/settings.env 的 DK_GUARD_DENY_RE（ERE，空字串＝無），對每一段（去掉前綴後）比對。
++#
++# 失敗放行：stdin 不是 JSON、沒有 .tool_input.command、沒有 jq 時 exit 0；DK_ROOT 沒設、settings.env
++# 讀不到、DK_GUARD_DENY_RE 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。
++# guard 是省停頓用的，不是安全邊界：`xargs rm`、`find -delete`、`eval`、子殼 `( … )`、`{ …; }`
++# 都不處理。邊界仍是員工的 worktree 與 dk-wave-close 的 diff 比對所有權。
++#
++# 來源與授權：做法改編自 mattpocock/skills 的 skills/misc/git-guardrails-claude-code
++# （MIT，copyright Matt Pocock；授權全文見同目錄 LICENSE-mattpocock-skills）。
++# 改了什麼：上游對整條指令做字串 grep，這裡改成切段後逐段比對指令字與參數、擴充拒絕清單
++# （rm、git stash／checkout／restore、pnpm deploy、專案自訂樣式）、拒絕訊息附替代做法，並且失敗放行。
++
++# 逐位元組掃描：UTF-8 locale 下 ${s:i:1} 每次都要從頭數字元，長指令（大段 commit 訊息）會變成平方時間。
++# 切段只看 ASCII 的分隔符與引號，多位元組字元原樣當位元組搬，不影響判定與訊息輸出。
++export LC_ALL=C
++
++ESC_TAIL='做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。'
++GUARD_MSG=""
++GUARD_RE=""
++
++_deny() { # 樣式名 替代做法 → 設 GUARD_MSG、回 1
++  GUARD_MSG="dkbo guard: 已擋下 $1。$2。$ESC_TAIL"
++  return 1
++}
++
++ALT_WT="共用 worktree，取紅用 cp 或 \`git archive <base>\` 到獨立目錄"
++
++# _paren_end STR K：K 指向 `$(` 的 `(` 之後一格；_END 設成對應 `)` 的下一格（找不到就是字串尾）。
++# 照 shell 的規則走：認單雙引號、反斜線、巢狀 `$( … )`、反引號、`#` 註解，並整段跳過 heredoc 內文 ——
++# Claude Code 的 commit 慣用寫法是 `git commit -m "$(cat <<'EOF' … EOF )"`，內文的 `1)`、`don't`、
++# 落單的 `"` 都不能讓配對提早結束（誤擋）或吞到字串尾（漏擋後面那段）。
++_paren_end() {
++  local s="$1" k="$2" d=1 n=${#1} ch q="" rest run line dl hs h pv
++  local -a PD=() PS=()
++  while [ "$k" -lt "$n" ]; do
++    ch=${s:k:1}
++    if [ "$q" = "'" ]; then
++      if [ "$ch" = "'" ]; then q=""; k=$((k + 1)); continue; fi
++      rest=${s:k}; run=${rest%%"'"*}; k=$((k + ${#run})); continue
++    fi
++    if [ "$q" = '"' ]; then
++      case $ch in
++        '"') q=""; k=$((k + 1)) ;;
++        \\) k=$((k + 2)) ;;
++        '$') if [ "${s:k+1:1}" = "(" ]; then _paren_end "$s" $((k + 2)); k=$_END; else k=$((k + 1)); fi ;;
++        '`') _tick_end "$s" $((k + 1)); k=$_END ;;
++        *) rest=${s:k}; run=${rest%%[\\\"\$\`]*}; k=$((k + ${#run})) ;;
++      esac
++      continue
++    fi
++    case $ch in
++      \\) k=$((k + 2)) ;;
++      "'"|'"') q=$ch; k=$((k + 1)) ;;
++      '`') _tick_end "$s" $((k + 1)); k=$_END ;;
++      '$') if [ "${s:k+1:1}" = "(" ]; then _paren_end "$s" $((k + 2)); k=$_END; else k=$((k + 1)); fi ;;
++      '(') d=$((d + 1)); k=$((k + 1)) ;;
++      ')') d=$((d - 1)); k=$((k + 1)); if [ "$d" -eq 0 ]; then _END=$k; return; fi ;;
++      '#')
++        pv=""; [ "$k" -gt 0 ] && pv=${s:k-1:1}
++        case $pv in
++          ''|' '|$'\t'|$'\n'|';'|'&'|'|'|'(') rest=${s:k}; line=${rest%%$'\n'*}; k=$((k + ${#line})) ;;
++          *) k=$((k + 1)) ;;
++        esac ;;
++      '<')
++        if [ "${s:k+1:1}" = "<" ] && [ "${s:k+2:1}" != "<" ]; then
++          k=$((k + 2)); hs=0
++          if [ "${s:k:1}" = "-" ]; then hs=1; k=$((k + 1)); fi
++          while [ "${s:k:1}" = " " ] || [ "${s:k:1}" = $'\t' ]; do k=$((k + 1)); done
++          dl=""
++          while [ "$k" -lt "$n" ]; do
++            ch=${s:k:1}
++            case $ch in
++              ' '|$'\t'|$'\n'|';'|'&'|'|'|'<'|'>'|'('|')') break ;;
++              "'"|'"'|\\) ;;
++              *) dl+=$ch ;;
++            esac
++            k=$((k + 1))
++          done
++          [ -n "$dl" ] && { PD+=("$dl"); PS+=("$hs"); }
++        else
++          k=$((k + 1))
++        fi ;;
++      $'\n')
++        k=$((k + 1)); h=0
++        while [ "$h" -lt "${#PD[@]}" ]; do
++          while [ "$k" -lt "$n" ]; do
++            rest=${s:k}; line=${rest%%$'\n'*}
++            k=$((k + ${#line} + 1))
++            if [ "${PS[h]}" = 1 ]; then while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done; fi
++            [ "$line" = "${PD[h]}" ] && break
++          done
++          h=$((h + 1))
++        done
++        PD=(); PS=() ;;
++      *) k=$((k + 1)) ;;
++    esac
++  done
++  _END=$n
++}
++# _tick_end STR K：K 指向開頭反引號之後一格；_END 設成結尾反引號的下一格。
++_tick_end() {
++  local s="$1" k="$2" n=${#1} ch
++  while [ "$k" -lt "$n" ]; do
++    ch=${s:k:1}
++    case $ch in
++      \\) k=$((k + 2)); continue ;;
++      '`') _END=$((k + 1)); return ;;
++    esac
++    k=$((k + 1))
++  done
++  _END=$n
++}
++
++# 判一段。讀呼叫端（guard_line）的 W（去引號後的字）、R（原文）、G（含未加引號的 * ? [）與 DEPTH。
++judge_seg() {
++  local nw=${#W[@]} k=0 are='^[A-Za-z_][A-Za-z0-9_]*='
++  while [ "$k" -lt "$nw" ]; do
++    if [[ ${R[k]} =~ $are ]]; then k=$((k + 1)); continue; fi
++    case ${W[k]} in
++      if|then|else|elif|do|while|until|'!'|nohup) k=$((k + 1)); continue ;;
++      time|exec)
++        k=$((k + 1))
++        while [ "$k" -lt "$nw" ]; do
++          case ${W[k]} in
++            -a) k=$((k + 2)) ;;
++            -*) k=$((k + 1)) ;;
++            *) break ;;
++          esac
++        done
++        continue ;;
++      timeout)
++        k=$((k + 1))
++        while [ "$k" -lt "$nw" ]; do
++          case ${W[k]} in
++            -s|-k|--signal|--kill-after) k=$((k + 2)) ;;
++            -*) k=$((k + 1)) ;;
++            *) break ;;
++          esac
++        done
++        k=$((k + 1))   # 時長
++        continue ;;
++      sudo|command|env)
++        k=$((k + 1))
++        while [ "$k" -lt "$nw" ]; do
++          case ${W[k]} in
++            -u|-g|-C|-U|-h|-p|--user|--group|--unset|--chdir) k=$((k + 2)) ;;
++            -*) k=$((k + 1)) ;;
++            *) break ;;
++          esac
++        done
++        continue ;;
++    esac
++    break
++  done
++  [ "$k" -lt "$nw" ] || return 0
++  local text="${R[*]:k}" cmd="${W[k]##*/}"
++  local -a A=("${W[@]:k+1}") AR=("${R[@]:k+1}") AG=("${G[@]:k+1}")
++  local na=${#A[@]} j=0 a sub=""
++  case $cmd in
++    git)
++      while [ "$j" -lt "$na" ]; do
++        case ${A[j]} in
++          -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path) j=$((j + 2)) ;;
++          -*) j=$((j + 1)) ;;
++          *) sub=${A[j]}; j=$((j + 1)); break ;;
++        esac
++      done
++      local -a rest=("${A[@]:j}")
++      case $sub in
++        push) _deny "git push" "不 push，合併由領導做" || return 1 ;;
++        clean) _deny "git clean" "還原單一檔用編輯工具改回，或 ESCALATE" || return 1 ;;
++        reset)
++          for a in "${rest[@]}"; do
++            [ "$a" = "--hard" ] && { _deny "git reset --hard" "還原單一檔用編輯工具改回，或 ESCALATE" || return 1; }
++          done ;;
++        branch)
++          for a in "${rest[@]}"; do
++            case $a in
++              --delete) _deny "git branch --delete" "不刪分支" || return 1 ;;
++              --*) ;;
++              -*[dD]*) _deny "git branch -d" "不刪分支" || return 1 ;;
++            esac
++          done ;;
++        stash)
++          case ${rest[0]:-} in
++            list|show) ;;
++            *) _deny "git stash" "$ALT_WT" || return 1 ;;
++          esac ;;
++        checkout)
++          for a in "${rest[@]}"; do
++            [ "$a" = "--" ] && { _deny "git checkout --" "$ALT_WT" || return 1; }
++            [ "$a" = "." ] && { _deny "git checkout ." "$ALT_WT" || return 1; }
++          done ;;
++        restore)
++          local staged=0 wt=0
++          for a in "${rest[@]}"; do
++            case $a in
++              --staged) staged=1 ;;
++              --worktree) wt=1 ;;
++              --*) ;;
++              -*)
++                case $a in -*S*) staged=1 ;; esac
++                case $a in -*W*) wt=1 ;; esac ;;
++            esac
++          done
++          if [ "$staged" -eq 0 ] || [ "$wt" -eq 1 ]; then
++            _deny "git restore" "$ALT_WT" || return 1
++          fi ;;
++      esac ;;
++    rm)
++      local r=0 f=0 bad=0 endopt=0
++      while [ "$j" -lt "$na" ]; do
++        a=${A[j]}
++        if [ "$endopt" -eq 0 ]; then
++          case $a in
++            --) endopt=1 ;;
++            --recursive) r=1 ;;
++            --force) f=1 ;;
++            --*) ;;
++            -?*)
++              case $a in -*[rR]*) r=1 ;; esac
++              case $a in -*f*) f=1 ;; esac ;;
++          esac
++        fi
++        [ "${AG[j]}" = 1 ] && bad=1
++        case ${AR[j]} in *"\$("*|*"\`"*) bad=1 ;; esac
++        j=$((j + 1))
++      done
++      if [ "$r" -eq 1 ] && [ "$f" -eq 1 ]; then
++        _deny "rm -rf" "用 \`rm -r <一個寫明的路徑>\`，不帶 -f" || return 1
++      fi
++      if [ "$bad" -eq 1 ]; then
++        _deny "rm 的萬用字元或命令替換" "scratchpad 不用清，worktree 內用 \`rm -r <一個寫明的路徑>\`" || return 1
++      fi ;;
++    pnpm)
++      while [ "$j" -lt "$na" ]; do
++        case ${A[j]} in
++          -C|--dir|-F|--filter) j=$((j + 2)) ;;
++          -*) j=$((j + 1)) ;;
++          *) sub=${A[j]}; break ;;
++        esac
++      done
++      case $sub in
++        deploy|cp) _deny "pnpm $sub" "部署不是員工的事" || return 1 ;;
++      esac ;;
++    bash|sh|zsh|dash|ksh)
++      if [ "$DEPTH" -lt 1 ]; then
++        while [ "$j" -lt "$na" ]; do
++          case ${A[j]} in
++            --*) ;;
++            -*c*)
++              [ $((j + 1)) -lt "$na" ] && { guard_line "${A[j+1]}" $((DEPTH + 1)) || return 1; }
++              break ;;
++            -*) ;;
++            *) break ;;
++          esac
++          j=$((j + 1))
++        done
++      fi ;;
++  esac
++  if [ -n "$GUARD_RE" ]; then
++    [[ $text =~ $GUARD_RE ]] && { _deny "專案自訂" "專案設定（settings.env 的 DK_GUARD_DENY_RE）不允許這類指令" || return 1; }
++  fi
++  return 0
++}
++
++# guard_line CMD DEPTH：切段逐段判；任一段拒絕就回 1（GUARD_MSG 已設）。
++guard_line() {
++  local s="$1" DEPTH="$2"
++  local n=${#s} i=0 c nx q="" run="" cur="" raw="" glob=0 inword=0 hdnext=0 hdstrip=0 line rest d
++  local -a W=() R=() G=() HD=() HS=()
++  _word_end() {
++    if [ "$inword" -eq 1 ]; then
++      if [ "$hdnext" -eq 1 ]; then HD+=("$cur"); HS+=("$hdstrip"); hdnext=0
++      else W+=("$cur"); R+=("$raw"); G+=("$glob"); fi
++    fi
++    cur=""; raw=""; glob=0; inword=0
++  }
++  _seg_end() {
++    _word_end
++    if [ "${#W[@]}" -gt 0 ]; then judge_seg || return 1; fi
++    W=(); R=(); G=()
++    return 0
++  }
++  _sub_take() { # 把 s[i, _END) 原樣併進目前的字（命令替換不展開、不切段）
++    cur+=${s:i:_END-i}; raw+=${s:i:_END-i}; inword=1; i=$_END
++  }
++  while [ "$i" -lt "$n" ]; do
++    c=${s:i:1}; nx=${s:i+1:1}
++    if [ "$q" = "'" ]; then
++      if [ "$c" = "'" ]; then q=""; raw+=$c; i=$((i + 1)); continue; fi
++      rest=${s:i}; run=${rest%%"'"*}   # 單引號內到下一個單引號為止整段搬（長字串不逐字走）
++      cur+=$run; raw+=$run; i=$((i + ${#run})); continue
++    fi
++    if [ "$q" = '"' ]; then
++      case $c in
++        [!\\\"\$\`])
++          rest=${s:i}; run=${rest%%[\\\"\$\`]*}   # 雙引號內的普通字元整段搬
++          cur+=$run; raw+=$run; i=$((i + ${#run})); continue ;;
++        '"') q=""; raw+=$c; i=$((i + 1)) ;;
++        \\) raw+=$c$nx
++             case $nx in '$'|'`'|'"'|\\) cur+=$nx ;; $'\n') ;; *) cur+=$c$nx ;; esac
++             i=$((i + 2)) ;;
++        '$') if [ "$nx" = "(" ]; then _paren_end "$s" $((i + 2)); _sub_take; else cur+=$c; raw+=$c; i=$((i + 1)); fi ;;
++        '`') _tick_end "$s" $((i + 1)); _sub_take ;;
++        *) cur+=$c; raw+=$c; i=$((i + 1)) ;;
++      esac
++      continue
++    fi
++    case $c in
++      ' '|$'\t') _word_end; i=$((i + 1)) ;;
++      ';') _seg_end || return 1; i=$((i + 1)) ;;
++      '|') _seg_end || return 1
++           case $nx in '|'|'&') i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac ;;
++      '&') if [ "$nx" = "&" ]; then _seg_end || return 1; i=$((i + 2))
++           elif [ "$nx" = ">" ] || [[ $raw == *[\<\>] ]]; then cur+=$c; raw+=$c; inword=1; i=$((i + 1))
++           else _seg_end || return 1; i=$((i + 1)); fi ;;
++      $'\n')
++        _seg_end || return 1
++        i=$((i + 1))
++        # 這一行之前登記的 heredoc：逐行跳過內文，直到結尾記號那一行
++        local h=0
++        while [ "$h" -lt "${#HD[@]}" ]; do
++          d=${HD[h]}
++          while [ "$i" -lt "$n" ]; do
++            rest=${s:i}; line=${rest%%$'\n'*}
++            i=$((i + ${#line} + 1))
++            if [ "${HS[h]}" = 1 ]; then while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done; fi
++            [ "$line" = "$d" ] && break
++          done
++          h=$((h + 1))
++        done
++        HD=(); HS=() ;;
++      "'"|'"') q=$c; raw+=$c; inword=1; i=$((i + 1)) ;;
++      \\) if [ "$nx" = $'\n' ]; then i=$((i + 2))
++           else cur+=$nx; raw+=$c$nx; inword=1; i=$((i + 2)); fi ;;
++      '$') if [ "$nx" = "(" ]; then _paren_end "$s" $((i + 2)); _sub_take; else cur+=$c; raw+=$c; inword=1; i=$((i + 1)); fi ;;
++      '`') _tick_end "$s" $((i + 1)); _sub_take ;;
++      '#') if [ "$inword" -eq 0 ]; then
++             rest=${s:i}; line=${rest%%$'\n'*}; i=$((i + ${#line}))
++           else cur+=$c; raw+=$c; i=$((i + 1)); fi ;;
++      '*'|'?'|'[') glob=1; cur+=$c; raw+=$c; inword=1; i=$((i + 1)) ;;
++      '<') if [ "$nx" = "<" ] && [ "${s:i+2:1}" != "<" ]; then
++             _word_end; i=$((i + 2)); hdstrip=0
++             if [ "${s:i:1}" = "-" ]; then hdstrip=1; i=$((i + 1)); fi
++             while [ "${s:i:1}" = " " ] || [ "${s:i:1}" = $'\t' ]; do i=$((i + 1)); done
++             hdnext=1
++           else cur+=$c; raw+=$c; inword=1; i=$((i + 1)); fi ;;
++      *) cur+=$c; raw+=$c; inword=1; i=$((i + 1)) ;;
++    esac
++  done
++  _seg_end || return 1
++  return 0
++}
++
++main() {
++  command -v jq >/dev/null 2>&1 || exit 0
++  local input cmd
++  input=$(cat) || exit 0
++  cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null) || exit 0
++  [ -n "$cmd" ] || exit 0
++  if [ -n "${DK_ROOT:-}" ] && [ -r "$DK_ROOT/settings.env" ]; then
++    # 只取 settings.env 的值：繼承來的同名環境變數不算
++    GUARD_RE=$(unset DK_GUARD_DENY_RE; . "$DK_ROOT/settings.env" >/dev/null 2>&1; printf '%s' "${DK_GUARD_DENY_RE:-}")
++    # 壞的 ERE：[[ =~ ]] 會回 2 而不是 0；先試一次，壞就略過這一條
++    if [ -n "$GUARD_RE" ]; then
++      local rc
++      [[ x =~ $GUARD_RE ]]; rc=$?
++      [ "$rc" -eq 2 ] && GUARD_RE=""
++    fi
++  fi
++  if guard_line "$cmd" 0; then exit 0; fi
++  printf '%s\n' "$GUARD_MSG" >&2
++  exit 2
++}
++
++main "$@"
+diff --git a/.dkbo/install.sh b/.dkbo/install.sh
+index 459face..8f242ba 100755
+--- a/.dkbo/install.sh
++++ b/.dkbo/install.sh
+@@ -39,12 +39,13 @@ seed() { # DEST SEED — .dkbo/DEST 不存在才從 templates/seed/SEED 複製
+   mkdir -p "$(dirname ".dkbo/$1")"; cp "$here/templates/seed/$2" ".dkbo/$1"; echo "install.sh: seeded .dkbo/$1"
+ }
+ seed tasks/INDEX.md INDEX.seed.md
+ seed tasks/BACKLOG.md BACKLOG.seed.md
+ seed decisions.md decisions.seed.md
+ seed PROJECT.md PROJECT.seed.md
+ seed settings.env settings.seed.env
+ mkdir -p .dkbo/tasks/_chores .dkbo/.sessions
+ touch .dkbo/tasks/_chores/.gitkeep .dkbo/.sessions/.gitkeep
+ chmod +x .dkbo/bin/* .dkbo/install.sh
++[ ! -f .dkbo/hooks/dk-guard ] || chmod +x .dkbo/hooks/dk-guard
+ ver=unknown; [ -f .dkbo/VERSION ] && ver=$(tr -d '[:space:]' < .dkbo/VERSION)
+ echo "dkbo $ver installed into $target"
+diff --git a/.dkbo/kinds/agy.sh b/.dkbo/kinds/agy.sh
+index 54bd346..b23e5ad 100644
+--- a/.dkbo/kinds/agy.sh
++++ b/.dkbo/kinds/agy.sh
+@@ -26,11 +26,13 @@ KIND_PROMPT_QUEUES=unknown
+ # trustedWorkspaces 逐路徑精確比對、不繼承上層）走的不是工具審批那條路。它實際的畫面字樣
+ # 還沒實測過，所以沒有加進下面的 regex —— 下次實跑撞到時把原文補進來。
+ KIND_BLOCK_RE='Requesting permission|Run this command\?|Yes, and always allow'
+ # 裸 `quota` 不能用：agy 的啟動橫幅就叫 `bal@host (Antigravity Starter Quota)`，每個 agy 員工
+ # 一 spawn 就會被判撞額度、該 kind 當場熔斷（BACKLOG 2026-09-19 實測）。只收「耗盡」的說法。
+ # 實測耗盡原文：Individual quota reached, Resets in 102h11m1s
+ KIND_QUOTA_RE='quota reached|quota exceeded|rate limit|usage limit|resource exhausted'
+ kind_args() { echo "--model $1 --effort $2 --dangerously-skip-permissions$(dk_add_dirs)"; }
+ # agy 同樣沒有設 session 顯示名的旗標，回空字串。
+ kind_session_args() { return 0; }
++# guard 只掛 claude 員工的 PreToolUse hook，agy 沒有對應機制，回空字串（契約同 kind_session_args）。
++kind_guard_args() { return 0; }
+ kind_mcp_list() { agy mcp list 2>/dev/null | awk 'NR>1{print $1}'; }
+diff --git a/.dkbo/kinds/claude.sh b/.dkbo/kinds/claude.sh
+index 4ea9db5..ff74c99 100644
+--- a/.dkbo/kinds/claude.sh
++++ b/.dkbo/kinds/claude.sh
+@@ -21,18 +21,27 @@ KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,
+ #   所以單點改動的 frontend、backend 用 medium；多步驟終端操作的 it 用 high；xhigh/max 成本逼近 sonnet、延遲到分鐘級，不用。
+ #   qa、pm、reviewer 是抓錯的關卡，不換。M 檔不用 haiku/max：成本與 sonnet/high 同級、終端題約一半、TTFT 415s。
+ #   Claude Code 2.1.293 的 haiku 別名仍指 4.5：使用者層 settings.json 設 env ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5，
+ #   別名更新後刪掉即可；這裡只寫別名，不寫版本。品質出問題退回 sonnet/medium，記 trial: 行。
+ KIND_DEFAULT_TIERS="S=sonnet/medium M=sonnet/high L=opus/medium"
+ KIND_PROMPT_QUEUES=unknown   # layer-3 smoke updates this: does a prompt sent while working queue?
+ # auto 而非 acceptEdits：員工的 cwd 是 worktree，但切片、state、report 都在主樹的 .dkbo/ 下，
+ # acceptEdits 不放行工作區外的讀寫，也不放行任何 shell —— 實跑時每位員工都卡在第一個動作。
+ # --add-dir 明示主樹，讓「讀自己的切片、寫自己的 state」本來就在授權範圍內。
+ 
++# 守望對審批的寬限秒數：實跑 5 次審批都在 30 秒到 2 分鐘內自動拒絕、領導 5 次都裁定不重派，
++# 所以 dk-watch 先等這麼久、仍卡著才推 [BLOCKED]（150 只比觀察到的最長倒數多 30 秒）。
++# codex、agy 不設（視為 0，行為與以前完全相同：當場通知）。
++KIND_BLOCK_GRACE_SEC=150
++
+ # claude 的審批 herdr 認得（會回 blocked），這兩行是第二道訊號，不是唯一依據。
+ KIND_BLOCK_RE='Do you want|Allow this|❯ 1\. Yes'
+ KIND_QUOTA_RE='usage limit|rate limit'
+ kind_args() { echo "--model $1 --effort $2 --permission-mode auto$(dk_add_dirs)"; }
+ # CLI 那側的 session 顯示名（session picker 與終端標題）。herdr 的註冊名是另一回事：
+ # 它只吃 [a-z][a-z0-9_-]{0,31}，放不進 workspace 名字裡的斜線。
+ kind_session_args() { [ -n "${1:-}" ] && echo "--name $1"; return 0; }
++# 員工專用的 PreToolUse guard（hooks/dk-guard 擋掉已知會跳審批的指令，訊息附替代做法）。
++# 只由 dk-spawn、dk-chore 接在 kind_args 後面；dk-leader 不接，所以不併進 kind_args。
++# --settings 吃檔案路徑，檔內 command 用 "$DK_ROOT" 展開（員工 pane 的環境變數），.dkbo/ 整個搬走也不用改。
++kind_guard_args() { echo "--settings $DK_ROOT/hooks/claude-employee.settings.json"; }
+ kind_mcp_list() { claude mcp list 2>/dev/null | awk -F: 'NF>1{print $1}'; }
+diff --git a/.dkbo/kinds/codex.sh b/.dkbo/kinds/codex.sh
+index 04ef284..59862b6 100644
+--- a/.dkbo/kinds/codex.sh
++++ b/.dkbo/kinds/codex.sh
+@@ -13,11 +13,13 @@ KIND_PROMPT_QUEUES=unknown
+ # 與 `Press enter to con`，整句 `Press enter to confirm` 兩個都認不得。
+ KIND_BLOCK_RE='Allow command|Run this command\?|Do you want|Press enter to'
+ # 0.12.0：拿掉了 `rate limit` 這個分支——它同時命中「Approaching rate limits」選單標題與選單
+ # 第 3 項的說明文字，跟 claude.sh 的 KIND_QUOTA_RE 第 2 個分支是同一個字串。codex 只印這個片語的
+ # 暫時性限流（快到額度、還沒真的撞到）從此不再熔斷 kind；真正耗盡時 `usage limit`／`Upgrade to
+ # Plus` 兩個分支仍會命中。這是想要的行為，不是回歸。
+ KIND_QUOTA_RE="You've hit your usage limit|usage limit|Upgrade to Plus"
+ kind_args() { echo "-m $1 -c model_reasoning_effort=$2 -a never -s workspace-write$(dk_add_dirs)"; }
+ # codex 沒有設 session 顯示名的旗標（`codex --help` 只有 --name 之外的東西），回空字串。
+ kind_session_args() { return 0; }
++# guard 只掛 claude 員工的 PreToolUse hook，codex 沒有對應機制，回空字串（契約同 kind_session_args）。
++kind_guard_args() { return 0; }
+ kind_mcp_list() { codex mcp list 2>/dev/null | awk 'NR>1{print $1}'; }
+diff --git a/.dkbo/settings.env b/.dkbo/settings.env
+index 0cc1db7..af4414e 100644
+--- a/.dkbo/settings.env
++++ b/.dkbo/settings.env
+@@ -10,13 +10,14 @@ DK_WAVE_TIMEOUT_MIN="60"      # 整波逾時分鐘（dk-watch 用）；0 表示
+ DK_REVIEW_TIER="L"              # reviewer 的檔位（M 或 L）。審查是全隊最吃推理的位置，而 reviewer 是
+                                 # --isolated 唯讀、只讀一個 diff pack、單輪，升到 L 的邊際成本遠低於
+                                 # 一個 dev pane。波審查漏掉的問題要到整枝評議才抓到，就得多開一整個修復波。
+                                 # 要改就改這裡，不要去動 roles/reviewer.md 的 tier 定義。
+ DK_REPOS=""                     # 這個專案由哪幾個獨立 git repo 組成：`<名>=<路徑>` 空白分隔，
+                                 # 路徑相對本專案根，第一個必須是主 repo（`.`，放 .dkbo/ 的那個）。
+                                 # 名字 [a-z][a-z0-9_]{0,15}。空字串＝單 repo，行為與 0.9.2 相同。
+                                 # 例：DK_REPOS="app=. api=../api-backend shared=../shared-lib"
+ DK_SETUP_CMD=""                 # 主 repo 的 worktree 切好之後跑一次的依賴鉤子（乾淨環境，失敗只警告）。
+                                 # pnpm 專案建議 "pnpm install --frozen-lockfile --prefer-offline"。
++DK_GUARD_DENY_RE=""             # 員工 guard（hooks/dk-guard）的專案自訂拒絕樣式：一條 ERE，對切段後的每段指令比對，空字串＝無
+ # 每個非主 repo 各自一條（名字接在鍵的後面）：
+ #   DK_TEST_CMD_<名>="…"        # dk-wave-close gate c 在該 repo 的 worktree 跑的測試指令
+ #   DK_SETUP_CMD_<名>="…"       # 該 repo 的依賴鉤子
+diff --git a/.dkbo/skills/run/SKILL.md b/.dkbo/skills/run/SKILL.md
+index 41cba3d..89baa52 100644
+--- a/.dkbo/skills/run/SKILL.md
++++ b/.dkbo/skills/run/SKILL.md
+@@ -30,21 +30,21 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指
+ 
+ ## 熔斷器（修不好時不問人）
+ 同一 bug 換過腦袋仍沒好、wave-close 測試連兩次失敗、整枝評議的修復輪用完：停止派人，逐條判、每條一行 ruling，不准默默丟掉。reviewer 判錯或有爭議 → `ruling: [自主] park <問題> — <為何照現狀> — <若錯代價>`；真的但後面沒有工作依賴它 → 一樣 park，寫明「真的、延後」，對應驗收項在 brief 標未達成、進 report.md 遺留段；真的且後面的波依賴它 → 選能解除阻礙的最小改法記 ruling、寫進下一波的 brief 列。只有每一條路都只能猜才停（見「不停車」）。
+ 
+ ## 結案
+ 1. 有視覺變更的任務：**不等人看畫面**。qa 每一波都要在 report 附截圖（必要時附錄影）與對應的驗收項，人在關卡③一起看。人剛好在場，在 dev 全員完成、派審查的那一刻告訴他 dev server 的網址（跟 qa、審查並行），他提出的追加照「跑一波」第 9 步併進本波，不必等結波再開新波（headermerge、autofold 的波 2 都是結波後人才看畫面開出來的）。
+ 2. 關卡③前先整分支評議：`dk-review-pack --task`，再 `dk-review --task --tier L --effort high`（L 檔 reviewer 讀 `waves/task.diff`；整枝評議是全任務唯一一次看整份 diff，effort 拉到 high，例行波審查不加）。Important 修掉或記 ruling，才寫 `report.md`（照範本；遺留段列出未經審查的波）。判成「不修、記 BACKLOG」時（Important 降級或 Minor 不修都算），ruling 的原因要標明前提是**實測**還是**推測**；「只影響顯示」「不會發生」這類推測不能當不修的理由——先實測，或照修。**同一份 diff 不審兩次**：只有一波的任務，那一波的 diff 就是 `task.diff`，它的波審查要照整枝評議派（`dk-review 1 --tier L --effort high`），不再跑 `dk-review --task`，記 `dk-process "review task skipped: 單波，波 1 審查即整枝評議"`，累積的 Minor 由你在這一步 triage（波審查若是 `--tier M` 跑的就照常評議）；整枝評議挑出 Important 開的修復波，把要修的條目**一次全部**寫進 brief 該波那一列（一個修復波，不是一條開一波）、審查用 `dk-review N --tier L --effort high`，這一輪就算下一輪整枝評議，記 `dk-process "review task skipped: 修復波 N 的 L 檔審查即第 K 輪整枝評議"`，Important 0 即進關卡③；還有 Important 就照「熔斷器」判完再進關卡③，不開第二個修復波；只有修復動到先前各波都沒碰過的檔、或改了跨成員的共用契約，才重跑整枝評議（ops、tasktab 每輪修復都被波審查與整枝評議各審一次，看的是同一份十幾行的 diff）。關卡③：給人拍板。report.md 的「自主裁定（待你複核）」段列出每一條 `ruling: [自主]`（`grep -F ' ruling: [自主]' process.md`），照做出的順序、一條不漏、各附若錯代價——那是人唯一看得到你替他做了哪些決定的地方。
+ 3. `dk-task-close`。它會合併回主分支，然後**把這個任務的記憶 commit 進主樹**（任務目錄、`tasks/INDEX.md`、`decisions.md`，只有這幾條路徑，你工作樹上的其他改動不會被掃進去）。合併衝突時它會停：不要自己解，問人或開 `it` 的修復波。放棄用 `dk-task-close --abandon "<原因>"`。
+ 
+ ## 故障
+-- 員工 `[BLOCKED]`（dk-watch 推來，畫面卡在權限審批）：reviewer 不用管，`DK_REVIEW_TIMEOUT_MIN` 到了會變成 `[TIMEOUT]` 照下面處理。dev／qa：收到就處理，不等人去按（你閒置時沒有辦法計時等他）——`herdr agent read <員工>` 看它卡在哪個指令，記 `ruling: [自主] 重派 <員工>：卡在 <指令> 的審批 — …`，再 `dk-spawn <角色> <別名> --resume`，並 `dk-msg <員工> "[TASK] 上次卡在 <指令> 的審批，改用不需要審批的做法"`。同一位卡第二次就換 kind 重派；再卡就照「熔斷器」把它負責的驗收項 park 成未達成，其他波照常跑。
++- 員工 `[BLOCKED]`（dk-watch 推來，畫面卡在權限審批）：claude 員工的審批守望會先等 `KIND_BLOCK_GRACE_SEC` 秒（`kinds/claude.sh`），所以推來的 `[BLOCKED]` 代表它沒有自己解開；process 出現 `block self-cleared <員工> <N>s` 是它自己解開了，不用處理；被 guard 擋下的指令（訊息以 `dkbo guard` 開頭）不會產生 `[BLOCKED]`。reviewer 不用管，`DK_REVIEW_TIMEOUT_MIN` 到了會變成 `[TIMEOUT]` 照下面處理。dev／qa：收到就處理，不等人去按（你閒置時沒有辦法計時等他）——`herdr agent read <員工>` 看它卡在哪個指令，記 `ruling: [自主] 重派 <員工>：卡在 <指令> 的審批 — …`，再 `dk-spawn <角色> <別名> --resume`，並 `dk-msg <員工> "[TASK] 上次卡在 <指令> 的審批，改用不需要審批的做法"`。同一位卡第二次就換 kind 重派；再卡就照「熔斷器」把它負責的驗收項 park 成未達成，其他波照常跑。
+ - 任何員工的 `[LIMIT]`（dk-watch 推來）：先讀 `.blocked/<agent>.limit` 的 `hit:` 行（或 `herdr agent read`）判斷真假。誤判就 `dk-kind up <k>` 解熔斷並記 ruling；不要叫員工自己跑 `dk-kind`，命中行會印在他畫面上，等於自己把自己熔斷。真的撞額度才照舊：它跟 `[BLOCKED]` 不同 —— 按審批救不回來，要換人或等額度；專案層熔斷會讓下一個任務自動跳過該 kind。reviewer 就照下一條處理；dev／qa 則 `dk-wave-close --agent <員工>` 關掉後用未熔斷的 kind 重派。
+ - reviewer `[TIMEOUT]`（dk-watch 推來）：`[TIMEOUT] … 逾時但仍在工作（未熔斷）` 是它的 `agent_status` 仍是 working，kind 沒進 `DK_KIND_DOWN`——不關 pane、照常等（同一輪只推一次）；它停下來仍沒交才推一般的 `[TIMEOUT]`，這時該 kind 才進 `DK_KIND_DOWN`：`dk-wave-close --agent <reviewer>` 關它。達 `DK_REVIEW_MIN` 照常裁定；不夠就補派，直接再跑 `dk-review --kinds <k>`（挑未熔斷的；會拿下一個別名、`review N spawned` 名單累加，不關已在的 reviewer；失敗的那位仍在名單裡，裁定行要寫 `<別名>: skipped (<理由>)`）；全部熔斷 → `dk-process "review N skipped: all kinds down"`，report.md 遺留段標「本波未經審查」。同任務內解除熔斷：`dk-kind up <k>`（同時清掉綁著任務的 `DK_KIND_DOWN`，並記 `kind <k> up`）；`dk-task-close` 會清掉。**`.blocked/<員工>.limit` 標記檔不要刪** —— 它就是「這個畫面已經判過了」的憑據，刪掉的話 dk-watch 下一輪讀到同一個畫面會再熔斷同一個 kind 一次。
+ - dev／qa `[TIMEOUT] … 閒置 N 分鐘未交`（永不熔斷 kind，同一次指派只推一次）：先看 messages.log 是否有它在等的 `[DECISION]`／`[UNDELIVERED]`——有就補送，沒有就 `dk-spawn <角色> <別名> --resume`。dev 在交接波等夥伴的 `[DONE]` 時也會觸發，那是預期內的提醒，確認它在等就不用動。
+ - `dk-task-close` 或 `dk-chore-close` 回 `uncommitted changes`：worktree 裡有沒 commit 的變更，它不合併也不刪任何東西。任務：在 worktree 內 `git add -A && git commit` 後重跑；雜務：`dk-msg <員工> "[TASK] commit 你的變更"` 後重跑。真的要丟掉才用 `--abandon`。
+ - wave-close 測試失敗：它不關 pane；`dk-msg <擁有者> "[BUG] wave-close tests: <最後幾行>"`；連續兩次失敗照「熔斷器」判。
+ - wave-close 回 `unowned change: <路徑>`：這一波真的改了本波沒人擁有的檔（含在 worktree 裡動 `.dkbo/` 規則檔）。先判斷該不該改：該改就在 brief 的檔案所有權補給該成員並記 ruling，再重跑；不該改就 `dk-msg <該波成員> "[BUG] 還原 <路徑>"`。真要放行才 `--force`，並在 report.md 遺留段記一行。
+ - wave-close 回 `unreported change`（只警告、不阻擋）：某成員改了自己擁有的檔卻沒寫進 state 的 `touched`。`dk-msg <成員> "[TASK] 補 state touched"`。
+ - wave-close 回 `commit failed`：pane 已關但 commit 沒成（多半是專案的 pre-commit hook）。在 worktree 內自己 `git add -A && git commit` 補上，不要跳過 —— `dk-task-close` 會因未 commit 而拒絕結案。
+ - dev report 缺 `## 測試`：wave-close 拒絕；`dk-msg <dev> "[TASK] 補 report 測試段"`。
+ - 員工 `[ESCALATE] context` 或 pane 掛掉：`dk-spawn` 同角色同別名 `--resume`，提示會叫他從 state 續作；它會先關掉同名舊 pane。
+diff --git a/.dkbo/templates/seed/settings.seed.env b/.dkbo/templates/seed/settings.seed.env
+index b851c9e..58055ca 100644
+--- a/.dkbo/templates/seed/settings.seed.env
++++ b/.dkbo/templates/seed/settings.seed.env
+@@ -10,13 +10,14 @@ DK_WAVE_TIMEOUT_MIN="60"      # 整波逾時分鐘（dk-watch 用）；0 表示
+ DK_REVIEW_TIER="L"              # reviewer 的檔位（M 或 L）。審查是全隊最吃推理的位置，而 reviewer 是
+                                 # --isolated 唯讀、只讀一個 diff pack、單輪，升到 L 的邊際成本遠低於
+                                 # 一個 dev pane。波審查漏掉的問題要到整枝評議才抓到，就得多開一整個修復波。
+                                 # 要改就改這裡，不要去動 roles/reviewer.md 的 tier 定義。
+ DK_REPOS=""                     # 這個專案由哪幾個獨立 git repo 組成：`<名>=<路徑>` 空白分隔，
+                                 # 路徑相對本專案根，第一個必須是主 repo（`.`，放 .dkbo/ 的那個）。
+                                 # 名字 [a-z][a-z0-9_]{0,15}。空字串＝單 repo，行為與 0.9.2 相同。
+                                 # 例：DK_REPOS="app=. api=../api-backend shared=../shared-lib"
+ DK_SETUP_CMD=""                 # 主 repo 的 worktree 切好之後跑一次的依賴鉤子（乾淨環境，失敗只警告）。
+                                 # pnpm 專案建議 "pnpm install --frozen-lockfile --prefer-offline"。
++DK_GUARD_DENY_RE=""             # 員工 guard（hooks/dk-guard）的專案自訂拒絕樣式：一條 ERE，對切段後的每段指令比對，空字串＝無
+ # 每個非主 repo 各自一條（名字接在鍵的後面）：
+ #   DK_TEST_CMD_<名>="…"        # dk-wave-close gate c 在該 repo 的 worktree 跑的測試指令
+ #   DK_SETUP_CMD_<名>="…"       # 該 repo 的依賴鉤子
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3920bda..bb11859 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,18 +1,25 @@
+ # Changelog
+ 
+ ## Unreleased
+ 
+ - feat(kinds): Haiku 5.5（2026-10-07 發布，第一個有 effort 的 Haiku）進 S 檔：frontend、backend 的 S 由 `sonnet/medium` 改 `haiku/medium`，it 的 S 由 `sonnet/medium` 改 `haiku/high`（多步驟終端操作）。`kinds/claude.sh` 的 `KIND_MODEL_EFFORTS` 加上 `haiku:low,medium,high,xhigh,max`；`KIND_DEFAULT_TIERS` 不動。qa、pm、reviewer 是抓錯的關卡，不換；M 檔不用 haiku。依據（註解在 `kinds/claude.sh`）：AA 的 haiku/medium 34 分 $0.05、haiku/high 38 分 $0.08，對 sonnet/medium 41 分 $0.48；FrontierCode medium ≈ high；但 TTFT 13–28s，牆鐘不比 sonnet/medium 快。**沒有實跑數據**，品質出問題退回 `sonnet/medium` 並記 `trial:` 行。
+ - test: `03_kinds` 的「未知 model」改用 `fable/low`（haiku 現在是合法 model）；`11_chore` 的 frontend S 檔期望值改成 `--model haiku --effort medium`。
+-- 測試：806 bats（+0）；shellcheck 零警告。
++- feat(guard): 新增員工 guard。`hooks/dk-guard` 是 PreToolUse hook，讀 stdin 的 JSON、取 `.tool_input.command`，把已知會讓 claude 員工停在權限審批的指令當場拒絕（exit 2，訊息一行、以 `dkbo guard: 已擋下` 開頭並附替代做法）：`git push`、`git reset --hard`、`git clean`、刪分支、`git stash` 與還原整批檔案、`rm -rf`、帶萬用字元或 `$(…)` 的 `rm`、`pnpm deploy`／`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段、去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 shell 保留字（`if`、`then`、`else`、`elif`、`do`、`while`、`until`、`!`）前綴，只看指令字與參數，引號內的字樣不誤擋；`bash -c`／`sh -c` 遞迴判一層；`$( … )` 與 heredoc 內文（如 `git commit -m "$(cat <<'EOF' … EOF)"`）照 shell 規則走，內文裡不成對的括號與引號不會誤擋。失敗放行（stdin 不是 JSON、沒有 jq 時整個放行；讀不到 `DK_ROOT`／`settings.env` 或 `DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂樣式）。它是省停頓用的，不是安全邊界，邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對；已知不處理 `xargs rm`、`find -delete`、`eval`、子殼、`{ …; }`。
++  - `settings.env` 新鍵 `DK_GUARD_DENY_RE`（預設空字串；一條 ERE，對每一段比對，命中就拒絕）。`hooks/claude-employee.settings.json` 只含一個 matcher `Bash` 的 hook，command 是 `"$DK_ROOT"/hooks/dk-guard`。三個 kinds 檔新增 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串；`kind_args` 的輸出一字不變）；`dk-spawn`、`dk-chore` 接上它，`dk-leader` 不接；`dk-chore` 另在 `.sessions/chores/<agent>` 多寫一行 `kind=<kind>`。`install.sh` 的 chmod 涵蓋 `hooks/dk-guard`。
++  - 做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`；改了切段比對、擴充清單、拒絕訊息附替代做法、失敗放行。
++- feat(watch): `kinds/claude.sh` 新變數 `KIND_BLOCK_GRACE_SEC=150`（codex、agy 不設，視為 0，行為不變）。依據：實跑 5 次審批都在 30 秒到 2 分鐘內自動拒絕，領導 5 次都裁定不重派。`dk-watch` 對寬限 > 0 的 kind，畫面命中審批字樣或 herdr 回 `blocked` 時，第一次只記 `.blocked/<agent>` 標記，不送 `[BLOCKED]`、不跳通知、不記 `blocked`；仍卡著且距第一次 ≥ 寬限秒數才照舊通知一次（herdr 狀態那條路取 `DK_BLOCK_SEC` 與寬限的較大值）。寬限內恢復就刪標記並記 `block self-cleared <agent> <N>s`（任務寫 process，雜務寫 `tasks/_chores/messages.log`）。輪詢、`--events`、`--chores` 三條路一致；雜務的 kind 取自 `.sessions/chores/<agent>` 的 `kind=` 行，舊記錄檔沒有這一行就視為寬限 0。
++- docs(protocol): `PROTOCOL.md` 停止條件第二段刪掉過期的 acceptEdits 敘述，改成正面指示：claude 員工的危險指令會被 guard 當場拒絕，收到就照替代做法做、做不到就 ESCALATE、不要換寫法繞過；scratchpad 不用清，worktree 內刪檔用 `rm -r <一個寫明的路徑>`。`skills/run/SKILL.md` 的員工 `[BLOCKED]` 條改寫（推來代表沒自解；`block self-cleared` 不用處理；被 guard 擋下的指令不產生 `[BLOCKED]`）；`.dkbo/README.md` 新增「員工 guard」一節並補 `DK_GUARD_DENY_RE`、`kind_guard_args`、`KIND_BLOCK_GRACE_SEC`；兩份頂層 README 的目錄樹同步。
++- test: 新檔 `40_guard`（guard 的放行／拒絕／失敗放行／自訂樣式）；`23_leader_kind` 的 settings 鍵數隨 `DK_GUARD_DENY_RE` 改期望值；`34_kind_down` 把過期的寫死日期（2026-11-11）改成 2030；`03_kinds`、`07_spawn`、`11_chore`、`14_install` 各補 `kind_guard_args`、`--settings`、`kind=`、chmod 的斷言；`09_watch`、`26_watch_events` 補寬限的各條路徑；`25_docs_policy` 補 PROTOCOL、run SKILL、README、CHANGELOG 的斷言。
++- 測試：861 bats（+55；`40_guard` 26、`09_watch` 12、`26_watch_events` 7、`03_kinds` 4、`25_docs_policy` 3、`07_spawn` 1、`11_chore` 1、`14_install` 1）；shellcheck 零警告，並由 `37_shellcheck` 守（檔案集合加進 `hooks/dk-guard`）。
+ - 升級：frontend、backend、it 三份角色檔的 S 檔改了，`kinds/claude.sh` 也改了；用 rsync 升級的專案若改過這些角色的 kind 或 tiers，升完要重改回去。**Claude Code 2.1.293 的 `haiku` 別名仍指 Haiku 4.5**：要在使用者層 `settings.json` 的 `env` 設 `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5`，否則 S 檔跑的是 4.5；別名更新後即可刪掉。沒有新的 settings 鍵、`.task.env` 鍵、依賴、lib、skill。
++- 升級（hooks 與寬限）：新增 settings 鍵 `DK_GUARD_DENY_RE`、新目錄 `hooks/`、新的 kinds 變數 `KIND_BLOCK_GRACE_SEC` 與函式 `kind_guard_args`。用 rsync 升級的專案要確認 `.dkbo/hooks/dk-guard` 有執行權限（`chmod +x`，或重跑 `install.sh`）；改過 `kinds/claude.sh` 的專案升完要重改；舊的 `settings.env` 沒有 `DK_GUARD_DENY_RE` 就當空字串。**hook 與寬限尚未實跑驗證**（本任務內都不會生效）。150 秒只比觀察到的最長倒數多 30 秒，接近上限的倒數仍可能先送出 `[BLOCKED]`。`DK_ROOT` 路徑含空白時 `--settings` 會被切斷，與既有的 `--add-dir` 同一個限制。
+ 
+ ## 0.21.0 — 2026-10-24
+ 
+ - feat(layout): `settings.env` 新鍵 `DK_LAYOUT`，預設 `grid`（原本的切格版面，行為不變）；設成 `tabs` 就不切窗格，一人一個 herdr tab。dev／qa／reviewer 從 tab 2 起各開一個 tab（tab 名＝agent 名，照舊記 `DK_TABS`，`dk-task-close` 照舊收），tab 1 只留領導；pm（`worktree: false`）開在主樹的獨立 tab；`dk-chore` 在領導所在的 workspace 開 `chore-<角色>-N` tab；規劃領導（`dk-leader <short> "<名>"`）開 `plan/<short>` tab；`dk-leader --run` 本來就開 tab，不變。值打錯或留空一律當 `grid`。
+   - herdr 0.9.0 實測：tab 裡最後一個 pane 關掉時 tab 會自己消失，所以 `dk-wave-close`、`dk-chore-close`、`--resume` 照舊關 pane 即可，不另外關 tab。
+   - `lib/layout.sh`：tabs 模式下 `dk_layout_slot` 每次回 `NEWTAB`，`dk_layout_even` 不 resize（清空的 tab 照樣關）。`lib/common.sh` 新增 `dk_tabs_mode`，`dk_settings` 載入並 export `DK_LAYOUT`；`dk-chore` 改為也讀 settings。
+   - tabs 模式下 `dk-spawn --split`、角色檔的 `split:` 不起作用；`dk-brief-check` 不再發「超過 tab 1 格數」的 WARN。
+   - **尚未在真 herdr 上整波實跑**，只在 stub 上驗過。
+ - test: `17_layout` 新增 2 條（tabs 模式的槽位、不 resize 但收空 tab），`07_spawn` 2 條（員工開 tab、pm 開 tab 不記 `DK_TABS`），`11_chore` 1 條，`13_leader` 1 條；`16_brief_check` 格數那條加驗 tabs 模式不警告；`23_leader_kind` 的 settings 鍵數 10 → 11；`21_version` 首節清單換成 0.21.0 的條目。
+ - 測試：806 bats（+6；`17_layout` 2、`07_spawn` 2、`11_chore` 1、`13_leader` 1）；shellcheck 零警告，並由 `37_shellcheck` 守。
+diff --git a/README.en.md b/README.en.md
+index 3eda6e7..1bdcaf5 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -100,22 +100,23 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use
+ 
+ ## Layout of the repo
+ 
+ ```
+ .dkbo/
+   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
+   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
+   skills/             init, add-role, plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
+   PROJECT.md          project facts, ≤40 lines, pre-filled by init
+-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN
++  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE
+   roles/  kinds/      role files; flag mappings per AI CLI
++  hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
+   bin/  lib/          dk-* scripts and shared functions
+   templates/          brief, slice, state, report and chore templates
+   tasks/<date-short>/ all memory for one task
+   tasks/INDEX.md  tasks/BACKLOG.md  decisions.md   cross-task memory
+ tests/                unit (bats, fake herdr), integration (real herdr), smoke (real agents), e2e RUNBOOK
+ example/              minimal Node project used by the e2e RUNBOOK
+ ```
+ 
+ ## Development and testing
+ 
+diff --git a/README.md b/README.md
+index c2a6c04..ea32684 100644
+--- a/README.md
++++ b/README.md
+@@ -100,22 +100,23 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet
+ 
+ ## 目錄
+ 
+ ```
+ .dkbo/
+   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
+   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
+   skills/             init、add-role，與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
+   PROJECT.md          專案事實，≤40 行，init 預填
+-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN
++  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE
+   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
++  hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
+   bin/  lib/          dk-* 腳本與共用函式
+   templates/          brief、切片、state、report、chore 範本
+   tasks/<日期-短名>/  一個任務的全部記憶
+   tasks/INDEX.md  tasks/BACKLOG.md  decisions.md   跨任務記憶
+ tests/                單元（bats，假 herdr）、整合（真 herdr）、smoke（真 agent）、e2e RUNBOOK
+ example/              給 e2e RUNBOOK 用的最小 Node 專案
+ ```
+ 
+ ## 開發與測試
+ 
+diff --git a/tests/unit/03_kinds.bats b/tests/unit/03_kinds.bats
+index 9263526..cfa4116 100644
+--- a/tests/unit/03_kinds.bats
++++ b/tests/unit/03_kinds.bats
+@@ -158,10 +158,40 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
+   dk_kind_load claude; [ "$(kind_session_args 'dk/login')" = "--name dk/login" ]
+   dk_kind_load codex;  [ -z "$(kind_session_args 'dk/login')" ]
+   dk_kind_load agy;    [ -z "$(kind_session_args 'dk/login')" ]
+ }
+ @test "kind_session_args: 三個 kind 都宣告了它，名字空的時候不吐半截旗標" {
+   for k in claude codex agy; do
+     grep -q '^kind_session_args()' "$DK_ROOT/kinds/$k.sh" || { echo "$k 沒有 kind_session_args"; false; }
+     dk_kind_load "$k"; [ -z "$(kind_session_args '')" ] || { echo "$k 對空名字吐了東西"; false; }
+   done
+ }
++
++# --- kind_guard_args：員工的 PreToolUse guard 接線（noprompt AC4）--------------------
++@test "kind_guard_args: claude 回 --settings <DK_ROOT 絕對路徑>/hooks/claude-employee.settings.json，codex 與 agy 回空" {
++  dk_kind_load claude; [ "$(kind_guard_args)" = "--settings $DK_ROOT/hooks/claude-employee.settings.json" ]
++  dk_kind_load codex;  [ -z "$(kind_guard_args)" ]
++  dk_kind_load agy;    [ -z "$(kind_guard_args)" ]
++}
++@test "kind_guard_args: 三個 kind 都宣告了它，且 kind_args 的輸出不含 --settings" {
++  for k in claude codex agy; do
++    grep -q '^kind_guard_args()' "$DK_ROOT/kinds/$k.sh" || { echo "$k 沒有 kind_guard_args"; false; }
++    a=$(dk_kind_args "$k" "$(sed -n 's/.*M=\([^ ]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
++    [[ "$a" != *"--settings"* ]] || { echo "$k: $a"; false; }   # dk-leader 與 13／23 共用 kind_args，guard 旗標只走新函式
++  done
++}
++@test "claude-employee.settings.json：只有一個 PreToolUse、matcher Bash，command 不寫死絕對路徑" {
++  f="$DK_ROOT/hooks/claude-employee.settings.json"
++  jq -e . "$f" >/dev/null
++  [ "$(jq -r '.hooks | keys | join(",")' "$f")" = PreToolUse ]
++  [ "$(jq -r '.hooks.PreToolUse | length' "$f")" -eq 1 ]
++  [ "$(jq -r '.hooks.PreToolUse[0].matcher' "$f")" = Bash ]
++  [ "$(jq -r '.hooks.PreToolUse[0].hooks | length' "$f")" -eq 1 ]
++  [ "$(jq -r '.hooks.PreToolUse[0].hooks[0].type' "$f")" = command ]
++  [ "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$f")" = '"$DK_ROOT"/hooks/dk-guard' ]
++}
++@test "KIND_BLOCK_GRACE_SEC：claude 是 150，codex 與 agy 不設" {
++  [ "$( . "$DK_ROOT/kinds/claude.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 150 ]
++  [ "$( . "$DK_ROOT/kinds/codex.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
++  [ "$( . "$DK_ROOT/kinds/agy.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
++  [ "$(grep -c '^KIND_BLOCK_GRACE_SEC=' "$DK_ROOT/kinds/claude.sh")" -eq 1 ]
++}
+diff --git a/tests/unit/07_spawn.bats b/tests/unit/07_spawn.bats
+index c91ea1a..1175289 100644
+--- a/tests/unit/07_spawn.bats
++++ b/tests/unit/07_spawn.bats
+@@ -3,21 +3,21 @@ setup() { setup_project; d=$(fixture_task login 使用者登入); }
+ teardown() { teardown_project; }
+ 
+ @test "spawn splits with env, starts agent with tier flags, sends first prompt" {
+   run dk-spawn frontend cart --tier L
+   [ "$status" -eq 0 ]
+   split=$(grep '^pane split' "$HERDR_STUB_LOG")
+   [[ "$split" == *"--pane wB:p1 --direction right --ratio 0.500 --cwd $WORKTREE_PATH --no-focus"* ]]
+   [[ "$split" == *"--env DK_TASK_DIR=$d"* ]]; [[ "$split" == *"--env DK_ROLE=frontend"* ]]
+   [[ "$split" == *"--env DK_AGENT=login-frontend-cart"* ]]; [[ "$split" == *"--env DK_LEADER=leader-login"* ]]
+   [[ "$split" == *"--env DK_ISOLATED=0"* ]]
+-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart$' "$HERDR_STUB_LOG"
++  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
+   p=$(grep '^agent prompt login-frontend-cart' "$HERDR_STUB_LOG")
+   [[ "$p" == *"$DK_ROOT/roles/frontend.md"* ]]; [[ "$p" == *"$d/brief.md"* ]]; [[ "$p" == *"$d/state/frontend-cart.report.md"* ]]
+   [[ "$p" == *"$d/state/frontend-cart.md"* ]]; [[ "$p" == *"禁止使用 subagent"* ]]; [[ "$p" == *"--wait --until working --timeout 15000" ]]
+   grep -Eq '^login-frontend-cart wC:p2 [0-9]{10} dev 1 1$' "$d/.panes"
+   grep -q 'spawn login-frontend-cart (claude L)' "$d/process.md"
+ }
+ @test "spawn defaults tier M, honours --kind and --isolated and --resume" {
+   run dk-spawn qa --kind codex --isolated --resume
+   [ "$status" -eq 0 ]
+   grep -q -- '--kind codex --pane wC:p2 -- -m gpt-5.5 -c model_reasoning_effort=medium' "$HERDR_STUB_LOG"
+@@ -198,30 +198,30 @@ multirepo_task() {   # setup 建的是單 repo fixture；多 repo 要從頭再
+   [[ "$p" == *"「## 倉庫」"* ]]
+   [[ "$p" == *"以「api:」"* ]]
+   teardown_project; setup_project; d=$(fixture_task login 使用者登入); fixture_brief "$d"
+   run dk-spawn backend; [ "$status" -eq 0 ]
+   refute_grep '你的 pane 在' "$HERDR_STUB_LOG"
+ }
+ 
+ @test "AC8: 單 repo 模式的 --add-dir 只有主樹（0.9.2 不變）" {
+   run dk-spawn backend; [ "$status" -eq 0 ]
+   start=$(grep '^agent start login-backend' "$HERDR_STUB_LOG")
+-  [[ "$start" == *"--add-dir $PROJECT --name login-backend" ]]   # 就這一個，後面只剩 session 名
++  [[ "$start" == *"--add-dir $PROJECT --name login-backend --settings $DK_ROOT/hooks/claude-employee.settings.json" ]]   # 就這一個，後面只剩 session 名與 guard 旗標
+   [ "$(grep -o -- '--add-dir' <<< "$start" | wc -l)" -eq 1 ]
+ }
+ 
+ @test "AC8: DK_WORKTREE 為空（計畫階段的 reviewer）時 cwd 退回主樹" {
+   # 計畫階段的任務只有資料夾：沒有 worktree，也還沒有 .repos
+   sed -i 's/^DK_WORKTREE=.*/DK_WORKTREE=""/' "$d/.task.env"; rm -f "$d/.repos"
+   run dk-spawn reviewer p1 --isolated; [ "$status" -eq 0 ]
+   grep -q -- "--cwd $PROJECT --no-focus" "$HERDR_STUB_LOG"
+-  grep -q -- '--add-dir '"$PROJECT"' --name login-reviewer-p1$' "$HERDR_STUB_LOG"
++  grep -q -- '--add-dir '"$PROJECT"' --name login-reviewer-p1 --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
+ }
+ 
+ @test "AC8: 所有權表沒有這位成員時 cwd 退回 DK_WORKTREE（主 repo）" {
+   multirepo_task
+   run dk-spawn reviewer a --isolated; [ "$status" -eq 0 ]
+   grep -q -- "--cwd $(dk_repo_field "$d" main wt) --no-focus" "$HERDR_STUB_LOG"
+ }
+ 
+ # --- AC3: 派人前查專案層熔斷 -------------------------------------------------
+ down_claude() { # 讓 claude 在專案層熔斷到未來（epoch 現在+3600）
+@@ -273,21 +273,21 @@ down_claude() { # 讓 claude 在專案層熔斷到未來（epoch 現在+3600）
+   fixture_brief "$d"; dk-wave-open 1 >/dev/null
+   mkdir -p "$d/.blocked"
+   printf 'notified\ndelivered\n' > "$d/.blocked/wave-1.devdone"
+   run dk-spawn backend --handoff "claude 修一次沒好，換 codex" --kind codex
+   [ "$status" -eq 0 ]
+   [ ! -f "$d/.blocked/wave-1.devdone" ]
+ }
+ 
+ @test "員工的 CLI session 名＝agent 名，pane 上看得出是哪位角色；codex 沒有對應旗標就不帶" {
+   run dk-spawn qa; [ "$status" -eq 0 ]
+-  grep -q '^agent start login-qa --kind claude .* --name login-qa$' "$HERDR_STUB_LOG"
++  grep -q '^agent start login-qa --kind claude .* --name login-qa --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
+   run dk-spawn backend --kind codex; [ "$status" -eq 0 ]
+   start=$(grep '^agent start login-backend' "$HERDR_STUB_LOG")
+   [[ "$start" != *"--name"* ]]
+ }
+ 
+ # 另一個行程拿著 .blocked/panes.lock（預設兩秒）；dk-spawn 若也拿同一把鎖就得等它放掉
+ hold_panes_lock() {
+   mkdir -p "$1/.blocked"
+   ( flock 9; : > "$1/.blocked/held"; sleep "${2:-2}" ) 9>"$1/.blocked/panes.lock" >/dev/null 2>&1 3>&- &
+   for _ in $(seq 1 50); do [ -e "$1/.blocked/held" ] && break; sleep 0.1; done
+@@ -364,10 +364,21 @@ hold_panes_lock() {
+   grep -q "^tab create --workspace wB --cwd $WORKTREE_PATH --label login-frontend-cart --no-focus " "$HERDR_STUB_LOG"
+   grep -Eq '^login-frontend-cart wB:p10 [0-9]+ dev 2 1$' "$d/.panes"; grep -q '^DK_TABS="2=wB:t2"$' "$d/.task.env"
+ }
+ @test "DK_LAYOUT=tabs: pm gets its own tab in the main tree, kept out of DK_TABS" {
+   echo 'DK_LAYOUT="tabs"' >> "$DK_ROOT/settings.env"
+   run dk-spawn pm; [ "$status" -eq 0 ]
+   refute_grep -q '^pane split' "$HERDR_STUB_LOG"
+   grep -q "^tab create --workspace wB --cwd $PROJECT --label login-pm --no-focus " "$HERDR_STUB_LOG"
+   grep -Eq '^login-pm wB:p10 [0-9]+ dev 0 0$' "$d/.panes"; refute_grep -q '^DK_TABS="2=' "$d/.task.env"
+ }
++
++@test "noprompt AC4: claude 員工的 agent start 接 --settings <DK_ROOT>/hooks/claude-employee.settings.json，codex 員工不帶" {
++  d=$(fixture_task login 使用者登入)
++  run dk-spawn qa; [ "$status" -eq 0 ]
++  start=$(grep '^agent start login-qa ' "$HERDR_STUB_LOG")
++  [[ "$start" == *" --name login-qa --settings $DK_ROOT/hooks/claude-employee.settings.json" ]]   # 接在既有參數（含 session 名）後面
++  [ "$(grep -o -- '--settings' <<< "$start" | wc -l)" -eq 1 ]
++  run dk-spawn backend --kind codex; [ "$status" -eq 0 ]
++  start=$(grep '^agent start login-backend ' "$HERDR_STUB_LOG")
++  [[ "$start" != *"--settings"* ]]
++}
+diff --git a/tests/unit/09_watch.bats b/tests/unit/09_watch.bats
+index f4e2ff5..60b07af 100644
+--- a/tests/unit/09_watch.bats
++++ b/tests/unit/09_watch.bats
+@@ -817,10 +817,126 @@ kill_watchers() { pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true; }
+   command -v setsid >/dev/null 2>&1 || skip "沒有 setsid"
+   env --default-signal=INT true 2>/dev/null || skip "env 不支援 --default-signal"
+   unset DK_NO_WATCH
+   nohup dk-watch --ensure </dev/null >"$PROJECT/ensure.out" 2>&1 3>&-; pid=$(ensured_pid "$(cat "$PROJECT/ensure.out")")
+   wait_line "$(wlog)" "^[0-9T:-]+ start poll pid $pid\$"
+   kill -HUP "$pid"
+   wait_line "$(wlog)" "^[0-9T:-]+ signal HUP poll pid $pid\$" 40
+   kill -0 "$pid"
+   kill_watchers
+ }
++
++# --- AC6：claude 員工的審批寬限（KIND_BLOCK_GRACE_SEC）---
++# 寬限變數寫在夾具自己的 kinds/claude.sh，不依賴 backend-wire 先交件；時間靠改標記裡的時間戳，不 sleep。
++as_claude() { # AGENT — 把 AGENT 在 process.md 登記成 claude，並讓夾具的 claude kind 有 150 秒寬限
++  echo "2026-09-10T10:00 spawn $1 (claude M)" >> "$d/process.md"
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++}
++aged() { echo $(( $(date +%s) - $1 )); } # 距今 N 秒前的 epoch
++
++@test "AC6: claude 員工寬限內不通知（herdr blocked 那條路，已過 DK_BLOCK_SEC 仍不通知）" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
++  dk-watch --once; dk-watch --once
++  [ -f "$d/.blocked/login-qa" ]
++  refute_grep '^notification show' "$HERDR_STUB_LOG"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++  refute_grep 'blocked login-qa' "$d/process.md"
++}
++@test "AC6: claude 員工寬限內不通知（畫面審批那條路）；第一次看到只記標記" {
++  as_claude login-qa; screen 'Do you want to proceed?\n❯ 1. Yes'
++  dk-watch --once
++  [ -f "$d/.blocked/login-qa" ]
++  refute_grep '^notification show' "$HERDR_STUB_LOG"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++  refute_grep 'blocked login-qa' "$d/process.md"
++  aged 100 > "$d/.blocked/login-qa"; dk-watch --once
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++}
++@test "AC6: 寬限內畫面恢復：刪標記、process 記 block self-cleared、不通知" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
++  set_status login-qa idle
++  dk-watch --once
++  [ ! -f "$d/.blocked/login-qa" ]
++  grep -Eq ' block self-cleared login-qa (19|2[0-9])s$' "$d/process.md"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++}
++@test "AC6: 超過寬限通知恰好一次，訊息開頭不變並補已等秒數（herdr blocked 那條路）" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 200 > "$d/.blocked/login-qa"
++  dk-watch --once; dk-watch --once
++  [ "$(grep -c '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG")" -eq 1 ]
++  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批' "$HERDR_STUB_LOG")" -eq 1 ]
++  grep -Eq '卡在審批（已等 [0-9]+ 秒未自解）' "$HERDR_STUB_LOG"
++  [ "$(grep -c ' blocked login-qa$' "$d/process.md")" -eq 1 ]
++  refute_grep 'block self-cleared' "$d/process.md"
++}
++@test "AC6: 超過寬限通知恰好一次（畫面審批那條路）" {
++  as_claude login-qa; screen 'Do you want to proceed?\n❯ 1. Yes'
++  mkdir -p "$d/.blocked"; aged 200 > "$d/.blocked/login-qa"
++  dk-watch --once; dk-watch --once
++  [ "$(grep -c '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG")" -eq 1 ]
++  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa' "$HERDR_STUB_LOG")" -eq 1 ]
++}
++@test "AC6: 通知之後才恢復不算自解（領導已經收到 [BLOCKED]）" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 200 > "$d/.blocked/login-qa"
++  dk-watch --once
++  set_status login-qa idle; dk-watch --once
++  [ ! -f "$d/.blocked/login-qa" ]
++  refute_grep 'block self-cleared' "$d/process.md"
++}
++@test "AC6: codex 員工照舊當場通知，沒有寬限" {
++  echo "2026-09-10T10:00 spawn login-qa (codex M)" >> "$d/process.md"
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"   # 只有 claude 有；codex 沒設
++  screen 'Allow command?'
++  dk-watch --once
++  grep -q '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG"
++  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批$' "$HERDR_STUB_LOG"
++  refute_grep 'block self-cleared' "$d/process.md"
++}
++@test "AC6: 沒有 spawn 紀錄（kind 不明）視為寬限 0，行為與既有一致" {
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++  screen 'thinking...'
++  mkdir -p "$d/.blocked"; echo 0 > "$d/.blocked/login-qa"
++  dk-watch --once
++  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批$' "$HERDR_STUB_LOG"
++}
++
++cm() { echo "$DK_ROOT/.sessions/chores.blocked"; }   # 檔頭的 cmark 在載入時展開，DK_ROOT 還沒設
++# 雜務：kind 取自 .sessions/chores/<agent> 的 kind= 行，自解那行寫進 tasks/_chores/messages.log
++@test "AC6 --chores: claude 雜務員工寬限內不通知、不寫 messages.log" {
++  blocked_chore; chore_rec chore-frontend-1 leader-login; echo kind=claude >> "$DK_ROOT/.sessions/chores/chore-frontend-1"
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++  mkdir -p "$(cm)"; aged 100 > "$(cm)/chore-frontend-1"
++  dk-watch --chores --once; dk-watch --chores --once
++  [ -f "$(cm)/chore-frontend-1" ]
++  refute_grep '^notification show' "$HERDR_STUB_LOG"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++  refute_grep 'chore-frontend-1' "$DK_ROOT/tasks/_chores/messages.log" 2>/dev/null
++}
++@test "AC6 --chores: claude 雜務員工超過寬限通知恰好一次" {
++  blocked_chore; chore_rec chore-frontend-1 leader-login; echo kind=claude >> "$DK_ROOT/.sessions/chores/chore-frontend-1"
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++  mkdir -p "$(cm)"; aged 200 > "$(cm)/chore-frontend-1"
++  dk-watch --chores --once; dk-watch --chores --once
++  [ "$(grep -c '^notification show dkbo: chore-frontend-1 blocked' "$HERDR_STUB_LOG")" -eq 1 ]
++  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: chore-frontend-1 卡在審批' "$HERDR_STUB_LOG")" -eq 1 ]
++}
++@test "AC6 --chores: 寬限內恢復寫 messages.log 一行 block self-cleared" {
++  blocked_chore; chore_rec chore-frontend-1 leader-login; echo kind=claude >> "$DK_ROOT/.sessions/chores/chore-frontend-1"
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++  mkdir -p "$(cm)"; aged 20 > "$(cm)/chore-frontend-1"
++  sed -i 's/"name":"chore-frontend-1","agent_status":"blocked"/"name":"chore-frontend-1","agent_status":"idle"/' "$HERDR_STUB_RESPONSES/agent_list.json"
++  dk-watch --chores --once
++  [ ! -f "$(cm)/chore-frontend-1" ]
++  grep -Eq '^[0-9T:-]+ dk-watch block self-cleared chore-frontend-1 (19|2[0-9])s$' "$DK_ROOT/tasks/_chores/messages.log"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++}
++@test "AC6 --chores: 記錄檔沒有 kind= 行的舊雜務視為寬限 0，照舊在門檻後通知" {
++  blocked_chore; chore_rec chore-frontend-1 leader-login
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++  mkdir -p "$(cm)"; aged 100 > "$(cm)/chore-frontend-1"
++  dk-watch --chores --once
++  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: chore-frontend-1 卡在審批$' "$HERDR_STUB_LOG"
++}
+diff --git a/tests/unit/11_chore.bats b/tests/unit/11_chore.bats
+index 2de7353..bb7a49c 100644
+--- a/tests/unit/11_chore.bats
++++ b/tests/unit/11_chore.bats
+@@ -418,10 +418,21 @@ X
+ }
+ @test "DK_LAYOUT=tabs: a chore opens its own tab in the leader's workspace instead of splitting" {
+   echo 'DK_LAYOUT="tabs"' >> "$DK_ROOT/settings.env"
+   run dk-chore frontend "查一下" --tier S; [ "$status" -eq 0 ]
+   refute_grep -q '^pane split' "$HERDR_STUB_LOG"
+   tc=$(grep '^tab create' "$HERDR_STUB_LOG"); [[ "$tc" == "tab create --workspace wB --cwd $PROJECT --label chore-frontend-1 --no-focus "* ]]
+   [[ "$tc" == *"--env DK_CHORE_CODE=0"* ]]
+   grep -q '^pane=wB:p10$' "$DK_ROOT/.sessions/chores/chore-frontend-1"
+   grep -q '^agent start chore-frontend-1 --kind claude --pane wB:p10 ' "$HERDR_STUB_LOG"
+ }
++
++@test "noprompt AC4: claude 雜務員工的 agent start 接 --settings，記錄檔寫 kind=；codex 雜務員工都不帶" {
++  run dk-chore frontend "查一下" --tier S; [ "$status" -eq 0 ]
++  start=$(grep '^agent start chore-frontend-1 ' "$HERDR_STUB_LOG")
++  [[ "$start" == *" --name chore-frontend-1 --settings $DK_ROOT/hooks/claude-employee.settings.json" ]]
++  grep -qx 'kind=claude' "$DK_ROOT/.sessions/chores/chore-frontend-1"
++  run dk-chore frontend "再查一下" --tier S --kind codex; [ "$status" -eq 0 ]
++  start=$(grep '^agent start chore-frontend-2 ' "$HERDR_STUB_LOG")
++  [[ "$start" != *"--settings"* ]]
++  grep -qx 'kind=codex' "$DK_ROOT/.sessions/chores/chore-frontend-2"
++}
+diff --git a/tests/unit/14_install.bats b/tests/unit/14_install.bats
+index f0009c7..caac2b4 100644
+--- a/tests/unit/14_install.bats
++++ b/tests/unit/14_install.bats
+@@ -98,10 +98,18 @@ teardown() { teardown_project; }
+   command -v rsync >/dev/null || skip "no rsync"
+   tmp=$(mktemp -d); cp -r "$REPO_ROOT/.dkbo" "$tmp/.dkbo"
+   rm -rf .dkbo/templates/seed
+   while IFS= read -r line; do eval "${line%%#*}"; done < <(grep '^rsync -a ' "$REPO_ROOT/.dkbo/README.md")
+   rm -rf "$tmp"
+   for f in "$REPO_ROOT"/.dkbo/templates/seed/*; do
+     [ -f ".dkbo/templates/seed/$(basename "$f")" ] || { echo "升級後少了 seed/$(basename "$f")"; false; }
+   done
+   rm -f .dkbo/decisions.md; run .dkbo/install.sh; [ "$status" -eq 0 ]; [[ "$output" == *"seeded .dkbo/decisions.md"* ]]
+ }
++
++@test "noprompt AC4: install.sh 的 chmod 涵蓋 .dkbo/hooks/dk-guard" {
++  # backend-guard 才建真檔；夾具裡自己放一個假檔（沒有執行權限），裝完要有
++  mkdir -p .dkbo/hooks; printf '#!/usr/bin/env bash\nexit 0\n' > .dkbo/hooks/dk-guard; chmod -x .dkbo/hooks/dk-guard
++  [ ! -x .dkbo/hooks/dk-guard ]
++  run .dkbo/install.sh; [ "$status" -eq 0 ]
++  [ -x .dkbo/hooks/dk-guard ]
++}
+diff --git a/tests/unit/23_leader_kind.bats b/tests/unit/23_leader_kind.bats
+index bcbaada..738fd42 100644
+--- a/tests/unit/23_leader_kind.bats
++++ b/tests/unit/23_leader_kind.bats
+@@ -31,20 +31,20 @@ teardown() { teardown_project; }
+ @test "init skill asks for the leader kind" {
+   grep -q 'DK_LEADER_KIND' "$DK_ROOT/skills/init/SKILL.md"
+ }
+ 
+ @test "the three READMEs state the leader CLI is selectable" {
+   for f in README.md README.en.md .dkbo/README.md; do grep -q 'DK_LEADER_KIND' "$REPO_ROOT/$f"; done
+ }
+ 
+ @test "settings.env 有整波逾時這個鍵" {
+   grep -q '^DK_WAVE_TIMEOUT_MIN=' "$DK_ROOT/settings.env"
+-  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 11 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT
++  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 12 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE
+ }
+ @test "dk_settings provides and exports DK_REVIEW_TIER, defaulting to L" {
+   rm -f "$DK_ROOT/settings.env"
+   run bash -c '. "$DK_ROOT/lib/common.sh"; dk_settings 2>/dev/null; env | grep "^DK_REVIEW_TIER="'
+   [ "$status" -eq 0 ]; [ "$output" = "DK_REVIEW_TIER=L" ]
+ }
+ @test "settings.env ships DK_REVIEW_TIER as the eighth key" {
+   grep -q '^DK_REVIEW_TIER=' "$DK_ROOT/settings.env"
+ }
+diff --git a/tests/unit/25_docs_policy.bats b/tests/unit/25_docs_policy.bats
+index f691bb5..0f3e586 100644
+--- a/tests/unit/25_docs_policy.bats
++++ b/tests/unit/25_docs_policy.bats
+@@ -145,10 +145,52 @@ teardown() { teardown_project; }
+   grep -q -- '## 自主裁定（待你複核）' "$DK_ROOT/templates/report.md"
+   refute_grep '不能判的問你' "$REPO_ROOT/README.md"
+   refute_grep 'otherwise it asks you' "$REPO_ROOT/README.en.md"
+   refute_grep '員工升報時問你' "$DK_ROOT/README.md"
+   grep -q -- '附截圖' "$DK_ROOT/roles/qa.md"
+ }
+ @test "dev→qa 的 [DONE] 背景送：PROTOCOL 不再說照常即時送達" {
+   refute_grep '（dev→qa）照常即時送達' "$DK_ROOT/PROTOCOL.md"
+   grep -q -- 'dev 送給 qa 的 `\[DONE\]` 在背景送' "$DK_ROOT/PROTOCOL.md"
+ }
++
++@test "noprompt AC7: PROTOCOL 停止條件改成正面指示，不再說 acceptEdits 與等人按" {
++  f="$DK_ROOT/PROTOCOL.md"
++  refute_grep 'acceptEdits' "$f"
++  refute_grep 'Do you want to proceed' "$f"
++  grep -qF 'dkbo guard:' "$f"
++  grep -qF 'scratchpad' "$f"
++  grep -qF '`rm -r <一個寫明的路徑>`' "$f"
++  grep -qF '$(…)' "$f"
++  # 第一段的語意不變
++  grep -qF '不 push、不改寫歷史' "$f"
++  [ "$(wc -l < "$f")" -le 120 ]
++}
++
++@test "noprompt AC8: run SKILL 的 [BLOCKED] 條講寬限、自解與 guard" {
++  f="$DK_ROOT/skills/run/SKILL.md"
++  grep -qF 'block self-cleared' "$f"
++  grep -qF 'KIND_BLOCK_GRACE_SEC' "$f"
++  grep -qF 'dkbo guard' "$f"
++  [ "$(wc -l < "$f")" -le 60 ]
++}
++
++@test "noprompt AC9: .dkbo/README.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG Unreleased 有三條與升級提醒" {
++  f="$REPO_ROOT/.dkbo/README.md"
++  for w in '員工 guard' 'DK_GUARD_DENY_RE' 'kind_guard_args' 'KIND_BLOCK_GRACE_SEC' 'hooks/dk-guard' 'LICENSE-mattpocock-skills' 'claude-employee.settings.json'; do
++    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
++  done
++  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
++  for w in 'feat(guard)' 'feat(watch)' 'docs(protocol)' '升級：' 'chmod' 'KIND_BLOCK_GRACE_SEC' 'DK_GUARD_DENY_RE' '尚未實跑' '--add-dir'; do
++    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
++  done
++  # 測試條數是實跑值，不留 N／M 佔位
++  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
++  # 失敗放行要分兩種：整條放行與只略過自訂樣式；不得併成一句
++  line=$(grep -F -- '- 失敗放行：' "$f")
++  [[ "$line" == *'整條放行'* ]] || { echo "README 的失敗放行沒寫整條放行"; false; }
++  [[ "$line" == *'只略過專案自訂'* ]] || { echo "README 的失敗放行沒寫只略過專案自訂"; false; }
++  refute_grep -F 'stdin 不是 JSON、沒有 `jq`、讀不到' "$f"
++  # 34_kind_down 改的是過期的寫死日期，不是鍵數
++  refute_grep -F '`23_leader_kind`、`34_kind_down` 的 settings 鍵數' "$REPO_ROOT/CHANGELOG.md"
++  [[ "$sec" == *'`34_kind_down` 把過期的寫死日期'* ]] || { echo "CHANGELOG 沒寫 34_kind_down 是日期過期"; false; }
++}
+diff --git a/tests/unit/26_watch_events.bats b/tests/unit/26_watch_events.bats
+index 241dca9..52b09fb 100644
+--- a/tests/unit/26_watch_events.bats
++++ b/tests/unit/26_watch_events.bats
+@@ -280,10 +280,75 @@ kill_watchers() { pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true; }
+   kill_watchers
+ }
+ @test "AC5: 訂閱器收到 TERM 寫 signal 與 exit 行" {
+   dk-watch --events --interval 1 </dev/null >/dev/null 2>&1 3>&- & p=$!
+   ok=0; for _ in $(seq 1 30); do grep -Eq "start events pid $p\$" "$(ewlog)" 2>/dev/null && { ok=1; break; }; sleep 0.1; done; [ "$ok" = 1 ]
+   kill -TERM "$p"
+   ok=0; for _ in $(seq 1 40); do grep -Eq "^[0-9T:-]+ exit events pid $p rc=[0-9]+\$" "$(ewlog)" && { ok=1; break; }; sleep 0.1; done
+   [ "$ok" = 1 ] || { cat "$(ewlog)" >&2; false; }
+   grep -Eq "^[0-9T:-]+ signal TERM events pid $p\$" "$(ewlog)"
+ }
++
++# --- AC6：事件路徑的審批寬限（同 09_watch，事件命中不得在寬限內搶先通知）---
++as_claude() { # AGENT — 登記成 claude，並讓夾具的 claude kind 有 150 秒寬限（不 sleep，改標記時間戳）
++  echo "2026-09-10T10:00 spawn $1 (claude M)" >> "$d/process.md"
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
++}
++aged() { echo $(( $(date +%s) - $1 )); }
++hit() { printf '{"id":"cli:pane:wait-output","result":{"matched_line":"Do you want","pane_id":"wC:p3"}}\n' > "$HERDR_STUB_RESPONSES/pane_wait-output.json"; }
++
++@test "AC6 events: claude 員工命中審批，第一次只記標記、不通知" {
++  as_claude login-qa; hit; screen 'Do you want to proceed?\n❯ 1. Yes'
++  dk-watch --events --once
++  [ -f "$d/.blocked/login-qa" ]
++  refute_grep '^notification show' "$HERDR_STUB_LOG"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++  refute_grep 'blocked login-qa' "$d/process.md"
++}
++@test "AC6 events: 寬限內再命中仍不通知；超過寬限通知恰好一次" {
++  as_claude login-qa; hit; screen 'Do you want to proceed?\n❯ 1. Yes'
++  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
++  dk-watch --events --once
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++  aged 200 > "$d/.blocked/login-qa"
++  dk-watch --events --once; dk-watch --events --once
++  [ "$(grep -c '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG")" -eq 1 ]
++  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批' "$HERDR_STUB_LOG")" -eq 1 ]
++}
++@test "AC6 events: 寬限內畫面已恢復（訂閱沒命中）刪標記並記 block self-cleared" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
++  HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
++  [ ! -f "$d/.blocked/login-qa" ]
++  grep -Eq ' block self-cleared login-qa (19|2[0-9])s$' "$d/process.md"
++  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
++}
++@test "AC6 events: 訂閱沒命中但畫面讀不到時不誤記自解" {
++  as_claude login-qa
++  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
++  HERDR_STUB_MISSING="login-qa" HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once   # agent read 回 agent_not_found
++  [ -f "$d/.blocked/login-qa" ]
++  refute_grep 'block self-cleared' "$d/process.md"
++}
++@test "AC6 events: codex（agy）員工命中審批照舊當場通知" {
++  hit; screen 'Requesting permission for:\nRun this command?'
++  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"   # 夾具裡 login-qa 是 agy，沒有寬限
++  dk-watch --events --once
++  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批$' "$HERDR_STUB_LOG"
++}
++
++# --- AC6 複看修復：herdr 仍回 blocked 時，訂閱逾時不能把輪詢的標記當自解清掉 ---
++@test "AC6 events: herdr 仍回 blocked、畫面沒命中字樣：訂閱逾時不清標記、不記 self-cleared" {
++  as_claude login-qa; screen 'thinking...'
++  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
++  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
++  HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
++  [ -f "$d/.blocked/login-qa" ]
++  refute_grep 'block self-cleared' "$d/process.md"
++}
++@test "AC6 events: 同條件 herdr 不再 blocked 才算自解（對照上一條）" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
++  HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
++  [ ! -f "$d/.blocked/login-qa" ]
++  grep -Eq ' block self-cleared login-qa (99|10[0-9])s$' "$d/process.md"
++}
+diff --git a/tests/unit/34_kind_down.bats b/tests/unit/34_kind_down.bats
+index fe967b3..8e88767 100644
+--- a/tests/unit/34_kind_down.bats
++++ b/tests/unit/34_kind_down.bats
+@@ -30,23 +30,23 @@ teardown() { teardown_project; }
+   run dk_kind_parse_codex_reset 'thinking...'; [ "$status" -ne 0 ]
+ }
+ 
+ @test "dk_kind_recover_epoch: agy 算術得 exact" {
+   read -r epoch tag <<< "$(dk_kind_recover_epoch agy 'Individual quota reached, Resets in 1h0m0s')"
+   [ "$tag" = exact ]
+   now=$(date +%s); diff=$(( epoch - (now + 3600) )); [ "${diff#-}" -le 5 ]
+ }
+ @test "dk_kind_recover_epoch: codex 算術得 exact，用 dk_ts_minutes 差值不用 date -d" {
+   now_epoch=$(date +%s); now_min=$(dk_ts_minutes "$(dk_now)")
+-  target_min=$(dk_ts_minutes "2026-11-11T15:15")
++  target_min=$(dk_ts_minutes "2030-11-11T15:15")
+   expected=$(( now_epoch + (target_min - now_min) * 60 ))
+-  read -r epoch tag <<< "$(dk_kind_recover_epoch codex 'Your usage limit will reset. Try again at Nov 11th, 2026 3:15 PM.')"
++  read -r epoch tag <<< "$(dk_kind_recover_epoch codex 'Your usage limit will reset. Try again at Nov 11th, 2030 3:15 PM.')"
+   [ "$tag" = exact ]
+   diff=$(( epoch - expected )); [ "${diff#-}" -le 120 ]
+ }
+ @test "dk_kind_recover_epoch: 兩種都解析不到就現在+5小時，標 guess" {
+   now=$(date +%s)
+   read -r epoch tag <<< "$(dk_kind_recover_epoch agy 'thinking...')"
+   [ "$tag" = guess ]; diff=$(( epoch - (now + 5*3600) )); [ "${diff#-}" -le 5 ]
+   read -r epoch tag <<< "$(dk_kind_recover_epoch codex 'thinking...')"
+   [ "$tag" = guess ]
+   read -r epoch tag <<< "$(dk_kind_recover_epoch unknown-kind 'whatever')"
+diff --git a/tests/unit/37_shellcheck.bats b/tests/unit/37_shellcheck.bats
+index 281649f..cf155b5 100644
+--- a/tests/unit/37_shellcheck.bats
++++ b/tests/unit/37_shellcheck.bats
+@@ -1,41 +1,42 @@
+ load ../helpers
+ # shellcheck 零警告是全域約束，但過去只靠人記得另外跑。這一檔把它收進 tests/run.sh 的完整套件。
+ # 不必 setup_project：shellcheck 只讀檔，不碰 herdr、不 source common.sh。
+ setup() {
+   command -v shellcheck >/dev/null 2>&1 || skip "shellcheck 未安裝，跳過（CI 與開發機請裝）"
+ }
+ 
+ # 檔案集合只寫這一處（同全域約束那一行）。相對 REPO_ROOT 展開；沒命中的 glob 會原樣留下，
+ # 由 sc_run 交給 shellcheck 報「不存在」—— 不會靜悄悄少掃一類檔。
+ sc_targets() {
+-  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh tests/run.sh )
++  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tests/run.sh )
+ }
+ # ②③ 共用的呼叫：零警告回 0，否則回非零並把 shellcheck 原文印出來（bats 失敗時會顯示）。
+ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
+   ( cd "$REPO_ROOT" && shellcheck "$@" )
+ }
+ 
+ @test "全域約束的檔案集合 shellcheck 零警告" {
+   local files=() f
+   while IFS= read -r f; do files+=("$f"); done < <(sc_targets)
+   [ "${#files[@]}" -gt 5 ]
+   run sc_run "${files[@]}"
+   [ "$status" -eq 0 ] || { echo "$output"; false; }
+ }
+ 
+-@test "檔案集合涵蓋 bin、lib、install.sh、kinds 與 tests/run.sh" {
++@test "檔案集合涵蓋 bin、lib、install.sh、kinds、hooks/dk-guard 與 tests/run.sh" {
+   local t; t=$(sc_targets)
+   echo "$t" | grep -qx '.dkbo/bin/dk-msg'
+   echo "$t" | grep -qx '.dkbo/lib/common.sh'
+   echo "$t" | grep -qx '.dkbo/install.sh'
+   echo "$t" | grep -q '^\.dkbo/kinds/.*\.sh$'
++  echo "$t" | grep -qx '.dkbo/hooks/dk-guard'
+   echo "$t" | grep -qx 'tests/run.sh'
+ }
+ 
+ @test "自我驗證：同一個 sc_run 對含 SC2086（未加引號的 \$x）的腳本回非零、印出原文" {
+   local t; t=$(mktemp)
+   printf '#!/usr/bin/env bash\nx="a b"\necho $x\n' > "$t"
+   run sc_run "$t"
+   rm -f "$t"
+   [ "$status" -ne 0 ]
+   [[ "$output" == *SC2086* ]]
+diff --git a/tests/unit/40_guard.bats b/tests/unit/40_guard.bats
+new file mode 100644
+index 0000000..05a148b
+--- /dev/null
++++ b/tests/unit/40_guard.bats
+@@ -0,0 +1,255 @@
++load ../helpers
++# .dkbo/hooks/dk-guard：claude 員工的 PreToolUse hook。stdin 是 Claude Code 的 PreToolUse JSON，
++# 拒絕＝exit 2＋stderr 一行 `dkbo guard: 已擋下 …`；放行＝exit 0、什麼都不印；壞輸入一律放行。
++# 不必 setup_project：guard 只讀 stdin 與 $DK_ROOT/settings.env，不碰 herdr、不 source common.sh。
++setup() {
++  local v
++  for v in ${!DK_@}; do unset "$v"; done
++  GUARD="$REPO_ROOT/.dkbo/hooks/dk-guard"
++  export DK_ROOT="$BATS_TEST_TMPDIR/dkroot"
++  mkdir -p "$DK_ROOT"
++  cp "$REPO_ROOT/.dkbo/settings.env" "$DK_ROOT/settings.env"
++}
++
++# 把一條 Bash 指令包成 PreToolUse JSON 餵給 guard。
++g() { # CMD
++  jq -n --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' | "$GUARD"
++}
++# 斷言：放行（exit 0、無輸出）
++allows() { # CMD
++  run g "$1"
++  [ "$status" -eq 0 ] || { echo "應放行卻 exit $status：$1"; echo "$output"; return 1; }
++  [ -z "$output" ] || { echo "放行時不該印東西：$1"; echo "$output"; return 1; }
++}
++# 斷言：拒絕（exit 2、恰好一行、照格式）
++denies() { # CMD [樣式名片段]
++  run g "$1"
++  [ "$status" -eq 2 ] || { echo "應拒絕卻 exit $status：$1"; echo "$output"; return 1; }
++  [ "${#lines[@]}" -eq 1 ] || { echo "拒絕訊息應恰好一行：$1"; echo "$output"; return 1; }
++  [[ "$output" == "dkbo guard: 已擋下 "* ]] || { echo "開頭不對：$output"; return 1; }
++  [[ "$output" == *'做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。' ]] || { echo "結尾不對：$output"; return 1; }
++  if [ -n "${2:-}" ]; then [[ "$output" == *"$2"* ]] || { echo "樣式名應含「$2」：$output"; return 1; }; fi
++}
++
++@test "dk-guard 存在且可執行" {
++  [ -x "$GUARD" ]
++}
++
++@test "AC1 ① git push 任何形式都拒絕，替代做法是合併由領導做" {
++  denies 'git push' 'git push'
++  denies 'git push origin HEAD --force'
++  [[ "$output" == *"合併由領導做"* ]]
++}
++
++@test "AC1 ② git reset --hard、git clean 拒絕" {
++  denies 'git reset --hard HEAD~1' 'git reset --hard'
++  denies 'git clean -fdx' 'git clean'
++  denies 'git clean -n'
++  [[ "$output" == *"編輯工具改回"* ]]
++}
++
++@test "AC1 ③ git branch -d／-D／--delete 拒絕" {
++  denies 'git branch -d feat/x' 'git branch'
++  denies 'git branch -D feat/x'
++  denies 'git branch --delete feat/x'
++  [[ "$output" == *"不刪分支"* ]]
++}
++
++@test "AC1 ④ git stash（list、show 以外）、checkout .、restore .、checkout --、restore <路徑> 拒絕" {
++  denies 'git stash' 'git stash'
++  denies 'git stash push -u -m x'
++  denies 'git stash pop'
++  denies 'git checkout .'
++  denies 'git restore .'
++  denies 'git checkout -- a.txt'
++  denies 'git restore a.txt'
++  [[ "$output" == *"git archive <base>"* ]]
++}
++
++@test "AC1 ⑤ rm 同時帶遞迴與強制旗標（任意順序與合寫）拒絕" {
++  local c
++  for c in 'rm -rf x' 'rm -fr build' 'rm -r -f x' 'rm -R -f x' 'rm --recursive --force x' 'rm --force -r x' 'rm -Rf x'; do
++    denies "$c" 'rm'
++  done
++  [[ "$output" == *"rm -r <一個寫明的路徑>"* ]]
++}
++
++@test "AC1 ⑥ rm 的參數含未加引號萬用字元或命令替換（引號內也算）拒絕" {
++  denies 'rm -f $S/*.png' 'rm'
++  denies 'rm out/*'
++  denies 'rm a?.txt'
++  denies 'rm [ab].txt'
++  denies 'rm -r "$(cat d)"'
++  denies 'rm `cat d`'
++  [[ "$output" == *"scratchpad 不用清"* ]]
++}
++
++@test "AC1 ⑦ pnpm deploy、pnpm cp 拒絕" {
++  denies 'pnpm deploy ./out' 'pnpm deploy'
++  denies 'pnpm cp a b' 'pnpm cp'
++  [[ "$output" == *"部署不是員工的事"* ]]
++}
++
++@test "AC2 必須放行的指令" {
++  local c
++  for c in 'git commit -m "fix git push docs"' 'echo "rm -rf /tmp/x"' "grep -n 'git reset --hard' PROTOCOL.md" \
++           'git stash list' 'git stash show -p' 'git checkout -b feat/x' 'git checkout main' 'git restore --staged a.txt' \
++           'rm -r build/out' 'rm a.txt b.txt' 'rm -f one.png' 'rm "a*b.txt"' 'git branch -a' 'pnpm deployment-check' \
++           'git status' 'ls -la' 'X=1'; do
++    allows "$c"
++  done
++}
++
++@test "AC2 依 ; && || | 換行切段，每段去掉 VAR= 與 sudo／command／env 前綴" {
++  denies 'cd x && git push origin HEAD' 'git push'
++  denies 'FOO=1 git push'
++  denies 'FOO="a b" BAR=2 git push'
++  denies 'true; git push'
++  denies 'false || git push'
++  denies 'echo hi | git push'
++  denies $'echo hi\ngit push'
++  denies 'sudo rm -rf /x'
++  denies 'command git push'
++  denies 'env FOO=1 git push'
++  denies 'sudo -u bob git push'
++  allows 'echo "a; git push"'
++  allows "echo 'x && git push'"
++}
++
++@test "AC2 git 的全域選項（-C、-c）之後才是子指令" {
++  denies 'git -C sub push' 'git push'
++  denies 'git -c core.x=1 push'
++  denies '/usr/bin/git push'
++}
++
++@test "AC2 bash -c／sh -c 的字串遞迴判一層" {
++  denies "bash -c 'git push'" 'git push'
++  denies 'sh -c "rm -rf x"' 'rm'
++  denies "bash -lc 'cd x && git push'"
++  allows "bash -c 'git status'"
++}
++
++@test "AC2 heredoc 的內容不當指令判" {
++  allows $'cat > notes.txt <<\'EOF\'\ngit push\nrm -rf /\nEOF\necho done'
++  denies $'cat > notes.txt <<EOF\nhello\nEOF\ngit push'
++  allows $'git commit -F - <<-EOF\n\tgit push 的說明\n\tEOF'
++}
++
++@test "AC2 長的多位元組引號字串（大段 commit 訊息）照樣切對段" {
++  local body; body=$(printf '第 %s 行：說明 git push 與 rm -rf 的「坑」\n' $(seq 1 300))
++  allows "git commit -m \"$body \\\"引號\\\" \$(date) 結尾\""
++  denies "git commit -m \"$body\" && git push" 'git push'
++  allows "echo '$body; git push'"
++}
++
++@test "審查 I2：\$( … ) 內的 heredoc 內文與引號不影響括號配對（不成對的 ) 與奇數個 \" 不誤擋）" {
++  allows $'git commit -m "$(cat <<\'EOF\'\nfix: a) b\n- 引號 " 單個\nrm -rf x 會擋\nEOF\n)"'
++  allows $'git commit -m "$(cat <<\'EOF\'\nfix: 1) guard\n別用 "git\ngit push 之後\nEOF\n)"'
++  allows $'git commit -m "$(cat <<-EOF\n\tdon\'t (a) b) c\n\tEOF\n)"'
++  allows 'echo "$(printf "%s" ")")"; ls'
++  allows "echo \"\$(echo 'a)b')\""
++  # 反方向：內文 ( 多於 ) 時不得吞到字串尾而漏擋後面那段
++  denies $'git commit -m "$(cat <<\'EOF\'\nfix: (a (b\nEOF\n)" && git push' 'git push'
++  denies $'echo "$(echo "(")" && git push' 'git push'
++}
++
++@test "審查 I3：shell 保留字與包裝指令（do then else elif if while until ! time nohup exec timeout）之後的指令照判" {
++  denies 'for f in a b; do rm -rf $f; done' 'rm'
++  denies 'if true; then git push; fi' 'git push'
++  denies 'if false; then :; else git push; fi' 'git push'
++  denies 'if false; then :; elif git push; then :; fi' 'git push'
++  denies 'if git push; then :; fi' 'git push'
++  denies 'while git push; do :; done' 'git push'
++  denies 'until git push; do :; done' 'git push'
++  denies '! git push' 'git push'
++  denies 'time git push' 'git push'
++  denies 'time -p git push' 'git push'
++  denies 'nohup git push' 'git push'
++  denies 'exec git push' 'git push'
++  denies 'timeout 9 git push' 'git push'
++  denies 'timeout -s KILL -k 5 9s git push' 'git push'
++  allows 'for f in a b; do echo $f; done'
++  allows 'timeout 9 git status'
++  allows 'time make test'
++}
++
++@test "AC2 註解不當指令判" {
++  allows 'ls # 之後再 git push'
++}
++
++@test "AC2 失敗放行：stdin 不是 JSON、沒有 .tool_input.command" {
++  run bash -c 'printf "not json" | "$1"' _ "$GUARD"
++  [ "$status" -eq 0 ]; [ -z "$output" ]
++  run bash -c 'printf "{\"tool_name\":\"Bash\"}" | "$1"' _ "$GUARD"
++  [ "$status" -eq 0 ]; [ -z "$output" ]
++  run bash -c 'printf "{\"tool_input\":{\"command\":3}}" | "$1"' _ "$GUARD"
++  [ "$status" -eq 0 ]; [ -z "$output" ]
++  run bash -c 'printf "" | "$1"' _ "$GUARD"
++  [ "$status" -eq 0 ]; [ -z "$output" ]
++}
++
++@test "AC2 失敗放行：沒有 jq 時 exit 0" {
++  local bin="$BATS_TEST_TMPDIR/nojq" t
++  mkdir -p "$bin"
++  for t in env cat; do ln -s "$(command -v "$t")" "$bin/$t"; done
++  local json; json=$(jq -n '{tool_input:{command:"git push"}}')
++  run env PATH="$bin" "$BASH" "$GUARD" <<< "$json"
++  [ "$status" -eq 0 ]; [ -z "$output" ]
++}
++
++@test "AC2 DK_ROOT 指向不存在的目錄或沒設時，內建清單照常判" {
++  DK_ROOT="$BATS_TEST_TMPDIR/no-such-dir"
++  denies 'git push'
++  unset DK_ROOT
++  denies 'git push'
++  allows 'git status'
++}
++
++@test "AC3 DK_GUARD_DENY_RE 設了，命中任一段（去掉前綴後）就拒絕，樣式名寫專案自訂" {
++  printf 'DK_GUARD_DENY_RE="^npm publish( |$)|^docker "\n' >> "$DK_ROOT/settings.env"
++  denies 'npm publish' '專案自訂'
++  denies 'cd x && FOO=1 npm publish --tag next' '專案自訂'
++  denies 'docker rm abc' '專案自訂'
++  allows 'npm test'
++  allows 'echo "npm publish"'
++}
++
++@test "AC3 DK_GUARD_DENY_RE 空字串（出廠值）不影響判定；兩份 settings 都有這一鍵" {
++  grep -Eq '^DK_GUARD_DENY_RE=""' "$REPO_ROOT/.dkbo/settings.env"
++  grep -Eq '^DK_GUARD_DENY_RE=""' "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
++  allows 'npm publish'
++  allows 'git status'
++  denies 'git push'
++}
++
++@test "AC3 DK_GUARD_DENY_RE 是壞的 ERE 時失敗放行（內建清單照常）" {
++  printf 'DK_GUARD_DENY_RE="(unclosed"\n' >> "$DK_ROOT/settings.env"
++  allows 'npm publish'
++  denies 'git push'
++}
++
++@test "AC3 繼承來的 DK_GUARD_DENY_RE 環境變數不算，只看 settings.env" {
++  export DK_GUARD_DENY_RE='^ls'
++  allows 'ls'
++}
++
++@test "AC5 授權檔與檔頭註解" {
++  local lic="$REPO_ROOT/.dkbo/hooks/LICENSE-mattpocock-skills"
++  [ "$(head -1 "$lic")" = "MIT License" ]
++  grep -qx 'Copyright (c) 2026 Matt Pocock' "$lic"
++  grep -q 'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR' "$lic"
++  [ "$(tail -1 "$lic")" = "SOFTWARE." ]
++  local hdr; hdr=$(sed -n '1,40p' "$GUARD")
++  [[ "$hdr" == *"mattpocock/skills"* ]]
++  [[ "$hdr" == *"skills/misc/git-guardrails-claude-code"* ]]
++  [[ "$hdr" == *"MIT"* ]]
++  [[ "$hdr" == *"Matt Pocock"* ]]
++  [[ "$hdr" == *"LICENSE-mattpocock-skills"* ]]
++  [[ "$hdr" == *"失敗放行"* ]]
++  [[ "$hdr" == *"不是安全邊界"* ]]
++}
++
++@test "審查 Minor 3：檔頭不再寫過期的 acceptEdits，寫實際的 --permission-mode auto" {
++  refute_grep -q acceptEdits "$GUARD"
++  sed -n '1,10p' "$GUARD" | grep -q -- '--permission-mode auto'
++}
+

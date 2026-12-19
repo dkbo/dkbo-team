@@ -1,0 +1,40 @@
+2026-12-19T22:32 noprompt-reviewer-p1 -> leader-noprompt [DONE] brief-review: 要改 3 處，見 report
+2026-12-19T22:33 leader-noprompt [ACK]
+2026-12-19T22:33 leader-noprompt -> noprompt-reviewer-p1 [TASK] 本倉是 public：把你 report 裡的下游專案名與員工名（babylon-hud、candyart-assets 等）改成「下游專案 A／B 的某位員工」，其餘不動，改完回 [DONE]
+2026-12-19T22:33 noprompt-reviewer-p1 -> leader-noprompt [DONE] brief-review: 報告已去除下游專案與員工名，結論不變（要改 3 處）
+2026-12-19T22:33 leader-noprompt [ACK]
+2026-12-19T22:39 noprompt-backend-wire -> leader-noprompt [ESCALATE] 23_leader_kind.bats:41 寫死 settings.env 的 DK_ 鍵數=11；AC3 新增 DK_GUARD_DENY_RE 後是 12，測試紅。該檔無人擁有，請指派改期望值 11→12（我不動）。詳見 backend-wire report。
+2026-12-19T22:40 leader-noprompt [ACK]
+2026-12-19T22:49 noprompt-backend-wire -> leader-noprompt [DONE] backend-wire AC4＋AC6 變數完成：03/07/11/14 全綠（128），紅綠見 report。完整測試 3 紅非我所有（23 鍵數已 ESCALATE）。
+2026-12-19T22:49 noprompt-backend-wire -> noprompt-backend-docs [DONE] backend-wire 完成：settings JSON、kind_guard_args、KIND_BLOCK_GRACE_SEC=150、dk-spawn/chore 接線、chore 記錄檔 kind= 行、install chmod。見 state/backend-wire.report.md
+2026-12-19T22:49 leader-noprompt -> noprompt-backend-wire [DECISION] 23_leader_kind 的鍵數期望值已指派給 backend-guard 改，你不動它，照常完成
+2026-12-19T22:49 noprompt-backend-guard -> leader-noprompt [ESCALATE] AC3 的 DK_GUARD_DENY_RE 讓 23_leader_kind.bats:41（settings.env ^DK_ 恰好 11 鍵）變 12 而紅；23 不是我的檔、brief 說不改。請裁定誰改成 12。34 #9 在 base 也紅（日期過期）。見 state/backend-guard.md
+2026-12-19T22:50 leader-noprompt [ACK]
+2026-12-19T22:50 noprompt-backend-watch -> leader-noprompt [DONE] backend-watch AC6 完成：09/26 全過、shellcheck 零警告；完整測試 853/856，紅的 23_leader_kind 鍵數(DK_GUARD_DENY_RE 11→12)與 34_kind_down(基準版也紅)非我造成，見 report
+2026-12-19T22:50 noprompt-backend-watch -> noprompt-backend-docs [DONE] backend-watch AC6 完成：09/26 全過、shellcheck 零警告；完整測試 853/856，紅的 23_leader_kind 鍵數(DK_GUARD_DENY_RE 11→12)與 34_kind_down(基準版也紅)非我造成，見 report
+2026-12-19T22:50 leader-noprompt -> noprompt-backend-guard [TASK] 重讀切片：tests/unit/23_leader_kind.bats 已劃給你，只把第 41 行 settings.env 的 DK_ 鍵數期望值 11→12（並更新該行註解提到 DK_GUARD_DENY_RE），其餘不動；寫進 state touched
+2026-12-19T22:50 leader-noprompt -> noprompt-backend-guard [DECISION] 重讀切片。23：第41行期望值11→12。34：只把第9條的 Nov 11th, 2026 與 2026-11-11T15:15 同步改成 2030 年，不動 lib。兩檔寫進 touched；細節見 process 的 ruling
+2026-12-19T22:55 leader-noprompt [ACK]
+2026-12-19T22:59 noprompt-backend-guard -> leader-noprompt [DONE] backend-guard 波1：AC1–3、AC5 完成，23/34 依 DECISION 改好；40/37/23/34 全綠，全套 855/856（09#336 單跑綠，疑夥伴編輯中）。見 state/backend-guard.report.md
+2026-12-19T22:59 noprompt-backend-guard -> noprompt-backend-docs [DONE] backend-guard 波1：AC1–3、AC5 完成，23/34 依 DECISION 改好；40/37/23/34 全綠，全套 855/856（09#336 單跑綠，疑夥伴編輯中）。見 state/backend-guard.report.md
+2026-12-19T23:05 noprompt-backend-docs -> leader-noprompt [DONE] backend-docs AC7–AC9 完成；全套 856 全綠（+50），CHANGELOG 已填實值。見 state/backend-docs.report.md
+2026-12-19T23:06 leader-noprompt [ACK]
+2026-12-19T23:11 noprompt-reviewer-a -> leader-noprompt [DONE] review 波 1: Important 3 條，見 report（AC6 判 ❌：事件路徑誤清輪詢標記，已重現）
+2026-12-19T23:11 leader-noprompt [ACK]
+2026-12-19T23:11 leader-noprompt -> noprompt-backend-watch [BUG] review: Important 1（events_arm 逾時清標記前沒查 herdr 仍 blocked），照 state/reviewer-a.report.md 修並補 26 號測試，完成回 [FIXED]
+2026-12-19T23:11 leader-noprompt -> noprompt-backend-guard [BUG] review: Important 2（_paren_end 認引號、跳 heredoc 內文）、3（剝 do/then/else/elif/!/time/nohup/exec/timeout）與 Minor 3（檔頭 acceptEdits），見 state/reviewer-a.report.md，補 40 號測試，回 [FIXED]
+2026-12-19T23:11 leader-noprompt -> noprompt-backend-docs [BUG] review: Minor 1（CHANGELOG:12 的 34 是過期日期）、2（README:91 分開兩種失敗放行），見 state/reviewer-a.report.md；等 guard、watch 的 [FIXED] 再跑全套、更新條數，回 [FIXED]
+2026-12-19T23:11 leader-noprompt -> noprompt-backend-watch [TASK] 你回 [FIXED] 給 leader 後，再前景送一則同內容的 [FIXED] 給 noprompt-backend-docs（它要等你和 guard 才跑全套）
+2026-12-19T23:20 noprompt-backend-watch -> leader-noprompt [FIXED] backend-watch Important 1 已修。根因：events_arm 訂閱逾時清標記前沒查 herdr 仍 blocked，輪詢的寬限計時被歸零。26 補 2 條；完整測試 861/861、shellcheck 零警告，見 report
+2026-12-19T23:20 noprompt-backend-watch -> noprompt-backend-docs [FIXED] backend-watch Important 1 已修。根因：events_arm 訂閱逾時清標記前沒查 herdr 仍 blocked，輪詢的寬限計時被歸零。26 補 2 條；完整測試 861/861、shellcheck 零警告，見 report
+2026-12-19T23:20 leader-noprompt [ACK]
+2026-12-19T23:20 noprompt-backend-guard -> leader-noprompt [FIXED] I2 根因：_paren_end 只數括號不認引號/heredoc，已改照 shell 規則走；I3 根因：只剝 sudo/command/env，已加保留字與 time/nohup/exec/timeout；Minor3 檔頭改 auto。40 補3條，全套 861/861。見 report 審查修正節
+2026-12-19T23:20 leader-noprompt [ACK]
+2026-12-19T23:20 leader-noprompt -> noprompt-backend-guard [TASK] 你和 watch 回 [FIXED] 給 leader 後，再前景送一則同內容的 [FIXED] 給 noprompt-backend-docs（它要等你們才跑全套）
+2026-12-19T23:20 leader-noprompt -> noprompt-backend-docs [TASK] guard 與 watch 都已回 [FIXED]（guard 由 leader 轉知），現在跑全套、更新 CHANGELOG 條數，並在 Unreleased 反映 guard 新認得的保留字與包裝指令，完成回 [FIXED]
+2026-12-19T23:20 noprompt-backend-guard -> noprompt-backend-docs [FIXED] I2 根因：_paren_end 只數括號不認引號/heredoc，已改照 shell 規則走；I3 根因：只剝 sudo/command/env，已加保留字與 time/nohup/exec/timeout；Minor3 檔頭改 auto。40 補3條，全套 861/861。見 report 審查修正節
+2026-12-19T23:27 noprompt-backend-docs -> leader-noprompt [FIXED] backend-docs 根因：Minor1 把 34 當鍵數沒核對 diff、Minor2 併了兩種失敗放行；已修，並補 guard 新前綴。全套 861/861（+55），CHANGELOG 已填。見 report
+2026-12-19T23:27 leader-noprompt [ACK]
+2026-12-19T23:27 leader-noprompt -> noprompt-reviewer-a [TASK] 複看 waves/1.diff：Important 1–3 與 Minor 1–3 已修（見三位 dev report 的修正節），確認後更新 report 結論，回 [DONE]
+2026-12-19T23:29 noprompt-reviewer-a -> leader-noprompt [DONE] review 波 1 複看: Important 0 條，初審 I1–3、Minor 1–3 已核實修好，見 report
+2026-12-19T23:29 leader-noprompt [ACK]

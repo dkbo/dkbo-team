@@ -10,3 +10,4 @@
 | 2026-09-24 | BACKLOG A–C 清理 | task | done | merged 8dc8442 |
 | 2026-09-24 | BACKLOG 剩餘六條（測試與守望） | task | done | merged 82bd82b |
 | 2026-09-25 | dk-status --json（dashboard 資料出口） | task | done | merged e99d452 |
+| 2026-12-19 | 消除審批停頓 | task | running | — |
