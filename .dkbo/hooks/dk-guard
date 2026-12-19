@@ -1,0 +1,392 @@
+#!/usr/bin/env bash
+# dk-guard — claude 員工的 PreToolUse hook（matcher Bash；接線見 hooks/claude-employee.settings.json）。
+#
+# 用途：claude 員工以 `--permission-mode auto` 跑（kinds/claude.sh 的 kind_args），已知的危險指令仍會停在權限審批
+# 等人按，而員工的 pane 沒人在看。
+# 這支 hook 在指令執行前就拒絕已知會跳審批的指令，並告訴員工該改用什麼做法，省掉那段停頓。
+#
+# 介面：stdin 讀 Claude Code PreToolUse 的 JSON，取 .tool_input.command。
+#   拒絕：exit 2，stderr 印一行 `dkbo guard: 已擋下 <樣式名>。<替代做法>。做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。`
+#   放行：exit 0，不印任何東西。
+#
+# 比對：先把指令依未加引號的 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 # 註解不算指令），
+# 每段去掉開頭的 `VAR=值` 指派、sudo／command／env／time／nohup／exec／timeout 包裝與 shell 保留字
+# （if then else elif do while until !），只看該段的指令字與其參數 ——
+# 所以 `git commit -m "fix git push docs"`、`echo "rm -rf x"` 不會被誤擋。`bash -c`／`sh -c` 的字串遞迴判一層。
+# 專案自訂：$DK_ROOT/settings.env 的 DK_GUARD_DENY_RE（ERE，空字串＝無），對每一段（去掉前綴後）比對。
+#
+# 失敗放行：stdin 不是 JSON、沒有 .tool_input.command、沒有 jq 時 exit 0；DK_ROOT 沒設、settings.env
+# 讀不到、DK_GUARD_DENY_RE 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。
+# guard 是省停頓用的，不是安全邊界：`xargs rm`、`find -delete`、`eval`、子殼 `( … )`、`{ …; }`
+# 都不處理。邊界仍是員工的 worktree 與 dk-wave-close 的 diff 比對所有權。
+#
+# 來源與授權：做法改編自 mattpocock/skills 的 skills/misc/git-guardrails-claude-code
+# （MIT，copyright Matt Pocock；授權全文見同目錄 LICENSE-mattpocock-skills）。
+# 改了什麼：上游對整條指令做字串 grep，這裡改成切段後逐段比對指令字與參數、擴充拒絕清單
+# （rm、git stash／checkout／restore、pnpm deploy、專案自訂樣式）、拒絕訊息附替代做法，並且失敗放行。
+
+# 逐位元組掃描：UTF-8 locale 下 ${s:i:1} 每次都要從頭數字元，長指令（大段 commit 訊息）會變成平方時間。
+# 切段只看 ASCII 的分隔符與引號，多位元組字元原樣當位元組搬，不影響判定與訊息輸出。
+export LC_ALL=C
+
+ESC_TAIL='做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。'
+GUARD_MSG=""
+GUARD_RE=""
+
+_deny() { # 樣式名 替代做法 → 設 GUARD_MSG、回 1
+  GUARD_MSG="dkbo guard: 已擋下 $1。$2。$ESC_TAIL"
+  return 1
+}
+
+ALT_WT="共用 worktree，取紅用 cp 或 \`git archive <base>\` 到獨立目錄"
+
+# _paren_end STR K：K 指向 `$(` 的 `(` 之後一格；_END 設成對應 `)` 的下一格（找不到就是字串尾）。
+# 照 shell 的規則走：認單雙引號、反斜線、巢狀 `$( … )`、反引號、`#` 註解，並整段跳過 heredoc 內文 ——
+# Claude Code 的 commit 慣用寫法是 `git commit -m "$(cat <<'EOF' … EOF )"`，內文的 `1)`、`don't`、
+# 落單的 `"` 都不能讓配對提早結束（誤擋）或吞到字串尾（漏擋後面那段）。
+_paren_end() {
+  local s="$1" k="$2" d=1 n=${#1} ch q="" rest run line dl hs h pv
+  local -a PD=() PS=()
+  while [ "$k" -lt "$n" ]; do
+    ch=${s:k:1}
+    if [ "$q" = "'" ]; then
+      if [ "$ch" = "'" ]; then q=""; k=$((k + 1)); continue; fi
+      rest=${s:k}; run=${rest%%"'"*}; k=$((k + ${#run})); continue
+    fi
+    if [ "$q" = '"' ]; then
+      case $ch in
+        '"') q=""; k=$((k + 1)) ;;
+        \\) k=$((k + 2)) ;;
+        '$') if [ "${s:k+1:1}" = "(" ]; then _paren_end "$s" $((k + 2)); k=$_END; else k=$((k + 1)); fi ;;
+        '`') _tick_end "$s" $((k + 1)); k=$_END ;;
+        *) rest=${s:k}; run=${rest%%[\\\"\$\`]*}; k=$((k + ${#run})) ;;
+      esac
+      continue
+    fi
+    case $ch in
+      \\) k=$((k + 2)) ;;
+      "'"|'"') q=$ch; k=$((k + 1)) ;;
+      '`') _tick_end "$s" $((k + 1)); k=$_END ;;
+      '$') if [ "${s:k+1:1}" = "(" ]; then _paren_end "$s" $((k + 2)); k=$_END; else k=$((k + 1)); fi ;;
+      '(') d=$((d + 1)); k=$((k + 1)) ;;
+      ')') d=$((d - 1)); k=$((k + 1)); if [ "$d" -eq 0 ]; then _END=$k; return; fi ;;
+      '#')
+        pv=""; [ "$k" -gt 0 ] && pv=${s:k-1:1}
+        case $pv in
+          ''|' '|$'\t'|$'\n'|';'|'&'|'|'|'(') rest=${s:k}; line=${rest%%$'\n'*}; k=$((k + ${#line})) ;;
+          *) k=$((k + 1)) ;;
+        esac ;;
+      '<')
+        if [ "${s:k+1:1}" = "<" ] && [ "${s:k+2:1}" != "<" ]; then
+          k=$((k + 2)); hs=0
+          if [ "${s:k:1}" = "-" ]; then hs=1; k=$((k + 1)); fi
+          while [ "${s:k:1}" = " " ] || [ "${s:k:1}" = $'\t' ]; do k=$((k + 1)); done
+          dl=""
+          while [ "$k" -lt "$n" ]; do
+            ch=${s:k:1}
+            case $ch in
+              ' '|$'\t'|$'\n'|';'|'&'|'|'|'<'|'>'|'('|')') break ;;
+              "'"|'"'|\\) ;;
+              *) dl+=$ch ;;
+            esac
+            k=$((k + 1))
+          done
+          [ -n "$dl" ] && { PD+=("$dl"); PS+=("$hs"); }
+        else
+          k=$((k + 1))
+        fi ;;
+      $'\n')
+        k=$((k + 1)); h=0
+        while [ "$h" -lt "${#PD[@]}" ]; do
+          while [ "$k" -lt "$n" ]; do
+            rest=${s:k}; line=${rest%%$'\n'*}
+            k=$((k + ${#line} + 1))
+            if [ "${PS[h]}" = 1 ]; then while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done; fi
+            [ "$line" = "${PD[h]}" ] && break
+          done
+          h=$((h + 1))
+        done
+        PD=(); PS=() ;;
+      *) k=$((k + 1)) ;;
+    esac
+  done
+  _END=$n
+}
+# _tick_end STR K：K 指向開頭反引號之後一格；_END 設成結尾反引號的下一格。
+_tick_end() {
+  local s="$1" k="$2" n=${#1} ch
+  while [ "$k" -lt "$n" ]; do
+    ch=${s:k:1}
+    case $ch in
+      \\) k=$((k + 2)); continue ;;
+      '`') _END=$((k + 1)); return ;;
+    esac
+    k=$((k + 1))
+  done
+  _END=$n
+}
+
+# 判一段。讀呼叫端（guard_line）的 W（去引號後的字）、R（原文）、G（含未加引號的 * ? [）與 DEPTH。
+judge_seg() {
+  local nw=${#W[@]} k=0 are='^[A-Za-z_][A-Za-z0-9_]*='
+  while [ "$k" -lt "$nw" ]; do
+    if [[ ${R[k]} =~ $are ]]; then k=$((k + 1)); continue; fi
+    case ${W[k]} in
+      if|then|else|elif|do|while|until|'!'|nohup) k=$((k + 1)); continue ;;
+      time|exec)
+        k=$((k + 1))
+        while [ "$k" -lt "$nw" ]; do
+          case ${W[k]} in
+            -a) k=$((k + 2)) ;;
+            -*) k=$((k + 1)) ;;
+            *) break ;;
+          esac
+        done
+        continue ;;
+      timeout)
+        k=$((k + 1))
+        while [ "$k" -lt "$nw" ]; do
+          case ${W[k]} in
+            -s|-k|--signal|--kill-after) k=$((k + 2)) ;;
+            -*) k=$((k + 1)) ;;
+            *) break ;;
+          esac
+        done
+        k=$((k + 1))   # 時長
+        continue ;;
+      sudo|command|env)
+        k=$((k + 1))
+        while [ "$k" -lt "$nw" ]; do
+          case ${W[k]} in
+            -u|-g|-C|-U|-h|-p|--user|--group|--unset|--chdir) k=$((k + 2)) ;;
+            -*) k=$((k + 1)) ;;
+            *) break ;;
+          esac
+        done
+        continue ;;
+    esac
+    break
+  done
+  [ "$k" -lt "$nw" ] || return 0
+  local text="${R[*]:k}" cmd="${W[k]##*/}"
+  local -a A=("${W[@]:k+1}") AR=("${R[@]:k+1}") AG=("${G[@]:k+1}")
+  local na=${#A[@]} j=0 a sub=""
+  case $cmd in
+    git)
+      while [ "$j" -lt "$na" ]; do
+        case ${A[j]} in
+          -C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path) j=$((j + 2)) ;;
+          -*) j=$((j + 1)) ;;
+          *) sub=${A[j]}; j=$((j + 1)); break ;;
+        esac
+      done
+      local -a rest=("${A[@]:j}")
+      case $sub in
+        push) _deny "git push" "不 push，合併由領導做" || return 1 ;;
+        clean) _deny "git clean" "還原單一檔用編輯工具改回，或 ESCALATE" || return 1 ;;
+        reset)
+          for a in "${rest[@]}"; do
+            [ "$a" = "--hard" ] && { _deny "git reset --hard" "還原單一檔用編輯工具改回，或 ESCALATE" || return 1; }
+          done ;;
+        branch)
+          for a in "${rest[@]}"; do
+            case $a in
+              --delete) _deny "git branch --delete" "不刪分支" || return 1 ;;
+              --*) ;;
+              -*[dD]*) _deny "git branch -d" "不刪分支" || return 1 ;;
+            esac
+          done ;;
+        stash)
+          case ${rest[0]:-} in
+            list|show) ;;
+            *) _deny "git stash" "$ALT_WT" || return 1 ;;
+          esac ;;
+        checkout)
+          for a in "${rest[@]}"; do
+            [ "$a" = "--" ] && { _deny "git checkout --" "$ALT_WT" || return 1; }
+            [ "$a" = "." ] && { _deny "git checkout ." "$ALT_WT" || return 1; }
+          done ;;
+        restore)
+          local staged=0 wt=0
+          for a in "${rest[@]}"; do
+            case $a in
+              --staged) staged=1 ;;
+              --worktree) wt=1 ;;
+              --*) ;;
+              -*)
+                case $a in -*S*) staged=1 ;; esac
+                case $a in -*W*) wt=1 ;; esac ;;
+            esac
+          done
+          if [ "$staged" -eq 0 ] || [ "$wt" -eq 1 ]; then
+            _deny "git restore" "$ALT_WT" || return 1
+          fi ;;
+      esac ;;
+    rm)
+      local r=0 f=0 bad=0 endopt=0
+      while [ "$j" -lt "$na" ]; do
+        a=${A[j]}
+        if [ "$endopt" -eq 0 ]; then
+          case $a in
+            --) endopt=1 ;;
+            --recursive) r=1 ;;
+            --force) f=1 ;;
+            --*) ;;
+            -?*)
+              case $a in -*[rR]*) r=1 ;; esac
+              case $a in -*f*) f=1 ;; esac ;;
+          esac
+        fi
+        [ "${AG[j]}" = 1 ] && bad=1
+        case ${AR[j]} in *"\$("*|*"\`"*) bad=1 ;; esac
+        j=$((j + 1))
+      done
+      if [ "$r" -eq 1 ] && [ "$f" -eq 1 ]; then
+        _deny "rm -rf" "用 \`rm -r <一個寫明的路徑>\`，不帶 -f" || return 1
+      fi
+      if [ "$bad" -eq 1 ]; then
+        _deny "rm 的萬用字元或命令替換" "scratchpad 不用清，worktree 內用 \`rm -r <一個寫明的路徑>\`" || return 1
+      fi ;;
+    pnpm)
+      while [ "$j" -lt "$na" ]; do
+        case ${A[j]} in
+          -C|--dir|-F|--filter) j=$((j + 2)) ;;
+          -*) j=$((j + 1)) ;;
+          *) sub=${A[j]}; break ;;
+        esac
+      done
+      case $sub in
+        deploy|cp) _deny "pnpm $sub" "部署不是員工的事" || return 1 ;;
+      esac ;;
+    bash|sh|zsh|dash|ksh)
+      if [ "$DEPTH" -lt 1 ]; then
+        while [ "$j" -lt "$na" ]; do
+          case ${A[j]} in
+            --*) ;;
+            -*c*)
+              [ $((j + 1)) -lt "$na" ] && { guard_line "${A[j+1]}" $((DEPTH + 1)) || return 1; }
+              break ;;
+            -*) ;;
+            *) break ;;
+          esac
+          j=$((j + 1))
+        done
+      fi ;;
+  esac
+  if [ -n "$GUARD_RE" ]; then
+    [[ $text =~ $GUARD_RE ]] && { _deny "專案自訂" "專案設定（settings.env 的 DK_GUARD_DENY_RE）不允許這類指令" || return 1; }
+  fi
+  return 0
+}
+
+# guard_line CMD DEPTH：切段逐段判；任一段拒絕就回 1（GUARD_MSG 已設）。
+guard_line() {
+  local s="$1" DEPTH="$2"
+  local n=${#s} i=0 c nx q="" run="" cur="" raw="" glob=0 inword=0 hdnext=0 hdstrip=0 line rest d
+  local -a W=() R=() G=() HD=() HS=()
+  _word_end() {
+    if [ "$inword" -eq 1 ]; then
+      if [ "$hdnext" -eq 1 ]; then HD+=("$cur"); HS+=("$hdstrip"); hdnext=0
+      else W+=("$cur"); R+=("$raw"); G+=("$glob"); fi
+    fi
+    cur=""; raw=""; glob=0; inword=0
+  }
+  _seg_end() {
+    _word_end
+    if [ "${#W[@]}" -gt 0 ]; then judge_seg || return 1; fi
+    W=(); R=(); G=()
+    return 0
+  }
+  _sub_take() { # 把 s[i, _END) 原樣併進目前的字（命令替換不展開、不切段）
+    cur+=${s:i:_END-i}; raw+=${s:i:_END-i}; inword=1; i=$_END
+  }
+  while [ "$i" -lt "$n" ]; do
+    c=${s:i:1}; nx=${s:i+1:1}
+    if [ "$q" = "'" ]; then
+      if [ "$c" = "'" ]; then q=""; raw+=$c; i=$((i + 1)); continue; fi
+      rest=${s:i}; run=${rest%%"'"*}   # 單引號內到下一個單引號為止整段搬（長字串不逐字走）
+      cur+=$run; raw+=$run; i=$((i + ${#run})); continue
+    fi
+    if [ "$q" = '"' ]; then
+      case $c in
+        [!\\\"\$\`])
+          rest=${s:i}; run=${rest%%[\\\"\$\`]*}   # 雙引號內的普通字元整段搬
+          cur+=$run; raw+=$run; i=$((i + ${#run})); continue ;;
+        '"') q=""; raw+=$c; i=$((i + 1)) ;;
+        \\) raw+=$c$nx
+             case $nx in '$'|'`'|'"'|\\) cur+=$nx ;; $'\n') ;; *) cur+=$c$nx ;; esac
+             i=$((i + 2)) ;;
+        '$') if [ "$nx" = "(" ]; then _paren_end "$s" $((i + 2)); _sub_take; else cur+=$c; raw+=$c; i=$((i + 1)); fi ;;
+        '`') _tick_end "$s" $((i + 1)); _sub_take ;;
+        *) cur+=$c; raw+=$c; i=$((i + 1)) ;;
+      esac
+      continue
+    fi
+    case $c in
+      ' '|$'\t') _word_end; i=$((i + 1)) ;;
+      ';') _seg_end || return 1; i=$((i + 1)) ;;
+      '|') _seg_end || return 1
+           case $nx in '|'|'&') i=$((i + 2)) ;; *) i=$((i + 1)) ;; esac ;;
+      '&') if [ "$nx" = "&" ]; then _seg_end || return 1; i=$((i + 2))
+           elif [ "$nx" = ">" ] || [[ $raw == *[\<\>] ]]; then cur+=$c; raw+=$c; inword=1; i=$((i + 1))
+           else _seg_end || return 1; i=$((i + 1)); fi ;;
+      $'\n')
+        _seg_end || return 1
+        i=$((i + 1))
+        # 這一行之前登記的 heredoc：逐行跳過內文，直到結尾記號那一行
+        local h=0
+        while [ "$h" -lt "${#HD[@]}" ]; do
+          d=${HD[h]}
+          while [ "$i" -lt "$n" ]; do
+            rest=${s:i}; line=${rest%%$'\n'*}
+            i=$((i + ${#line} + 1))
+            if [ "${HS[h]}" = 1 ]; then while [ "${line:0:1}" = $'\t' ]; do line=${line:1}; done; fi
+            [ "$line" = "$d" ] && break
+          done
+          h=$((h + 1))
+        done
+        HD=(); HS=() ;;
+      "'"|'"') q=$c; raw+=$c; inword=1; i=$((i + 1)) ;;
+      \\) if [ "$nx" = $'\n' ]; then i=$((i + 2))
+           else cur+=$nx; raw+=$c$nx; inword=1; i=$((i + 2)); fi ;;
+      '$') if [ "$nx" = "(" ]; then _paren_end "$s" $((i + 2)); _sub_take; else cur+=$c; raw+=$c; inword=1; i=$((i + 1)); fi ;;
+      '`') _tick_end "$s" $((i + 1)); _sub_take ;;
+      '#') if [ "$inword" -eq 0 ]; then
+             rest=${s:i}; line=${rest%%$'\n'*}; i=$((i + ${#line}))
+           else cur+=$c; raw+=$c; i=$((i + 1)); fi ;;
+      '*'|'?'|'[') glob=1; cur+=$c; raw+=$c; inword=1; i=$((i + 1)) ;;
+      '<') if [ "$nx" = "<" ] && [ "${s:i+2:1}" != "<" ]; then
+             _word_end; i=$((i + 2)); hdstrip=0
+             if [ "${s:i:1}" = "-" ]; then hdstrip=1; i=$((i + 1)); fi
+             while [ "${s:i:1}" = " " ] || [ "${s:i:1}" = $'\t' ]; do i=$((i + 1)); done
+             hdnext=1
+           else cur+=$c; raw+=$c; inword=1; i=$((i + 1)); fi ;;
+      *) cur+=$c; raw+=$c; inword=1; i=$((i + 1)) ;;
+    esac
+  done
+  _seg_end || return 1
+  return 0
+}
+
+main() {
+  command -v jq >/dev/null 2>&1 || exit 0
+  local input cmd
+  input=$(cat) || exit 0
+  cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null) || exit 0
+  [ -n "$cmd" ] || exit 0
+  if [ -n "${DK_ROOT:-}" ] && [ -r "$DK_ROOT/settings.env" ]; then
+    # 只取 settings.env 的值：繼承來的同名環境變數不算
+    GUARD_RE=$(unset DK_GUARD_DENY_RE; . "$DK_ROOT/settings.env" >/dev/null 2>&1; printf '%s' "${DK_GUARD_DENY_RE:-}")
+    # 壞的 ERE：[[ =~ ]] 會回 2 而不是 0；先試一次，壞就略過這一條
+    if [ -n "$GUARD_RE" ]; then
+      local rc
+      [[ x =~ $GUARD_RE ]]; rc=$?
+      [ "$rc" -eq 2 ] && GUARD_RE=""
+    fi
+  fi
+  if guard_line "$cmd" 0; then exit 0; fi
+  printf '%s\n' "$GUARD_MSG" >&2
+  exit 2
+}
+
+main "$@"

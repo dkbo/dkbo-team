@@ -824,3 +824,119 @@ kill_watchers() { pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true; }
   kill -0 "$pid"
   kill_watchers
 }
+
+# --- AC6：claude 員工的審批寬限（KIND_BLOCK_GRACE_SEC）---
+# 寬限變數寫在夾具自己的 kinds/claude.sh，不依賴 backend-wire 先交件；時間靠改標記裡的時間戳，不 sleep。
+as_claude() { # AGENT — 把 AGENT 在 process.md 登記成 claude，並讓夾具的 claude kind 有 150 秒寬限
+  echo "2026-09-10T10:00 spawn $1 (claude M)" >> "$d/process.md"
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+}
+aged() { echo $(( $(date +%s) - $1 )); } # 距今 N 秒前的 epoch
+
+@test "AC6: claude 員工寬限內不通知（herdr blocked 那條路，已過 DK_BLOCK_SEC 仍不通知）" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
+  dk-watch --once; dk-watch --once
+  [ -f "$d/.blocked/login-qa" ]
+  refute_grep '^notification show' "$HERDR_STUB_LOG"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+  refute_grep 'blocked login-qa' "$d/process.md"
+}
+@test "AC6: claude 員工寬限內不通知（畫面審批那條路）；第一次看到只記標記" {
+  as_claude login-qa; screen 'Do you want to proceed?\n❯ 1. Yes'
+  dk-watch --once
+  [ -f "$d/.blocked/login-qa" ]
+  refute_grep '^notification show' "$HERDR_STUB_LOG"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+  refute_grep 'blocked login-qa' "$d/process.md"
+  aged 100 > "$d/.blocked/login-qa"; dk-watch --once
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+}
+@test "AC6: 寬限內畫面恢復：刪標記、process 記 block self-cleared、不通知" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
+  set_status login-qa idle
+  dk-watch --once
+  [ ! -f "$d/.blocked/login-qa" ]
+  grep -Eq ' block self-cleared login-qa (19|2[0-9])s$' "$d/process.md"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+}
+@test "AC6: 超過寬限通知恰好一次，訊息開頭不變並補已等秒數（herdr blocked 那條路）" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 200 > "$d/.blocked/login-qa"
+  dk-watch --once; dk-watch --once
+  [ "$(grep -c '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG")" -eq 1 ]
+  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批' "$HERDR_STUB_LOG")" -eq 1 ]
+  grep -Eq '卡在審批（已等 [0-9]+ 秒未自解）' "$HERDR_STUB_LOG"
+  [ "$(grep -c ' blocked login-qa$' "$d/process.md")" -eq 1 ]
+  refute_grep 'block self-cleared' "$d/process.md"
+}
+@test "AC6: 超過寬限通知恰好一次（畫面審批那條路）" {
+  as_claude login-qa; screen 'Do you want to proceed?\n❯ 1. Yes'
+  mkdir -p "$d/.blocked"; aged 200 > "$d/.blocked/login-qa"
+  dk-watch --once; dk-watch --once
+  [ "$(grep -c '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG")" -eq 1 ]
+  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa' "$HERDR_STUB_LOG")" -eq 1 ]
+}
+@test "AC6: 通知之後才恢復不算自解（領導已經收到 [BLOCKED]）" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 200 > "$d/.blocked/login-qa"
+  dk-watch --once
+  set_status login-qa idle; dk-watch --once
+  [ ! -f "$d/.blocked/login-qa" ]
+  refute_grep 'block self-cleared' "$d/process.md"
+}
+@test "AC6: codex 員工照舊當場通知，沒有寬限" {
+  echo "2026-09-10T10:00 spawn login-qa (codex M)" >> "$d/process.md"
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"   # 只有 claude 有；codex 沒設
+  screen 'Allow command?'
+  dk-watch --once
+  grep -q '^notification show dkbo: login-qa blocked' "$HERDR_STUB_LOG"
+  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批$' "$HERDR_STUB_LOG"
+  refute_grep 'block self-cleared' "$d/process.md"
+}
+@test "AC6: 沒有 spawn 紀錄（kind 不明）視為寬限 0，行為與既有一致" {
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+  screen 'thinking...'
+  mkdir -p "$d/.blocked"; echo 0 > "$d/.blocked/login-qa"
+  dk-watch --once
+  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: login-qa 卡在審批$' "$HERDR_STUB_LOG"
+}
+
+cm() { echo "$DK_ROOT/.sessions/chores.blocked"; }   # 檔頭的 cmark 在載入時展開，DK_ROOT 還沒設
+# 雜務：kind 取自 .sessions/chores/<agent> 的 kind= 行，自解那行寫進 tasks/_chores/messages.log
+@test "AC6 --chores: claude 雜務員工寬限內不通知、不寫 messages.log" {
+  blocked_chore; chore_rec chore-frontend-1 leader-login; echo kind=claude >> "$DK_ROOT/.sessions/chores/chore-frontend-1"
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+  mkdir -p "$(cm)"; aged 100 > "$(cm)/chore-frontend-1"
+  dk-watch --chores --once; dk-watch --chores --once
+  [ -f "$(cm)/chore-frontend-1" ]
+  refute_grep '^notification show' "$HERDR_STUB_LOG"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+  refute_grep 'chore-frontend-1' "$DK_ROOT/tasks/_chores/messages.log" 2>/dev/null
+}
+@test "AC6 --chores: claude 雜務員工超過寬限通知恰好一次" {
+  blocked_chore; chore_rec chore-frontend-1 leader-login; echo kind=claude >> "$DK_ROOT/.sessions/chores/chore-frontend-1"
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+  mkdir -p "$(cm)"; aged 200 > "$(cm)/chore-frontend-1"
+  dk-watch --chores --once; dk-watch --chores --once
+  [ "$(grep -c '^notification show dkbo: chore-frontend-1 blocked' "$HERDR_STUB_LOG")" -eq 1 ]
+  [ "$(grep -c '^agent prompt leader-login \[BLOCKED\] from dk-watch: chore-frontend-1 卡在審批' "$HERDR_STUB_LOG")" -eq 1 ]
+}
+@test "AC6 --chores: 寬限內恢復寫 messages.log 一行 block self-cleared" {
+  blocked_chore; chore_rec chore-frontend-1 leader-login; echo kind=claude >> "$DK_ROOT/.sessions/chores/chore-frontend-1"
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+  mkdir -p "$(cm)"; aged 20 > "$(cm)/chore-frontend-1"
+  sed -i 's/"name":"chore-frontend-1","agent_status":"blocked"/"name":"chore-frontend-1","agent_status":"idle"/' "$HERDR_STUB_RESPONSES/agent_list.json"
+  dk-watch --chores --once
+  [ ! -f "$(cm)/chore-frontend-1" ]
+  grep -Eq '^[0-9T:-]+ dk-watch block self-cleared chore-frontend-1 (19|2[0-9])s$' "$DK_ROOT/tasks/_chores/messages.log"
+  refute_grep '\[BLOCKED\]' "$HERDR_STUB_LOG"
+}
+@test "AC6 --chores: 記錄檔沒有 kind= 行的舊雜務視為寬限 0，照舊在門檻後通知" {
+  blocked_chore; chore_rec chore-frontend-1 leader-login
+  printf '\nKIND_BLOCK_GRACE_SEC=150\n' >> "$DK_ROOT/kinds/claude.sh"
+  mkdir -p "$(cm)"; aged 100 > "$(cm)/chore-frontend-1"
+  dk-watch --chores --once
+  grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: chore-frontend-1 卡在審批$' "$HERDR_STUB_LOG"
+}

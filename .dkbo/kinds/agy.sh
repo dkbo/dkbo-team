@@ -33,4 +33,6 @@ KIND_QUOTA_RE='quota reached|quota exceeded|rate limit|usage limit|resource exha
 kind_args() { echo "--model $1 --effort $2 --dangerously-skip-permissions$(dk_add_dirs)"; }
 # agy 同樣沒有設 session 顯示名的旗標，回空字串。
 kind_session_args() { return 0; }
+# guard 只掛 claude 員工的 PreToolUse hook，agy 沒有對應機制，回空字串（契約同 kind_session_args）。
+kind_guard_args() { return 0; }
 kind_mcp_list() { agy mcp list 2>/dev/null | awk 'NR>1{print $1}'; }

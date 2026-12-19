@@ -28,6 +28,11 @@ KIND_PROMPT_QUEUES=unknown   # layer-3 smoke updates this: does a prompt sent wh
 # acceptEdits 不放行工作區外的讀寫，也不放行任何 shell —— 實跑時每位員工都卡在第一個動作。
 # --add-dir 明示主樹，讓「讀自己的切片、寫自己的 state」本來就在授權範圍內。
 
+# 守望對審批的寬限秒數：實跑 5 次審批都在 30 秒到 2 分鐘內自動拒絕、領導 5 次都裁定不重派，
+# 所以 dk-watch 先等這麼久、仍卡著才推 [BLOCKED]（150 只比觀察到的最長倒數多 30 秒）。
+# codex、agy 不設（視為 0，行為與以前完全相同：當場通知）。
+KIND_BLOCK_GRACE_SEC=150
+
 # claude 的審批 herdr 認得（會回 blocked），這兩行是第二道訊號，不是唯一依據。
 KIND_BLOCK_RE='Do you want|Allow this|❯ 1\. Yes'
 KIND_QUOTA_RE='usage limit|rate limit'
@@ -35,4 +40,8 @@ kind_args() { echo "--model $1 --effort $2 --permission-mode auto$(dk_add_dirs)"
 # CLI 那側的 session 顯示名（session picker 與終端標題）。herdr 的註冊名是另一回事：
 # 它只吃 [a-z][a-z0-9_-]{0,31}，放不進 workspace 名字裡的斜線。
 kind_session_args() { [ -n "${1:-}" ] && echo "--name $1"; return 0; }
+# 員工專用的 PreToolUse guard（hooks/dk-guard 擋掉已知會跳審批的指令，訊息附替代做法）。
+# 只由 dk-spawn、dk-chore 接在 kind_args 後面；dk-leader 不接，所以不併進 kind_args。
+# --settings 吃檔案路徑，檔內 command 用 "$DK_ROOT" 展開（員工 pane 的環境變數），.dkbo/ 整個搬走也不用改。
+kind_guard_args() { echo "--settings $DK_ROOT/hooks/claude-employee.settings.json"; }
 kind_mcp_list() { claude mcp list 2>/dev/null | awk -F: 'NF>1{print $1}'; }

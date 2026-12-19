@@ -83,6 +83,14 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 
 stdout 是單行 JSON，exit 0；找不到任務 exit 1，用法錯 exit 2。它只讀檔：不呼叫 herdr、不寫任何檔、不看 session 綁定，在 herdr 外照樣能跑；即時狀態由 dashboard 自己訂 herdr events，用 `panes[].pane` 對上。相容規則：只加欄位不升 `schema_version`，改名、刪欄、改型別、改語意才升；消費端遇到不認識的欄位要忽略。每個鍵的型別、來源與說明見 [status-schema.md](status-schema.md)。
 
+## 員工 guard
+claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`），把已知會停在權限審批的指令當場拒絕，而不是讓員工的 pane 停在沒人看的對話框。
+- 擋什麼：`git push`；`git reset --hard`、`git clean`；刪分支；`git stash`（`list`、`show` 以外）、`git checkout .`、`git restore .`、`git checkout -- <路徑>`、不帶 `--staged` 的 `git restore <路徑>`；`rm` 同時帶遞迴與強制旗標、`rm` 的參數含萬用字元或 `$(…)`；`pnpm deploy`、`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 `#` 註解不算指令），每段先去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 `if`、`then`、`do`、`while` 等保留字前綴，只看指令字與參數，所以引號裡的 `git push` 字樣不會誤擋；`bash -c`、`sh -c` 的字串遞迴判一層。
+- 拒絕訊息以 `dkbo guard: 已擋下` 開頭，附替代做法，員工照做或 ESCALATE。專案自己的清單：`settings.env` 的 `DK_GUARD_DENY_RE`（一條 ERE，預設空字串＝無；對每一段比對，命中就拒絕）。
+- 只對 claude 員工生效：`dk-spawn`、`dk-chore` 靠 `kind_guard_args` 加 `--settings $DK_ROOT/hooks/claude-employee.settings.json`；codex、agy 員工與領導（`dk-leader`）都不掛。
+- 失敗放行：stdin 不是 JSON、沒有 `.tool_input.command`、沒有 `jq` 時整條放行（內建清單也不判）；讀不到 `DK_ROOT` 或 `settings.env`、`DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。guard 是省停頓用的，不是安全邊界；邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對。已知不處理：`xargs rm`、`find -delete`、`eval`、子殼 `(…)`、`{ …; }`。
+- 來源與授權：做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`。`install.sh` 會讓 `hooks/dk-guard` 可執行；用 rsync 升級的專案要確認它有執行權限。
+
 ## 目錄
 | 路徑 | 用途 |
 |---|---|
@@ -90,7 +98,8 @@ stdout 是單行 JSON，exit 0；找不到任務 exit 1，用法錯 exit 2。它
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
 | `skills/` | `init`、`add-role`，與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
-| `kinds/` | 各 AI CLI 的旗標對應 |
+| `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串），claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
+| `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills` |
 | `bin/` | `dk-*` 腳本，全部封裝 herdr |
 | `tasks/<日期-短名>/` | 一個任務的全部記憶：request.md、brief、process、report、messages.log、state/ |
 | `tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md` | 跨任務記憶 |
@@ -110,7 +119,7 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 |---|---|
 | `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。 |
 | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
-| 員工卡住不動 | 卡在審批對話框。dk-watch 會通知（任務員工與雜務員工都會）；切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
+| 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
 | `herdr 0.8.x is older than the 0.9.0 dkbo needs` | dkbo 對 herdr 的 JSON 形狀與 `--ratio`／`--amount` 語義是實測 0.9.0 得到的，舊版會讓版面歪掉、watcher 靜靜失效，所以直接拒跑。升級 herdr。 |
 | `herdr X is newer than the 0.9.x series dkbo verified` | 只是提醒，照跑。跑一次 `tests/integration/herdr-real.sh`（零 token）確認形狀沒變，沒問題就把 `.dkbo/lib/common.sh` 的 `DK_HERDR_VERIFIED` 往上調。 |
 | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |

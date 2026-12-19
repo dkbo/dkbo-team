@@ -425,3 +425,14 @@ X
   grep -q '^pane=wB:p10$' "$DK_ROOT/.sessions/chores/chore-frontend-1"
   grep -q '^agent start chore-frontend-1 --kind claude --pane wB:p10 ' "$HERDR_STUB_LOG"
 }
+
+@test "noprompt AC4: claude 雜務員工的 agent start 接 --settings，記錄檔寫 kind=；codex 雜務員工都不帶" {
+  run dk-chore frontend "查一下" --tier S; [ "$status" -eq 0 ]
+  start=$(grep '^agent start chore-frontend-1 ' "$HERDR_STUB_LOG")
+  [[ "$start" == *" --name chore-frontend-1 --settings $DK_ROOT/hooks/claude-employee.settings.json" ]]
+  grep -qx 'kind=claude' "$DK_ROOT/.sessions/chores/chore-frontend-1"
+  run dk-chore frontend "再查一下" --tier S --kind codex; [ "$status" -eq 0 ]
+  start=$(grep '^agent start chore-frontend-2 ' "$HERDR_STUB_LOG")
+  [[ "$start" != *"--settings"* ]]
+  grep -qx 'kind=codex' "$DK_ROOT/.sessions/chores/chore-frontend-2"
+}

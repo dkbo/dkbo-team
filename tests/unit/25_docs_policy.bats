@@ -152,3 +152,45 @@ teardown() { teardown_project; }
   refute_grep '（dev→qa）照常即時送達' "$DK_ROOT/PROTOCOL.md"
   grep -q -- 'dev 送給 qa 的 `\[DONE\]` 在背景送' "$DK_ROOT/PROTOCOL.md"
 }
+
+@test "noprompt AC7: PROTOCOL 停止條件改成正面指示，不再說 acceptEdits 與等人按" {
+  f="$DK_ROOT/PROTOCOL.md"
+  refute_grep 'acceptEdits' "$f"
+  refute_grep 'Do you want to proceed' "$f"
+  grep -qF 'dkbo guard:' "$f"
+  grep -qF 'scratchpad' "$f"
+  grep -qF '`rm -r <一個寫明的路徑>`' "$f"
+  grep -qF '$(…)' "$f"
+  # 第一段的語意不變
+  grep -qF '不 push、不改寫歷史' "$f"
+  [ "$(wc -l < "$f")" -le 120 ]
+}
+
+@test "noprompt AC8: run SKILL 的 [BLOCKED] 條講寬限、自解與 guard" {
+  f="$DK_ROOT/skills/run/SKILL.md"
+  grep -qF 'block self-cleared' "$f"
+  grep -qF 'KIND_BLOCK_GRACE_SEC' "$f"
+  grep -qF 'dkbo guard' "$f"
+  [ "$(wc -l < "$f")" -le 60 ]
+}
+
+@test "noprompt AC9: .dkbo/README.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG Unreleased 有三條與升級提醒" {
+  f="$REPO_ROOT/.dkbo/README.md"
+  for w in '員工 guard' 'DK_GUARD_DENY_RE' 'kind_guard_args' 'KIND_BLOCK_GRACE_SEC' 'hooks/dk-guard' 'LICENSE-mattpocock-skills' 'claude-employee.settings.json'; do
+    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+  done
+  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  for w in 'feat(guard)' 'feat(watch)' 'docs(protocol)' '升級：' 'chmod' 'KIND_BLOCK_GRACE_SEC' 'DK_GUARD_DENY_RE' '尚未實跑' '--add-dir'; do
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+  done
+  # 測試條數是實跑值，不留 N／M 佔位
+  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
+  # 失敗放行要分兩種：整條放行與只略過自訂樣式；不得併成一句
+  line=$(grep -F -- '- 失敗放行：' "$f")
+  [[ "$line" == *'整條放行'* ]] || { echo "README 的失敗放行沒寫整條放行"; false; }
+  [[ "$line" == *'只略過專案自訂'* ]] || { echo "README 的失敗放行沒寫只略過專案自訂"; false; }
+  refute_grep -F 'stdin 不是 JSON、沒有 `jq`、讀不到' "$f"
+  # 34_kind_down 改的是過期的寫死日期，不是鍵數
+  refute_grep -F '`23_leader_kind`、`34_kind_down` 的 settings 鍵數' "$REPO_ROOT/CHANGELOG.md"
+  [[ "$sec" == *'`34_kind_down` 把過期的寫死日期'* ]] || { echo "CHANGELOG 沒寫 34_kind_down 是日期過期"; false; }
+}

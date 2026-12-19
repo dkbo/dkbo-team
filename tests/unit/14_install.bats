@@ -105,3 +105,11 @@ teardown() { teardown_project; }
   done
   rm -f .dkbo/decisions.md; run .dkbo/install.sh; [ "$status" -eq 0 ]; [[ "$output" == *"seeded .dkbo/decisions.md"* ]]
 }
+
+@test "noprompt AC4: install.sh 的 chmod 涵蓋 .dkbo/hooks/dk-guard" {
+  # backend-guard 才建真檔；夾具裡自己放一個假檔（沒有執行權限），裝完要有
+  mkdir -p .dkbo/hooks; printf '#!/usr/bin/env bash\nexit 0\n' > .dkbo/hooks/dk-guard; chmod -x .dkbo/hooks/dk-guard
+  [ ! -x .dkbo/hooks/dk-guard ]
+  run .dkbo/install.sh; [ "$status" -eq 0 ]
+  [ -x .dkbo/hooks/dk-guard ]
+}

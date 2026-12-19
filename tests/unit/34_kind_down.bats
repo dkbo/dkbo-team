@@ -37,9 +37,9 @@ teardown() { teardown_project; }
 }
 @test "dk_kind_recover_epoch: codex 算術得 exact，用 dk_ts_minutes 差值不用 date -d" {
   now_epoch=$(date +%s); now_min=$(dk_ts_minutes "$(dk_now)")
-  target_min=$(dk_ts_minutes "2026-11-11T15:15")
+  target_min=$(dk_ts_minutes "2030-11-11T15:15")
   expected=$(( now_epoch + (target_min - now_min) * 60 ))
-  read -r epoch tag <<< "$(dk_kind_recover_epoch codex 'Your usage limit will reset. Try again at Nov 11th, 2026 3:15 PM.')"
+  read -r epoch tag <<< "$(dk_kind_recover_epoch codex 'Your usage limit will reset. Try again at Nov 11th, 2030 3:15 PM.')"
   [ "$tag" = exact ]
   diff=$(( epoch - expected )); [ "${diff#-}" -le 120 ]
 }
