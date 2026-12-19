@@ -50,3 +50,4 @@
 2026-12-19T23:35 tab 2 wB:tX closed
 2026-12-19T23:35 commit 46020eb wave 1
 2026-12-19T23:35 ruling: [自主] Minor 4 不修、記 BACKLOG — 前提已實測：grep .dkbo/bin .dkbo/lib 只有寫入端、沒有任何程式讀 block self-cleared，重複行只多一行紀錄 — 若錯：dk-timeline 之類日後若改讀它要先加鎖
+2026-12-19T23:42 task-close merged 2d4b3b5

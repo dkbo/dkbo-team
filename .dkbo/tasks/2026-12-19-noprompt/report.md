@@ -1,5 +1,5 @@
 # 消除審批停頓 結案
-結果：merged   分支：dk/noprompt   波數：1（含一輪審查修復）
+結果：merged 2d4b3b5   分支：dk/noprompt   波數：1（含一輪審查修復）
 
 ## 完成
 - AC1–AC3、AC5（backend-guard）：新增 `.dkbo/hooks/dk-guard`，判讀 PreToolUse 的 JSON，把指令切段後比對拒絕清單（push、reset --hard／clean、刪分支、stash／checkout／restore 覆寫、`rm -rf`、萬用字元與命令替換、`pnpm deploy`／`cp`、`DK_GUARD_DENY_RE`），拒絕時 exit 2，只印一行替代做法；判讀失敗一律放行。另含授權檔、檔頭註解，以及兩份 settings 加入新鍵。審查後改用 shell 規則配對 `$( … )`，認得引號、heredoc、巢狀與註解；另會剝掉 `do/then/else/elif/while/until/!/time/nohup/exec/timeout` 這些前綴。
@@ -47,7 +47,7 @@
 任務 2026-12-19-noprompt
 | 階段 | 開始 | 結束 | 時長 | dev | 審查 |
 |---|---|---|---|---|---|
-| 任務 | 2026-12-19T22:25 | 2026-12-19T23:42 | 77m（進行中） | — | — |
+| 任務 | 2026-12-19T22:25 | 2026-12-19T23:42 | 77m | — | — |
 | 計畫 | 2026-12-19T22:25 | 2026-12-19T22:34 | 9m | — | — |
 | 波 1 | 2026-12-19T22:34 | 2026-12-19T23:35 | 61m | 32m | 23m |
-| 結案 | 2026-12-19T23:35 | — | — | — | — |
+| 結案 | 2026-12-19T23:35 | 2026-12-19T23:42 | 7m | — | — |
