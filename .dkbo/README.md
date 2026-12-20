@@ -65,6 +65,14 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 領導失憶：在領導 pane `/clear`，然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）。
 - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
 - 想知道時間花在哪：`.dkbo/bin/dk-timeline [<任務>]` 從 process.md 算出每波開了多久、dev 多久、審查多久，印一張 markdown 表。只讀、零 token；結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段。
+- 想知道任務被什麼打斷、審查跑了幾輪、自動合併率多少：`.dkbo/bin/dk-metrics [<任務>]`（單一任務，引數規則同 `dk-timeline`）依序印 `## 中斷`、`## 計畫審查`、`## 波審查`、`## 結案`、`## 時間` 五節；`.dkbo/bin/dk-metrics --all [<dkbo 目錄>…]` 印一張跨任務總表（一任務一列，缺值印 `—`）加 `## 彙總`，引數是別的專案的 `.dkbo/` 路徑時一併列出（見下「跨專案」）。唯讀、零 token、不寫任何檔、不叫 herdr，在 herdr 外也跑得動；比對 process.md 一律錨定行首時間欄之後、整行形狀要對上，`ruling:`、`note:` 等自由文字行裡提到這些字樣不算。
+  - 九種中斷事件：卡審批（`blocked <代理>`）、審批自解（`block self-cleared <代理> <N>s`）、額度（`limit <代理> → kind <k> down`）、逾時熔斷（`timeout <代理> → kind <k> down`，含 `(quota?)`）、逾時未熔斷（`timeout <代理> working (no kind down)`）、整波逾時（`timeout wave <N> (<M>min)`）、閒置（`idle <代理> <N>min`）、守望死（`watch died:`，events 與 poll 同一次死亡記兩行，以不同時間戳計一次）、herdr 降級（`herdr-degraded:`）。「送不到」與「guard 擋下」是另外兩個來源：前者讀 messages.log 的 `[UNDELIVERED]` 行，後者讀 guard.log 的行數。
+  - 三大類（重現人工統計用）：**卡審批**＝`blocked`；**額度**＝`limit` 加上 `timeout … → kind … down`；**逾時**＝`timeout … working (no kind down)`、`timeout wave`、`idle`。審批自解、守望死、herdr 降級、送不到、guard 擋下不屬於任何一大類，只在各自的列計數。
+  - 近似定義（process 沒有可靠標記，領導的 ruling 記在該任務的 process.md）：**修復波**＝整枝評議（`review task verdict`）有 Important（`important N`，N > 0）之後才開的波，逐波審查之後順手加的波不算；**自動合併**＝process 有 `finish merge`／`finish merge-close`，且有 `task-close merged <sha>`、該行之前沒有 `auto-declined:`——人手動不帶 `--auto` 合併一個選了自動的任務也會被算進去。兩者都是近似，不是領導記下的事實。
+  - `guard.log`：由 `hooks/dk-guard` 在每次拒絕（exit 2）之前寫，路徑 `$DK_TASK_DIR/guard.log`，一次拒絕一行 `<YYYY-MM-DDTHH:MM> <代理名或 ?> <樣式名>`，只追加、不輪替；雜務員工沒有 `DK_TASK_DIR`，不寫。**只有升級後新派的 claude 員工才會寫**，舊任務沒有這個檔，「guard 擋下」一律印 `—（無紀錄）`，不是 0。
+  - 「送不到」會被結構性誤送墊高：dev 照規則對 qa 送 `[DONE]`、那一波卻沒有 qa，也記成 `[UNDELIVERED]`。計法不變，只是讀數字時要知道，不是真的投遞失敗。
+  - 計畫審查的輪數沿用 brloop 的計法（`lib/review.sh` 的 `dk_brief_rounds`／`dk_brief_trend`／`dk_brief_tally`，`dk-metrics` 只呼叫、不另寫解析）：升級前的任務沿用 brloop 的舊制，整份算第 1 輪；該輪被略過時記 0 個有效輪。沒有 `brief-review` 行的任務，`## 計畫審查` 只印一行 `—`。
+  - 跨專案：`dk-metrics --all /path/to/other/.dkbo` 把那個專案的任務接在本專案之後，「專案」欄是該 `.dkbo/` 上一層的資料夾名；路徑不存在或沒有 `tasks/` 就整張表都不印、exit 1。輸出會出現那個專案的資料夾名與任務名，貼到公開的地方之前自己先看過。
 - 給 dashboard 讀：`.dkbo/bin/dk-status --json [<任務>]` 唯讀輸出任務記憶的 JSON，schema 見 `.dkbo/status-schema.md`；細節見下方「給 dashboard 讀的 JSON」。
 - 新角色：`/dkbo-add-role`。
 - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
