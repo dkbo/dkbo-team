@@ -71,3 +71,4 @@
 2026-12-20T22:26 ruling: [自主] 接受 backend-docs 在 25_docs_policy 加的夾具豁免（tests/fixtures/*-process.md、*-messages.log）— 實測：tasktab-process.md 原樣含「計畫時記下」，波 1 時夾具未追蹤所以 ls-files 掃不到、一 commit 主樹就紅；夾具 cmp 等於 .dkbo/tasks 的來源，而 .dkbo/tasks/* 本來就豁免，語意不變；改夾具會破壞 cmp 斷言 — 若錯：日後有人在夾具裡新寫入那個字樣不會被抓（夾具只會原樣複製，機率低）
 2026-12-20T22:26 ruling: [自主] CHANGELOG 細目「metrics 的 +27：41_metrics 17」實際是 +28／18（總數 1001 正確）不另開波，列 report 遺留 — run SKILL 規定整枝評議修復波之後不開第二個修復波；Unreleased 段發版時會重寫；實測 grep -c '^@test' 得 18 — 若錯：CHANGELOG 細目差 1，人合併後手改兩個數字
 2026-12-20T22:26 ruling: review-drift 2（CHANGELOG.md 測試條數、25_docs_policy 豁免）只動文字與測試，不補複看，寫進 report 遺留 — run SKILL：只是測試或文字就寫遺留 — 若錯：豁免一行未經 reviewer 看過，已由領導讀 diff 並實測
+2026-12-20T23:08 task-close merged d45592c
