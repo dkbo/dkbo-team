@@ -12,3 +12,17 @@
 `crossday-process.md` 的存在理由：`dk_ts_minutes` 不准用 `date -d`／`date -j`／`mktime`，
 曆法是自己算的，而「只在同一天內對」的實作在單日樣本上完全看不出來。波 2–4 的 dev 分鐘偏小
 是當時假聚合留下的，dk-timeline 忠實反映 log 即可，不要「修正」樣本。
+
+## dk-metrics 的樣本
+
+`dk-metrics`（`tests/unit/41_metrics.bats`）除了上表的 highfix、flowgap 兩份 process.md，另讀下面四份。
+同樣是原樣複製（`cmp` 等於來源）；錨定、壞行、缺檔這類邊界情況在測試裡用 heredoc 造，不改這裡的檔。
+
+| 檔 | 來源 | 人手算出的數字 |
+|---|---|---|
+| `highfix-process.md`（同上表） | 同上 | 額度（`limit … → kind … down`）2、其他中斷 0；波 2 個（1、2）；逐波 verdict 共 2 條（各 1）、Important 皆 0；`review task verdict` 1 條、Important 3；修復波 2 |
+| `highfix-messages.log` | `.dkbo/tasks/2026-09-19-highfix/messages.log` 原樣複製 | `[UNDELIVERED]` 1 條（dev 對 qa 送 `[DONE]`，那一波沒有 qa） |
+| `flowgap-process.md`（同上表） | 同上 | 額度 2、整波逾時（`timeout wave 1 (60min)`）1、其他中斷 0；波 4 個；逐波 verdict 共 6 條（波 1 三條、首條 Important 1；波 2–4 各 1）；`wave-close 1 tests failed` 1 條；`review task verdict` 1 條、Important 2；修復波 4 |
+| `flowgap-messages.log` | `.dkbo/tasks/2026-09-19-flowgap/messages.log` 原樣複製 | `[UNDELIVERED]` 2 條 |
+| `tasktab-process.md` | `.dkbo/tasks/2026-09-22-tasktab/process.md` 原樣複製 | 額度 1、逾時熔斷（`timeout … → kind … down`）2（其中一條帶 ` (quota?)`）、三大類的「逾時」0（`ruling:` 裡寫的 `[TIMEOUT]` 不算）；波 4 個（每波兩條 `wave-open`，去重）；逐波 verdict 各 1；整枝評議 2 條（`review task verdict` 與 `review task(2nd) verdict`），首條 Important 4；修復波 2、3、4 |
+| `autofinish-process.md` | `.dkbo/tasks/2026-12-19-autofinish/process.md` 原樣複製 | 守望死 1 次（events 與 poll 兩行同一時間戳 10:07）；`ruling: [自主]` 5 條；波 1 個、審查 2 輪、首條 Important 1；`review task skipped:` 1 條；沒有 `finish ` 行（結案方式 `—`）；第 18 行 `ruling:` 裡提到的 `auto-declined` 不算（退回原因為空） |

@@ -253,3 +253,72 @@ denies() { # CMD [樣式名片段]
   refute_grep -q acceptEdits "$GUARD"
   sed -n '1,10p' "$GUARD" | grep -q -- '--permission-mode auto'
 }
+
+# ---- metrics AC4：拒絕時追加 $DK_TASK_DIR/guard.log（形狀 `<YYYY-MM-DDTHH:MM> <代理名或 ?> <樣式名>`）----
+
+@test "metrics AC4 拒絕 git push 後 guard.log 恰一行、符合式子、樣式名是 git push、代理名取自 DK_AGENT" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/task"; mkdir -p "$DK_TASK_DIR"
+  export DK_AGENT="metrics-backend-guard"
+  denies 'git push'
+  [ -f "$DK_TASK_DIR/guard.log" ]
+  [ "$(wc -l < "$DK_TASK_DIR/guard.log")" -eq 1 ]
+  grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2} metrics-backend-guard git push$' "$DK_TASK_DIR/guard.log"
+}
+
+@test "metrics AC4 DK_AGENT 空時代理名寫 ?；樣式名含空白取到行尾；每次拒絕追加一行" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/task"; mkdir -p "$DK_TASK_DIR"
+  denies 'git reset --hard HEAD~1'
+  denies 'rm -rf x'
+  [ "$(wc -l < "$DK_TASK_DIR/guard.log")" -eq 2 ]
+  grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2} \? git reset --hard$' "$DK_TASK_DIR/guard.log"
+  grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2} \? rm -rf$' "$DK_TASK_DIR/guard.log"
+}
+
+@test "metrics AC4 專案自訂樣式也記，樣式名是專案自訂" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/task"; mkdir -p "$DK_TASK_DIR"
+  printf 'DK_GUARD_DENY_RE="^npm publish"\n' >> "$DK_ROOT/settings.env"
+  denies 'npm publish'
+  grep -Eq ' \? 專案自訂$' "$DK_TASK_DIR/guard.log"
+}
+
+@test "metrics AC4 放行 git status 不產生 guard.log" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/task"; mkdir -p "$DK_TASK_DIR"
+  allows 'git status'
+  [ ! -e "$DK_TASK_DIR/guard.log" ]
+}
+
+@test "metrics AC4 DK_TASK_DIR 空（雜務員工）不寫任何東西" {
+  export DK_TASK_DIR=""
+  cd "$BATS_TEST_TMPDIR"
+  denies 'git push'
+  [ ! -e "$BATS_TEST_TMPDIR/guard.log" ]
+  [ ! -e "/guard.log" ]
+}
+
+@test "metrics AC4 DK_TASK_DIR 指向不存在的路徑：仍 exit 2、stderr 不變、不建出目錄" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/no/such/task"
+  denies 'git push' 'git push'
+  [ ! -e "$BATS_TEST_TMPDIR/no" ]
+}
+
+@test "metrics AC4 DK_TASK_DIR 指向普通檔案：不寫也不報錯" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/plainfile"
+  printf 'x\n' > "$DK_TASK_DIR"
+  denies 'git push' 'git push'
+  [ "$(cat "$DK_TASK_DIR")" = x ]
+  [ ! -e "$DK_TASK_DIR/guard.log" ]
+}
+
+@test "metrics AC4 追加失敗（guard.log 是目錄）：仍 exit 2、stderr 只有原本那一行" {
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/task"; mkdir -p "$DK_TASK_DIR/guard.log"
+  denies 'git push' 'git push'
+  [ -d "$DK_TASK_DIR/guard.log" ]
+}
+
+@test "metrics AC4 追加失敗（任務目錄唯讀）：仍 exit 2、stderr 只有原本那一行" {
+  [ "$(id -u)" -ne 0 ] || skip "root 不受唯讀目錄限制"
+  export DK_TASK_DIR="$BATS_TEST_TMPDIR/rotask"; mkdir -p "$DK_TASK_DIR"; chmod a-w "$DK_TASK_DIR"
+  denies 'git push' 'git push'
+  chmod u+w "$DK_TASK_DIR"
+  [ ! -e "$DK_TASK_DIR/guard.log" ]
+}

@@ -8,6 +8,7 @@
 # 介面：stdin 讀 Claude Code PreToolUse 的 JSON，取 .tool_input.command。
 #   拒絕：exit 2，stderr 印一行 `dkbo guard: 已擋下 <樣式名>。<替代做法>。做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。`
 #   放行：exit 0，不印任何東西。
+#   拒絕前另追加一行到 $DK_TASK_DIR/guard.log（見 _log_deny；失敗吞掉，放行時絕不寫）。
 #
 # 比對：先把指令依未加引號的 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 # 註解不算指令），
 # 每段去掉開頭的 `VAR=值` 指派、sudo／command／env／time／nohup／exec／timeout 包裝與 shell 保留字
@@ -32,10 +33,23 @@ export LC_ALL=C
 ESC_TAIL='做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。'
 GUARD_MSG=""
 GUARD_RE=""
+GUARD_PAT=""
 
-_deny() { # 樣式名 替代做法 → 設 GUARD_MSG、回 1
+_deny() { # 樣式名 替代做法 → 設 GUARD_MSG、GUARD_PAT、回 1
+  GUARD_PAT="$1"
   GUARD_MSG="dkbo guard: 已擋下 $1。$2。$ESC_TAIL"
   return 1
+}
+
+# 拒絕時追加一行 `<YYYY-MM-DDTHH:MM> <代理名或 ?> <樣式名>` 到 $DK_TASK_DIR/guard.log（dk-metrics 數「guard 擋下」用）。
+# DK_TASK_DIR 空（雜務員工）、不是可寫目錄就不寫；任何失敗一律吞掉，不影響 exit code 與 stderr。
+_log_deny() {
+  local d="${DK_TASK_DIR:-}" a="${DK_AGENT:-}" ts
+  [ -n "$d" ] && [ -d "$d" ] && [ -w "$d" ] || return 0
+  a=${a//[[:space:]]/_}; [ -n "$a" ] || a="?"
+  ts=$(date +%Y-%m-%dT%H:%M 2>/dev/null) || return 0
+  { printf '%s %s %s\n' "$ts" "$a" "$GUARD_PAT" >> "$d/guard.log"; } 2>/dev/null || true
+  return 0
 }
 
 ALT_WT="共用 worktree，取紅用 cp 或 \`git archive <base>\` 到獨立目錄"
@@ -385,6 +399,7 @@ main() {
     fi
   fi
   if guard_line "$cmd" 0; then exit 0; fi
+  _log_deny
   printf '%s\n' "$GUARD_MSG" >&2
   exit 2
 }

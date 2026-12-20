@@ -43,6 +43,8 @@ teardown() { teardown_project; }
     case "$f" in
       .dkbo/tasks/*|.dkbo/decisions.md|CHANGELOG.md) continue ;;
       tests/unit/25_docs_policy.bats) continue ;;
+      # dk-metrics 的夾具是任務紀錄的原樣複製（cmp 等於來源），同屬歷史紀錄
+      tests/fixtures/*-process.md|tests/fixtures/*-messages.log) continue ;;
     esac
     refute_grep -E '計畫時記下|recorded at plan time' "$REPO_ROOT/$f"
   done < <(git -C "$REPO_ROOT" ls-files)
@@ -263,4 +265,27 @@ teardown() { teardown_project; }
   line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
   o=${line//[^（]/}; c=${line//[^）]/}
   [ "${#o}" -eq "${#c}" ] || { echo "CHANGELOG 測試那行全形括號不成對: ${#o} vs ${#c}"; false; }
+}
+
+@test "metrics AC5: .dkbo/README.md、兩份頂層 README 的指令表與 run SKILL 講 dk-metrics" {
+  f="$REPO_ROOT/.dkbo/README.md"
+  for w in 'dk-metrics' 'guard.log' '--all' '## 中斷' '修復波' '自動合併' '送不到' '[UNDELIVERED]' '無紀錄'; do
+    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+  done
+  for r in README.md README.en.md; do
+    grep -qE '^\| `dk-metrics' "$REPO_ROOT/$r" || { echo "$r 指令表缺 dk-metrics 列"; false; }
+  done
+  # 指令表的順序：dk-metrics 緊接在 dk-timeline 之後
+  for r in README.md README.en.md; do
+    t=$(grep -nE '^\| `dk-timeline`' "$REPO_ROOT/$r" | cut -d: -f1)
+    m=$(grep -nE '^\| `dk-metrics' "$REPO_ROOT/$r" | cut -d: -f1)
+    [ "$m" -eq $((t+1)) ] || { echo "$r: dk-metrics 列不在 dk-timeline 之後（$t / $m）"; false; }
+  done
+  grep -qF -- 'dk-metrics' "$REPO_ROOT/.dkbo/skills/run/SKILL.md"
+  # 句子是改寫、不是加行：行數上限由 04_docs 守，這裡確認 dk-timeline 與 dk-metrics 在同一行
+  grep -E 'dk-timeline' "$REPO_ROOT/.dkbo/skills/run/SKILL.md" | grep -qF -- 'dk-metrics'
+  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  for w in 'feat(metrics)' '升級（metrics）' '尚未在下游專案實跑' 'guard.log'; do
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+  done
 }
