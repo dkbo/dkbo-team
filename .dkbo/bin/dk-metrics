@@ -128,12 +128,11 @@ plan_scan() {
   P_valid=$(printf '%s\n' "$P_rounds" | { grep . || true; } | dk_brief_tally | cut -d' ' -f1)
 }
 
-# 波審查加總：W_n 波數、W_rounds 審查輪（逐波＋整枝評議）、W_imp Important（逐波首條＋整枝評議首條）、
-# W_drift、W_red、W_fix 修復波數
+# 波審查加總（只算逐波，不含整枝評議，口徑同單一任務表的逐波列）：W_n 波數、W_rounds 審查輪、
+# W_imp Important（各波首條）、W_drift、W_red、W_fix 修復波數
 wave_sum() {
   local n c i d r s
-  W_n=0; W_rounds=$S_tvc; W_imp=0; W_drift=0; W_red=0; W_fix=0
-  [ "$S_timp" -lt 0 ] || W_imp=$S_timp
+  W_n=0; W_rounds=0; W_imp=0; W_drift=0; W_red=0; W_fix=0
   while read -r n c i d r s; do
     [ -n "$n" ] || continue
     W_n=$((W_n + 1)); W_rounds=$((W_rounds + c)); W_drift=$((W_drift + d)); W_red=$((W_red + r))

@@ -43,6 +43,8 @@ teardown() { teardown_project; }
     case "$f" in
       .dkbo/tasks/*|.dkbo/decisions.md|CHANGELOG.md) continue ;;
       tests/unit/25_docs_policy.bats) continue ;;
+      # dk-metrics 的夾具是任務紀錄的原樣複製（cmp 等於來源），同屬歷史紀錄
+      tests/fixtures/*-process.md|tests/fixtures/*-messages.log) continue ;;
     esac
     refute_grep -E '計畫時記下|recorded at plan time' "$REPO_ROOT/$f"
   done < <(git -C "$REPO_ROOT" ls-files)

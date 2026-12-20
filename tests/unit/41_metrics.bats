@@ -239,6 +239,20 @@ EOF
   printf '%s\n' "$output" | grep -q '^| proj-one | 2026-09-19-highfix | merged | — | 66m | 6m | 2 |'
 }
 
+@test "AC3 --all 的波審查輪與 Important 只算逐波、不含整枝評議（flowgap：6 輪，不是 7）" {
+  put flowgap 2026-09-19-flowgap
+  metrics flowgap; [ "$status" -eq 0 ]
+  local per_rounds per_imp
+  per_rounds=$(wave_col 2 | cut -d' ' -f2); per_imp=$(wave_col 3 | cut -d' ' -f2)
+  [ "$per_rounds" = 6 ]
+  metrics --all; [ "$status" -eq 0 ]
+  local row
+  row=$(printf '%s\n' "$output" | grep '^| proj-one | 2026-09-19-flowgap |')
+  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $18 }')" = 6 ]
+  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $19 }')" = "$per_imp" ]
+  [[ "$(section 彙總)" == *"波審查 Important 總數：$per_imp"* ]] || [[ "$output" == *"波審查 Important 總數：$per_imp"* ]]
+}
+
 @test "AC3 引數目錄不存在或沒有 tasks/：exit 1 點名、stdout 沒有表頭" {
   local out rc=0
   out=$(DK_ROOT="$M1" dk-metrics --all "$PROJECT/nope/.dkbo" 2>"$PROJECT/err") || rc=$?
