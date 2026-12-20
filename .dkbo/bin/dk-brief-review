@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # dk-brief-review [--kinds "k1 k2 k3"] [--tier M|L] — 開工前的計畫審查：派 1–3 位隔離 reviewer
 # 讀 request.md + brief.md 出意見。與 dk-brief-check 同一層：那一支驗形狀，這一支看內容。
+# dk-brief-review --recheck [--kinds <k>] [--tier M|L] [--over-cap "<人的原話>"] — 收斂迴圈的下一輪：
+# 請上一輪的同一批 reviewer 整份重讀（pane 在就送 [TASK]，pane 不在才派同 kind 的替補）。
+# 不帶 --recheck 而最後一輪還沒裁定＝輪內補派。輪、必改數、走勢的算法在 lib/review.sh 的 dk_brief_*。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
-kinds=""; tier=""
+kinds=""; tier=""; recheck=0; overcap=0; overcap_text=""
 while [ $# -gt 0 ]; do case "$1" in
-  --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;;
+  --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --recheck) recheck=1; shift;;
+  --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) dk_die "unexpected argument $1（計畫審查不分波；波號是執行階段的概念）";; esac; done
+if [ "$overcap" = 1 ]; then
+  [ "$recheck" = 1 ] || dk_die "--over-cap 只能跟 --recheck 一起用（到上限時人要再審一輪）"
+  dk_brief_overcap_check "$overcap_text"
+fi
 
 req="$dir/request.md"
 [ -s "$req" ] || dk_die "缺需求原文 $req —— 先把人的原話逐字抄進去。reviewer 少了它只能在 brief 的自我一致性裡打轉，看不出 brief 漏掉了什麼。"
@@ -21,15 +29,160 @@ check_out=$("$DK_ROOT/bin/dk-brief-check" 2>&1) || { printf '%s\n' "$check_out";
 [ "$check_out" = OK ] || printf '%s\n' "$check_out"   # 成功時才會是 WARN；OK 不印，維持既有逐字比對測試不受影響
 
 tier=$(dk_review_tier "$tier")
-[ -n "$kinds" ] || kinds="$DK_REVIEW_KINDS"
-use=$(dk_review_kinds "$kinds" dk-brief-review "brief-review") || exit 1
-
 constraints=$(dk_brief_constraints "$dir/brief.md")
-aliases=$(dk_review_aliases "p1 p2 p3 p4 p5 p6" "$use" brief-review)
+pool="p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12"
 mkdir -p "$dir/briefs" "$dir/state"
-for a in $aliases; do
-  sname="reviewer-$a"
-  dk_render "$DK_ROOT/templates/brief-reviewer-plan.md" "DISPLAY=$DK_DISPLAY" "REQUEST=$req" \
-    "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "REPORT=$dir/state/$sname.report.md" > "$dir/briefs/$sname.md"
+rounds=$(dk_brief_rounds "$dir")
+read -r nvalid lmust _ <<< "$(printf '%s\n' "$rounds" | dk_brief_tally)"
+converged=0; { [ "$nvalid" = 0 ] || [ "$lmust" = 0 ]; } && converged=1
+
+count() { echo $#; }
+pool_check() { # NEED — dk_review_aliases 的「池用完」訊息教人記 skipped 收掉這一輪，計畫審查不適用：先自己算
+  local used=" " tok al left=0 msg
+  for tok in $(dk_review_prev brief-review); do tok="${tok%%(*}"; used="$used${tok##*-reviewer-} "; done
+  for al in $pool; do [[ "$used" == *" $al "* ]] || left=$((left + 1)); done
+  [ "$left" -lt "$1" ] || return 0
+  msg="計畫審查的 reviewer 別名用完了（池 p1–p12；這次要 $1 位、只剩 $left 個；關 pane 不會把別名還回來）。改用 --kinds 少派幾個 kind"
+  if [ "$converged" = 0 ]; then
+    msg="$msg；已有一個有效輪沒收斂，記 skipped 也過不了關卡①，只能 dk-task-close --abandon 或交人決定"
+  else
+    msg="$msg；真的不審就記 dk-process \"brief-review skipped: <理由>\"，不做就 dk-task-close --abandon"
+  fi
+  dk_die "$msg"
+}
+render_recheck() { # ALIAS ROUND → briefs/reviewer-<別名>.r<N>.md（複看切片；前幾輪全體 reviewer 存在的報告逐一列出）
+  local a="$1" n="$2" prev="" rn rals x f out
+  while read -r rn rals; do
+    [ -n "$rn" ] && [ "$rn" -lt "$n" ] || continue
+    for x in $rals; do f=$(dk_brief_report "$dir" "$rn" "$x"); [ ! -f "$f" ] || prev="$prev${prev:+$'\n'}   - $f"; done
+  done <<< "$(dk_brief_members "$dir")"
+  out="$dir/briefs/reviewer-$a.r$n.md"
+  dk_render "$DK_ROOT/templates/brief-reviewer-recheck.md" "DISPLAY=$DK_DISPLAY" "ROUND=$n" "REQUEST=$req" \
+    "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "PREV=${prev:-   （前幾輪沒有留下報告檔）}" \
+    "REPORT=$(dk_brief_report "$dir" "$n" "$a")" > "$out"
+  printf '%s' "$out"
+}
+spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的別名」（前導空白）；一位都沒派出印空
+  # 第 1 輪用原範本（逐字不變）；N≥2 的切片是複看切片，dk-spawn 只認 briefs/reviewer-<別名>.md，同一份也放那裡。
+  local k="$1" als="$2" n="$3" a before after out="" new=""
+  for a in $als; do
+    if [ "$n" = 1 ]; then
+      dk_render "$DK_ROOT/templates/brief-reviewer-plan.md" "DISPLAY=$DK_DISPLAY" "REQUEST=$req" \
+        "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "REPORT=$dir/state/reviewer-$a.report.md" > "$dir/briefs/reviewer-$a.md"
+    else
+      cp "$(render_recheck "$a" "$n")" "$dir/briefs/reviewer-$a.md"
+    fi
+  done
+  before=" $(dk_review_prev brief-review) "
+  # 子殼：dk_review_spawn 全滅時 dk_die，只結束子殼；呼叫端自己決定要不要死
+  out=$(dk_review_spawn "$k" "$als" "$tier" dk-brief-review brief-review) || true
+  [ -z "$out" ] || echo "$out" >&3
+  after=" $(dk_review_prev brief-review) "
+  for a in $als; do
+    [[ "$after" == *"-reviewer-$a("* && "$before" != *"-reviewer-$a("* ]] && new="$new $a"
+  done
+  printf '%s' "$new"
+}
+exec 3>&1
+
+if [ "$recheck" = 0 ]; then
+  # 第 1 輪，或最後一輪還沒裁定時的輪內補派（舊制任務沒有 round 行，照舊當第 1 輪補派）
+  n=1; members=""
+  if [ -n "$rounds" ]; then
+    lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=" ${lr#* * }"
+    dec=$(dk_brief_decisions "$dir" "$n")
+    printf '%s\n' "$dec" | grep -q '^verdict' \
+      && dk_die "第 $n 輪已裁定，要複看用 dk-brief-review --recheck（改完 brief、重跑 dk-brief-check 之後；同一批 reviewer 續看）"
+    alldone=1
+    for a in $members; do [ -n "$(dk_brief_conclusion "$(dk_brief_report "$dir" "$n" "$a")")" ] || alldone=0; done
+    [ "$alldone" = 0 ] \
+      || dk_die "第 $n 輪每位 reviewer 都已交出結論：先記第 $n 輪的 verdict（dk-process \"brief-review verdict p1: 要改 N 處（…）\"），要再審就 --recheck"
+  fi
+  [ -n "$kinds" ] || kinds="$DK_REVIEW_KINDS"
+  use=$(dk_review_kinds "$kinds" dk-brief-review "brief-review") || exit 1
+  # shellcheck disable=SC2086  # split kinds on purpose
+  pool_check "$(count $use)"
+  aliases=$(dk_review_aliases "$pool" "$use" brief-review)
+  new=$(spawn_new "$use" "$aliases" "$n")
+  [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+  dk_process "brief-review round $n${members}$new"
+  exit 0
+fi
+
+# --recheck：開第 N+1 輪
+[ -n "$rounds" ] || dk_die "還沒有第 1 輪：先不帶 --recheck 跑 dk-brief-review"
+lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=${lr#* * }
+dec=$(dk_brief_decisions "$dir" "$n")
+printf '%s\n' "$dec" | grep -Eq '^(verdict|skipped)' \
+  || dk_die "第 $n 輪還沒裁定：等該輪全員交報告或確定失敗，先記一條只交代第 $n 輪 reviewer 的 dk-process \"brief-review verdict …\"，再 --recheck"
+trend=$(dk_brief_trend "$dir")
+# 已收斂也放行：收斂後動到必改等級的內容要再審一輪（不用雜湊判 brief 改過沒，靠領導自律）；上限只對未收斂生效
+if [ "$converged" = 1 ]; then
+  [ "$overcap" = 0 ] || dk_die "已收斂（${trend:-沒有有效輪}），不用 --over-cap；收斂後要再審直接 --recheck"
+  echo "dk-brief-review: 已收斂，這一輪是收斂後的再審（${trend:-沒有有效輪}）" >&2
+elif [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
+  [ "$overcap" = 1 ] || dk_die "第 $n 輪仍未收斂。$(dk_brief_cap_msg "$trend")"
+else
+  [ "$overcap" = 0 ] || dk_die "只有 $nvalid 個有效輪，未到上限，不用 --over-cap，直接 --recheck"
+fi
+m=$((n + 1))
+[ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 送派全失敗也保留：人的決定已經做了
+
+sent=""; failed=""; need=""; errf=$(mktemp); trap 'rm -f "$errf"' EXIT
+for a in $members; do
+  agent="$DK_SHORT-reviewer-$a"
+  if awk -v n="$agent" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then
+    slice=$(render_recheck "$a" "$m")
+    # 前景送才拿得到回傳碼（領導對 .panes 成員的 [TASK] 預設背景送、恆回 0）。dk-msg 送達時重新武裝守望的逾時。
+    # 內文寫任務目錄內的相對路徑：絕對路徑在深的專案裡會撞 dk-msg 的 200 字上限，被誤判成送不出
+    if DK_MSG_BG=1 "$DK_ROOT/bin/dk-msg" "$agent" "[TASK] 第 $m 輪複看，見 ${slice#"$dir"/}" 2>"$errf"; then sent="$sent $a"
+    else failed="$failed $a"; fi
+    # dk-msg 的「brief.md 比切片新、先 dk-wave-open --refresh」在續看時必然出現且指錯路：濾掉、換一句對的
+    if grep -q '員工讀的是舊切片' "$errf"; then echo "dk-brief-review: brief 已改過，續看切片是 r$m 檔（$slice）" >&2; fi
+    grep -v '員工讀的是舊切片' "$errf" >&2 || true
+  else
+    k=""
+    for tok in $(dk_review_prev brief-review); do
+      [ "${tok%%(*}" = "$agent" ] || continue
+      k=${tok#*\(}; k=${k%)}; k=${k%%,*}
+    done
+    need="$need $a:$k"
+  fi
 done
-dk_review_spawn "$use" "$aliases" "$tier" dk-brief-review brief-review
+
+spawned=""
+if [ -z "$need" ]; then
+  [ -z "$kinds" ] || echo "dk-brief-review: 警告：--kinds 只用在替補上，這一輪沒有人要替補，忽略 --kinds $kinds" >&2
+else
+  # 替補逐位決定 kind（dk_review_kinds 不去重、只取前 3，不能把同 kind 清單丟給它濾）
+  # shellcheck disable=SC2086  # split kinds on purpose
+  set -- $kinds; nk=$#; i=0; rk=""
+  for pair in $need; do
+    a=${pair%%:*}; k=${pair#*:}
+    if [ "$nk" -gt 0 ]; then
+      # shellcheck disable=SC2086  # split kinds on purpose
+      set -- $kinds; shift $((i % nk)); k="$1"; i=$((i + 1))
+    fi
+    if [ -z "$k" ]; then echo "dk-brief-review: 警告：spawned 行查不到 $a 的 kind，跳過替補（可帶 --recheck --kinds <k>）" >&2; continue; fi
+    if dk_review_kinds "$k" dk-brief-review brief-review >/dev/null 2>"$errf"; then rk="$rk $k"
+    else echo "dk-brief-review: 警告：$a 的 pane 不在、替補的 kind $k 已熔斷，跳過（可帶 --recheck --kinds <k> 換 kind）" >&2; fi
+    grep -v 'no reviewer kind available' "$errf" >&2 || true
+  done
+  if [ -n "$rk" ]; then
+    # shellcheck disable=SC2086  # split kinds on purpose
+    pool_check "$(count $rk)"
+    ral=$(dk_review_aliases "$pool" "$rk" brief-review)
+    spawned=$(spawn_new "$rk" "$ral" "$m")
+  fi
+fi
+
+new="$sent$spawned"
+[ -z "$new" ] || dk_process "brief-review round $m$new"
+if [ -n "$failed" ]; then
+  if [ -n "$new" ]; then
+    dk_die "第 $m 輪已送出／派出：$new；送不出續看：$failed —— dk-wave-close --agent $DK_SHORT-reviewer-<別名> 關掉它之後，盡快用不帶 --recheck 的 dk-brief-review 在第 $m 輪補派（已送出的人先交完報告的話，補派會被『先記 verdict』擋下）"
+  fi
+  dk_die "第 $m 輪一位都沒送出（送不出續看：$failed）—— dk-wave-close --agent $DK_SHORT-reviewer-<別名> 關掉它之後再跑 dk-brief-review --recheck（pane 不在就會派同 kind 替補）"
+fi
+[ -n "$new" ] || dk_die "第 $m 輪沒有人可以續看或替補（見上面的警告）；什麼都沒記。換 kind 帶 --recheck --kinds <k>，kind 全熔斷就等額度回來或 dk-task-close --abandon"
+echo "brief-review round $m:$new"

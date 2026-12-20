@@ -277,3 +277,123 @@ gate1_with() { # 結案方式那一行的內容（空字串＝刪掉那一行）
   sed -i "s/^結案方式：.*/結案方式：自動合併並關 tab/" "$d/brief.md"
   grep -q '^DK_FINISH="wait"$' "$d/.task.env"
 }
+
+# --- brloop：關卡①擋未收斂（AC2）與到上限照現狀開工（AC3）------------------------
+bl() { dk-process "brief-review $*"; }
+rep() { # ALIAS ROUND 結論行
+  local f="$d/state/reviewer-$1.report.md"; [ "$2" = 1 ] || f="$d/state/reviewer-$1.r$2.report.md"
+  mkdir -p "$d/state"; printf '## 結論\n%s\n' "$3" > "$f"
+}
+newtask() { dk-task-new login "使用者登入" >/dev/null; d="$DK_ROOT/tasks/$(date +%F)-login"; }
+rounds_of() { # 「n1 n2 …」：p1 逐輪的必改數（每輪報告＋verdict），全都記在同一位 p1 身上
+  local i=0 n
+  for n in "$@"; do i=$((i+1)); bl "round $i p1"; rep p1 "$i" "要改 $n 處"; bl "verdict p1: 要改 $n 處"; done
+}
+
+@test "brloop AC2: 第 1 輪報告可以開工 → 過" {
+  newtask; bl "round 1 p1"; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"
+  run dk-task-new login --gate1; [ "$status" -eq 0 ]; grep -q 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC2: 第 1 輪要改 3 處 → 擋，輸出含走勢、報告路徑與 --recheck，不記 gate1 approved" {
+  newtask; rounds_of 3
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]
+  [[ "$output" == *"必改數走勢：第1輪 3"* ]]; [[ "$output" == *"--recheck"* ]]; [[ "$output" == *"第 2 輪"* ]]
+  [[ "$output" == *"$d/state/reviewer-p1.report.md"* ]]; [[ "$output" == *"dk-brief-check"* ]]
+  refute_grep 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC2: 同一位 p1 兩輪 4 → 0 → 過" {
+  newtask; rounds_of 4; bl "round 2 p1"; rep p1 2 '可以開工'; bl "verdict p1: 可以開工"
+  run dk-task-new login --gate1; [ "$status" -eq 0 ]
+}
+@test "brloop AC2: 第 2 輪 p1 沒有 r2 報告、verdict 寫可以開工 → 擋（0 只能來自報告）" {
+  newtask; rounds_of 4; bl "round 2 p1"; bl "verdict p1: 可以開工"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"第1輪 4"* ]]
+}
+@test "brloop AC2: verdict 寫 ok 但報告要改 1 處 → 擋" {
+  newtask; bl "round 1 p1"; rep p1 1 '要改 1 處'; bl "verdict p1: ok"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"第1輪 1"* ]]
+}
+@test "brloop AC2: 要改 2 處的 verdict 之後補 skipped → 仍擋（skipped 蓋不過有必改的一輪）" {
+  newtask; rounds_of 2; bl "skipped: 不想審了"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"第1輪 2"* ]]
+  refute_grep 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC2: verdict 只寫 p1、再補一條同樣只寫 p1 的 → 仍擋且點名 p2" {
+  newtask; bl "round 1 p1 p2"; rep p1 1 '可以開工'
+  bl "verdict p1: 可以開工"; bl "verdict p1: 可以開工（再說一次）"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"p2"* ]]
+}
+@test "brloop AC2: 自由文字「同 p2: 的意見」不算交代 p2" {
+  newtask; bl "round 1 p1 p2"; rep p1 1 '可以開工'
+  bl "verdict p1: 可以開工，同 p2: 的意見"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"沒有交代 reviewer p2"* ]]
+}
+@test "brloop AC2: 斜線前沒有空白的寫法照樣算交代 p2" {
+  newtask; bl "round 1 p1 p2"; rep p1 1 '要改 4 處'; bl "verdict p1: 要改 4 處（全部採納）/ p2: 可以開工"
+  bl "round 2 p1 p2"; rep p1 2 '可以開工'; rep p2 2 '可以開工'; bl "verdict p1: 可以開工（全部採納）/ p2: 可以開工"
+  run dk-task-new login --gate1; [ "$status" -eq 0 ]
+}
+@test "brloop AC2: 舊制第 1 輪要改 2、--recheck 寫出 round 2 後記 skipped verdict → 仍擋，走勢含第1輪 2" {
+  newtask; bl "spawned login-reviewer-p1(claude)"; bl "verdict p1: 要改 2"
+  bl "round 2 p1"; bl "verdict p1: skipped (逾時)"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"必改數走勢：第1輪 2"* ]]
+}
+@test "brloop AC2: 開了第 2 輪卻沒有 verdict 也沒有 skipped → 擋（第 2 輪還沒裁定）" {
+  newtask; rounds_of 2; bl "round 2 p1"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"第 2 輪還沒裁定"* ]]; [[ "$output" == *"p1"* ]]
+}
+@test "brloop AC2: 未結束一輪有 skipped，但有人已交出結論 → 仍擋" {
+  newtask; rounds_of 2; bl "round 2 p1 p2"; rep p2 2 '要改 1 處'; bl "skipped: 熔斷"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"第 2 輪還沒裁定"* ]]; [[ "$output" == *"p2"* ]]
+}
+@test "brloop AC2: 未結束一輪全無報告加 skipped、前一輪收斂 → 過" {
+  newtask; bl "round 1 p1"; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"
+  bl "round 2 p1"; bl "skipped: 再開一輪後 kind 全熔斷"
+  run dk-task-new login --gate1; [ "$status" -eq 0 ]
+}
+@test "brloop AC2: 第一道閘範例改成單輪寫法；pane 閘提醒未收斂先 --recheck" {
+  newtask
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"brief-review verdict p1: 要改 N 處（…）"* ]]
+  bl "skipped: 測試"; echo "login-reviewer-p1 wC:p9 $(date +%s) review 1 2" >> "$d/.panes"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"dk-brief-review --recheck"* ]]
+}
+@test "brloop AC2: 4 個有效輪仍未收斂 → 上限訊息與三個選項" {
+  newtask; rounds_of 4 4 3 2
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]
+  [[ "$output" == *"必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2"* ]]
+  [[ "$output" == *"已到上限 4 輪，停下來把走勢給人看，由人決定"* ]]
+  [[ "$output" == *"--gate1 --over-cap"* ]]; [[ "$output" == *"dk-brief-review --recheck --over-cap"* ]]; [[ "$output" == *"dk-task-close --abandon"* ]]
+  refute_grep 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC3: 3 輪未收斂帶 --over-cap → 擋，訊息叫人再開一輪，沒有 over-cap 行" {
+  newtask; rounds_of 4 3 2
+  run dk-task-new login --gate1 --over-cap "照現狀做"; [ "$status" -eq 1 ]
+  [[ "$output" == *"未到上限不能提前喊停"* ]]; [[ "$output" == *"dk-brief-review --recheck"* ]]
+  refute_grep 'over-cap' "$d/process.md"; refute_grep 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC3: 4 輪未收斂帶 --over-cap → 過，over-cap 行就在 gate1 approved 前一行" {
+  newtask; rounds_of 4 4 3 2
+  run dk-task-new login --gate1 --over-cap "照現狀做，剩下的執行時再修"; [ "$status" -eq 0 ]
+  [ "$(grep -B1 'gate1 approved' "$d/process.md" | head -1 | cut -d' ' -f2-)" = "brief-review over-cap: 照現狀做，剩下的執行時再修" ]
+  grep -Eq '^[^ ]+ gate1 approved$' "$d/process.md"
+  [ "$(grep -A1 'gate1 approved' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "finish wait" ]
+}
+@test "brloop AC3: 4 輪未收斂帶 --over-cap 但結案方式不合法 → 擋，兩行都沒有" {
+  newtask; rounds_of 4 4 3 2; sed -i "s/^結案方式：.*/結案方式：全自動/" "$d/brief.md"
+  run dk-task-new login --gate1 --over-cap "照現狀做"; [ "$status" -eq 1 ]
+  refute_grep 'over-cap' "$d/process.md"; refute_grep 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC3: 已收斂帶 --over-cap → 擋" {
+  newtask; bl "round 1 p1"; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"
+  run dk-task-new login --gate1 --over-cap "照現狀做"; [ "$status" -eq 1 ]
+  refute_grep 'over-cap' "$d/process.md"; refute_grep 'gate1 approved' "$d/process.md"
+}
+@test "brloop AC3: 原話為空、含換行或特殊字元、不帶 --gate1 → 擋且 process 行數不變" {
+  newtask; rounds_of 4 4 3 2; n=$(wc -l < "$d/process.md")
+  for t in "" $'照現狀\n做' 'a"b' 'a$b' 'a`b' 'a\b'; do
+    run dk-task-new login --gate1 --over-cap "$t"; [ "$status" -eq 1 ]
+    [ "$(wc -l < "$d/process.md")" -eq "$n" ]
+  done
+  run dk-task-new login --over-cap "照現狀做"; [ "$status" -eq 1 ]
+  [ "$(wc -l < "$d/process.md")" -eq "$n" ]
+}

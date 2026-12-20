@@ -122,9 +122,22 @@ teardown() { teardown_project; }
   grep -q '^DK_REVIEW_TIER="L"' "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
   grep -q 'DK_REVIEW_TIER="L"$' "$REPO_ROOT/.dkbo/lib/common.sh"
 }
-@test "計畫審查達法定人數就送關卡①，不等晚到的 reviewer" {
-  grep -q -- '不等晚到的 reviewer' "$DK_ROOT/skills/plan/SKILL.md"
-  grep -q -- 'skipped (關卡①時未回)' "$DK_ROOT/skills/plan/SKILL.md"
+@test "晚到的 reviewer 算在它的那一輪：計畫審查等該輪全員，不再達人數就走" {
+  f="$DK_ROOT/skills/plan/SKILL.md"
+  for w in '晚到' '那一輪' '全員'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
+  refute_grep -F 'skipped (關卡①時未回)' "$f"
+  refute_grep -F '不等晚到的 reviewer' "$f"
+}
+@test "brloop AC5: plan SKILL 第 5、6 步是續看迴圈（必改、--recheck、--over-cap、4 輪），不再說告訴人改了什麼" {
+  f="$DK_ROOT/skills/plan/SKILL.md"
+  for w in '必改' '--recheck' '--over-cap' '4 輪' '--kinds <k>' '結案方式'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
+  refute_grep -F '告訴人改了什麼' "$f"
+  [ "$(wc -l < "$f")" -le 25 ]
+}
+@test "brloop 修復: plan SKILL 收斂後動到必改等級內容就 --recheck（腳本放行），第 7 步括註提 --gate1 擋未結束的一輪與未收斂" {
+  f="$DK_ROOT/skills/plan/SKILL.md"
+  for w in '動到必改等級的內容要再 `--recheck`' '未結束的一輪' '未收斂'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
+  grep -qF -- '收斂後動到必改等級' "$REPO_ROOT/.dkbo/README.md"
 }
 @test "員工的完整測試只在送 DONE／FIXED 前跑一次" {
   grep -q -- '完整測試只在送 `\[DONE\]`／`\[FIXED\]` 前跑一次' "$DK_ROOT/PROTOCOL.md"
@@ -229,4 +242,25 @@ teardown() { teardown_project; }
   for w in 'feat(finish)' 'DK_FINISH' 'auto-declined' '尚未實跑' 'DK_TEST_CMD' '升級（結案方式）'; do
     [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
   done
+}
+
+@test "brloop AC6: README 三份與 CHANGELOG Unreleased 講計畫審查收斂迴圈" {
+  f="$REPO_ROOT/.dkbo/README.md"
+  for w in 'brief-review round' '--recheck' '--over-cap' '4 輪' 'DK_REVIEW_MIN' '--abandon' '--kinds' 'p1–p12' 'dk-wave-close --agent'; do
+    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+  done
+  grep -qF -- '要等該輪全員交' "$f"
+  grep -qF -- '`--recheck` 請同一批續看' "$REPO_ROOT/README.md"
+  grep -qF -- '`--recheck` asks the same batch to look again' "$REPO_ROOT/README.en.md"
+  grep -qF -- '同一位 reviewer 續看' "$REPO_ROOT/README.md"
+  grep -qF -- 'the same reviewers to look again' "$REPO_ROOT/README.en.md"
+  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  for w in 'feat(brief-review)' '升級（計畫審查迴圈）' '尚未實跑' '--over-cap' '必改數走勢'; do
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+  done
+  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
+  [[ "$sec" == *'收斂後仍可 `--recheck` 再審'* ]] || { echo "CHANGELOG feat 條缺 收斂後仍可 --recheck 再審"; false; }
+  line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
+  o=${line//[^（]/}; c=${line//[^）]/}
+  [ "${#o}" -eq "${#c}" ] || { echo "CHANGELOG 測試那行全形括號不成對: ${#o} vs ${#c}"; false; }
 }
