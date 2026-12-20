@@ -1,0 +1,16 @@
+main	.dkbo/README.md	5636437645746
+main	.dkbo/bin/dk-brief-check	33194236452128
+main	.dkbo/bin/dk-task-close	371075048817285
+main	.dkbo/bin/dk-task-new	4837798723188
+main	.dkbo/skills/plan/SKILL.md	37743821245643
+main	.dkbo/skills/run/SKILL.md	181531411227631
+main	.dkbo/templates/brief.md	1104429668626
+main	.dkbo/templates/report.md	802339568807
+main	CHANGELOG.md	406952608711380
+main	README.en.md	23908947798953
+main	README.md	27437453427556
+main	tests/unit/05_task_new.bats	38454601193150
+main	tests/unit/12_task_close.bats	188546559518628
+main	tests/unit/13_leader.bats	27003557741262
+main	tests/unit/16_brief_check.bats	28414962462314
+main	tests/unit/25_docs_policy.bats	33956496153068

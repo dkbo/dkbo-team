@@ -1,0 +1,30 @@
+2026-12-19T23:54 autofinish-reviewer-p1 -> leader-autofinish [DONE] brief-review: 要改 4 處，見 report
+2026-12-19T23:54 leader-autofinish [ACK]
+2026-12-19T23:59 autofinish-reviewer-p2 -> leader-autofinish [DONE] brief-review: 要改 4 處，見 report
+2026-12-20T00:00 leader-autofinish [ACK]
+2026-12-20T00:07 autofinish-reviewer-p3 -> leader-autofinish [DONE] brief-review: 要改 3 處，見 report
+2026-12-20T00:07 leader-autofinish [ACK]
+2026-12-20T00:10 autofinish-reviewer-p4 -> leader-autofinish [DONE] brief-review: 要改 2 處，見 report
+2026-12-20T00:11 leader-autofinish [ACK]
+2026-12-20T10:10 autofinish-reviewer-p5 -> leader-autofinish [DONE] brief-review: 要改 2 處，見 report（request.md 未記縮小範圍原話；wave-close 後手動 commit 會誤合併）
+2026-12-20T10:11 leader-autofinish -> autofinish-reviewer-p5 [TASK] 複看：brief.md 與 request.md 已照你的必改 1、2 與 Minor 改完（request 末段、AC3 ④⑩、AC4、AC7、AC9）。整份重讀，更新 report，結論寫成「可以開工」或「要改 N 處」再回 [DONE]
+2026-12-20T10:11 autofinish-reviewer-p5 -> leader-autofinish [DONE] brief-review 複看: 要改 1 處，見 report 複看段（AC8 仍寫「四種硬條件會退回等人」，與十條從嚴的 AC3 矛盾）
+2026-12-20T10:12 leader-autofinish -> autofinish-reviewer-p5 [TASK] 再複看：AC8 的「四種硬條件」已改掉並加反向斷言，兩條 Minor（CHANGELOG 補 ⑩、AC4 夾具的 commit 行）也收了。整份重讀，在 report 加一段，結論寫「可以開工」或「要改 N 處」再回 [DONE]
+2026-12-20T10:12 autofinish-reviewer-p5 -> leader-autofinish [DONE] brief-review 第二次複看: 可以開工，見 report 末段
+2026-12-20T10:12 leader-autofinish [ACK]
+2026-12-20T11:10 autofinish-backend-brief -> leader-autofinish [DONE] backend-brief 波1：AC1–AC2 完成，新增 6 條測試取紅取綠；完整測試僅 12_task_close #485 紅（backend-close 的檔）。見 state/backend-brief.report.md
+2026-12-20T11:10 autofinish-backend-brief -> autofinish-backend-docs [DONE] backend-brief 波1：AC1–AC2 完成，DK_FINISH／finish 行／標頭範本已就緒；新增 6 條測試（05 +4、13 +1、16 +1）。見 state/backend-brief.report.md
+2026-12-20T11:11 autofinish-backend-close -> leader-autofinish [DONE] backend-close：AC3–AC6 完成，12_task_close +43 條全綠、完整 913 全綠、shellcheck 零警告；見 state/backend-close.report.md
+2026-12-20T11:11 autofinish-backend-close -> autofinish-backend-docs [DONE] backend-close：AC3–AC6 完成，12_task_close +43 條全綠、完整 913 全綠、shellcheck 零警告；見 state/backend-close.report.md
+2026-12-20T11:16 autofinish-backend-docs -> leader-autofinish [DONE] backend-docs：AC7–AC9 完成，25_docs_policy +3；全套 913 bats 綠（0 skip、shellcheck 實跑）；CHANGELOG 填 913。見 state/backend-docs.report.md
+2026-12-20T11:17 leader-autofinish [ACK]
+2026-12-20T11:26 autofinish-reviewer-a -> leader-autofinish [DONE] review 波 1: Important 1 條，見 report（另有 2 條 Minor 建議 merge 前修）
+2026-12-20T11:27 leader-autofinish -> autofinish-backend-close [BUG] review: 照 .dkbo/tasks/2026-12-19-autofinish/state/leader.fix1.md 的 backend-close 段修 Minor 1、2、4、7；完成回 [FIXED] 給 leader 並前景同送 backend-docs
+2026-12-20T11:27 leader-autofinish -> autofinish-backend-docs [BUG] review: 照 .dkbo/tasks/2026-12-19-autofinish/state/leader.fix1.md 的 backend-docs 段修 Important 1 與 Minor 6；等 backend-close 的 [FIXED] 後跑全套、更新 CHANGELOG 條數，再回 [FIXED]
+2026-12-20T11:34 autofinish-backend-close -> leader-autofinish [FIXED] backend-close Minor 1/2/4/7：根因是段內只看開頭 ok、未知參數被吞、DK_FINISH 吃環境繼承值。12 共 77 條綠（+3），完整 916 綠；見 report 修復輪 1
+2026-12-20T11:34 autofinish-backend-close -> autofinish-backend-docs [FIXED] backend-close Minor 1/2/4/7：根因是段內只看開頭 ok、未知參數被吞、DK_FINISH 吃環境繼承值。12 共 77 條綠（+3），完整 916 綠；見 report 修復輪 1
+2026-12-20T11:40 autofinish-backend-docs -> leader-autofinish [FIXED] backend-docs：根因是故障段兩處仍寫舊的「park 成未達成」，已改成 AC 行尾【未達成】（測試先紅後綠）；CHANGELOG 補尚未實跑；全套 916 綠、條數更新。見 report 修復輪 1
+2026-12-20T11:40 leader-autofinish [ACK]
+2026-12-20T11:40 leader-autofinish -> autofinish-reviewer-a [TASK] 複看 waves/1.diff：Important 1 與 Minor 1、2、4、6、7 已修（見 state/leader.fix1.md 與兩位 dev report 的修復輪 1）。更新 report，結論寫 Important N 再回 [DONE]
+2026-12-20T11:43 autofinish-reviewer-a -> leader-autofinish [DONE] review 波 1 複看: Important 0 條，見 report（新 Minor 8：附註裡的 file:line 會被誤退回，安全方向）
+2026-12-20T11:43 leader-autofinish [ACK]
