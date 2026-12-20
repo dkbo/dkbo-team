@@ -37,7 +37,7 @@
 4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，同一個 bug 修一次沒好就升報。
 5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
 6. qa DONE 且審查裁定完成，`dk-wave-close`：四道閘 —— 裁定行、每位 dev 的 `## 測試`、`DK_TEST_CMD`、真實 diff 的越界比對 —— 缺一不放行，然後關 pane 並在 worktree 內 commit（`-m` 可指定訊息）。
-7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。
+7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。關卡①你還要決定結案方式（`等人`、`自動合併`、`自動合併並關 tab`，預設等人）：選了自動，領導寫完報告後改跑 `dk-task-close --auto`，十個條件全部成立才合併，否則退回關卡③並寫明原因（細節見 `.dkbo/README.md` 的「結案方式」）。
 
 **雜務**：「翻譯 README 成英文」「先修登入頁那個 bug」這類不屬於任務的小事，領導用 `dk-chore` 派一位員工，`--code` 的會在獨立 worktree 分支工作並於 `dk-chore-close` 時合併回來。雜務員工用 `dk-msg leader` 回報，腳本會等領導閒置再送，不會漏訊。
 
@@ -92,7 +92,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-process` / `dk-resume` | 記事件；印恢復包（brief、本波、裁定、未處理訊息，含任務／本波已進行時長與每位員工等了幾分鐘） |
 | `dk-timeline` | 只讀 process.md 算整張時間表（任務、計畫、每波的 dev 與審查、結案），結案時由 `dk-task-close` 附進 report.md |
 | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
-| `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關） |
+| `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab |
 | `dk-chore` / `dk-chore-close` | 派與收一件雜務 |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
 | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望 |

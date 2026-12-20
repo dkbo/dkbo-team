@@ -1,6 +1,7 @@
 # {{DISPLAY}}
 來源：{{SOURCE}}   需求原文：request.md
 分支：{{BRANCH}}   worktree：{{WORKTREE}}
+結案方式：等人   （關卡①由人決定：等人｜自動合併｜自動合併並關 tab）
 
 ## 目標（≤3 行）
 

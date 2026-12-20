@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# dk-task-close [--abandon "<reason>"]
-# 退出碼（共用契約）：0 合併成功／1 前置不過／3 預檢衝突（一個 repo 都沒合）／
-#   4 真合併中途失敗（印 merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更
+# dk-task-close [--abandon "<reason>" | --auto]
+# 退出碼（共用契約）：0 合併成功／1 前置不過／3 預檢衝突（一個 repo 都沒合；只在不帶 --auto 時）／
+#   4 真合併中途失敗（印 merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更／
+#   6 --auto 退回等人（十個條件任一不成立，含合併衝突；印 auto-declined: <原因>）
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"
 dk_require_herdr
+# DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
+# （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
+unset DK_FINISH
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 multi=0; if dk_repos_multi; then multi=1; fi
 pfx() { if [ "$multi" = 1 ]; then printf '%s: ' "$1"; fi; }   # 單 repo 模式不印 repo 前綴
@@ -45,13 +49,160 @@ index_set() {
 # 決策⑫：不自動關任務 tab —— 跑這支腳本的執行領導就住在它的根 pane 上，關掉等於腳本殺掉
 # 自己、結案訊息沒人看得到。最後一行印出要人自己下的指令（AC14）。計畫階段就放棄的任務
 # 沒有任務 tab（DK_TASK_TAB 是空的），那就不印。
+# autofinish：DK_FINISH=merge-close 的 --auto 合併成功時，tab 改由背景行程延遲關（auto_close_tab），
+# 這一句就不印。
 finish_note() {
+  [ "$tab_scheduled" = 0 ] || return 0
   [ -f "$dir/.repos" ] || return 0
   [ -n "${DK_TASK_TAB:-}" ] || return 0
   echo "任務 tab 沒有自動關（你就住在它的根 pane 上）。看完 report 再自己關：herdr tab close $DK_TASK_TAB"
 }
-abandon=0; reason=""
-[ "${1:-}" = --abandon ] && { abandon=1; reason="${2:-（未填原因）}"; }
+# autofinish AC5：每一次合併成功（帶不帶 --auto、含 in-tree）在「結果：」行下一行寫摘要。
+# 已有「摘要：」開頭的行（範本的佔位行、前一次的值）就拿掉再寫；沒有「結果：」行就整份不動。
+set_summary_line() { # merged|in-tree SHA
+  local f="$dir/report.md" n m line
+  [ -f "$f" ] && grep -q '^結果：' "$f" || return 0
+  n=$(grep -cF ' ruling: [自主]' "$dir/process.md" 2>/dev/null || true)
+  m=$(awk '/^## /{s=($0 ~ /^## 未完成 \/ 遺留/); next} s && /^- /{c++} END{print c+0}' "$f")
+  line="摘要：$1 $2・自主裁定 ${n:-0} 條・遺留 $m 條"
+  awk -v l="$line" '/^摘要：/{next} {print} !done && /^結果：/{print l; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+# autofinish AC4：退回時在標題行下一行寫「⚠ 未自動合併：<原因>」；VALUE 空字串＝只拿掉那一行
+# （不帶 --auto 重跑合併成功時）。已有這一行就取代，不重複插入。
+set_decline_line() { # REASONS（空＝拿掉）
+  local f="$dir/report.md"
+  [ -f "$f" ] || return 0
+  awk -v l="${1:+⚠ 未自動合併：$1}" '
+    /^⚠ 未自動合併：/{next}
+    {print}
+    !done && /^# /{ if (l != "") print l; done=1 }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+# ── autofinish AC3：--auto 的十個條件（全部成立才合併）─────────────────────────────
+# 刻意從嚴：只認「乾乾淨淨跑完」的任務；曾經紅過、跳過、審後改過的一律等人，不寫解除條件
+# （之後依實跑數據再放寬）。process.md 的行一律錨定行首時間欄之後比對（`^[^ ]+ <token>`）：
+# `ruling:`、`更正:` 這類自由文字行裡提到同樣字樣不算。`ruling: [自主]` 的條數不是條件。
+# 結果累積在 $declines，以「；」分隔，不成立的全部列出（不是遇到第一條就停）。
+declines=""
+decline() { declines="${declines:+$declines；}$1"; }
+# 「段是 ok」：verdict 之後的文字依 / 切段，每段要有「<別名>:」且其後去掉前導空白是 ok 開頭
+# （ok、ok (…)、ok（…、ok — … 都算；important N、skipped (…)、沒有別名的段都不算）。
+# 同一段在 ok 之後又出現「<別名>:」（漏寫 / 改用逗號、分號分隔：`a: ok, b: important 2`）也不算。
+verdict_all_ok() { # TEXT（verdict 之後的部分）
+  local IFS=/ seg re='^[^[:space:]:]+:[[:space:]]*ok([^A-Za-z0-9]|$)' any=0
+  local again='(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]+[[:space:]]*:'
+
+  local -a segs
+  read -r -a segs <<< "$1"
+  [ "${#segs[@]}" -gt 0 ] || return 1
+  for seg in "${segs[@]}"; do
+    seg="${seg#"${seg%%[![:space:]]*}"}"
+    [[ "$seg" =~ $re ]] || return 1
+    seg="${seg#*:}"; seg="${seg#"${seg%%[![:space:]]*}"}"; seg="${seg#ok}"
+    if [[ "$seg" =~ $again ]]; then return 1; fi
+    any=1
+  done
+  [ "$any" = 1 ]
+}
+# process.md 裡某個 token 的最後一條行，回傳 token 之後的文字（沒有就回非零）。
+last_after() { # ERE（不含行首時間欄）
+  local l
+  l=$(grep -E "^[^ ]+ $1" "$dir/process.md" 2>/dev/null | tail -1) || return 1
+  [ -n "$l" ] || return 1
+  printf '%s\n' "$l" | sed -E "s/^[^ ]+ $1//"
+}
+auto_check_scope() { # ①②；② 不成立時回 1（不再往下判）
+  case "${DK_FINISH:-}" in merge|merge-close) ;; *) decline "結案方式是等人";; esac
+  if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then decline "in-tree 任務不支援自動合併"; return 1; fi
+  if [ "$multi" = 1 ]; then decline "多 repo 任務暫不支援自動合併"; return 1; fi
+  return 0
+}
+auto_check_rest() { # ③–⑧、⑩（⑨ 在合併預檢裡判）
+  local p="$dir/process.md" waves n t nwaves rel sha head cnt
+  waves=$(sed -nE 's/^[^ ]+ wave-open ([0-9]+) .*/\1/p' "$p" 2>/dev/null | sort -un)
+  nwaves=$(printf '%s' "$waves" | grep -c . || true)
+  for n in $waves; do   # ③ 每個開過的波：最後一條 verdict 的每一段都是 ok
+    t=$(last_after "review $n verdict") && verdict_all_ok "$t" || decline "波 $n 的審查不是全 ok"
+  done
+  # ④ 整枝評議：最後一條 task verdict／skipped 行；skipped 只認單波（恰好一個波號）與修復波開頭
+  t=$(grep -E '^[^ ]+ review task(\([^)]*\))? (verdict|skipped:)' "$p" 2>/dev/null | tail -1 \
+      | sed -E 's/^[^ ]+ review task(\([^)]*\))? //') || t=""
+  case "$t" in
+    verdict*) verdict_all_ok "${t#verdict}" || decline "沒有通過的整枝評議";;
+    skipped:*) t="${t#skipped:}"; t="${t#"${t%%[![:space:]]*}"}"
+      case "$t" in
+        修復波*) ;;
+        單波*) [ "$nwaves" = 1 ] || decline "沒有通過的整枝評議";;
+        *) decline "沒有通過的整枝評議";;
+      esac;;
+    *) decline "沒有通過的整枝評議";;
+  esac
+  # ⑤ 審查後有改動：任何一條 review-drift 行都算，之後補的複看 verdict 不解除
+  t=$(sed -nE 's/^[^ ]+ review-drift ([0-9]+).*/\1/p' "$p" 2>/dev/null | sort -un)
+  for n in $t; do
+    decline "波 $n 審查後有改動"
+  done
+  # ⑥ 每個開過的波都有 wave-close N tests 行，且所有這種行都不含 failed、不是沒有測試
+  for n in $(printf '%s\n%s\n' "$waves" "$(sed -nE 's/^[^ ]+ wave-close ([0-9]+) tests .*/\1/p' "$p" 2>/dev/null)" | grep . | sort -un); do
+    t=$(grep -E "^[^ ]+ wave-close $n tests " "$p" 2>/dev/null || true)
+    if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'failed|tests skipped \(no DK_TEST_CMD\)'; then
+      decline "波 $n 測試紅過或沒有測試"
+    fi
+  done
+  # ⑦ brief 的驗收標準段沒有帶【未達成】標記的 AC 行
+  if awk '/^## /{s=($0 ~ /^## 驗收標準/); next} s && /^- \[[ x]\] AC/ && index($0, "【未達成】"){f=1} END{exit !f}' "$dir/brief.md" 2>/dev/null; then
+    decline "有驗收項未達成"
+  fi
+  # ⑧ 主分支在 DK_BASE 之後，任務記憶（.dkbo/tasks/、decisions.md）以外沒有變動；legacy 任務不成立
+  rel="${DK_ROOT#"$DK_PROJECT_ROOT"/}"
+  if [ "$legacy" = 1 ] || [ -z "${DK_BASE:-}" ]; then cnt=x
+  elif [ "$rel" != "$DK_ROOT" ]; then
+    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..HEAD" -- . ":(exclude)$rel/tasks" ":(exclude)$rel/decisions.md" 2>/dev/null) || cnt=x
+  else
+    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..HEAD" 2>/dev/null) || cnt=x
+  fi
+  [ "$cnt" = 0 ] || decline "主分支在開工後有新 commit，合併結果沒被測過"
+  # ⑩ 任務分支的 HEAD 就是最後一次結波的 commit（結波後手動補的 commit 沒審過也沒測過）
+  sha=$(sed -nE 's/^[^ ]+ commit ([0-9a-f]+) wave .*/\1/p' "$p" 2>/dev/null | tail -1)
+  head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null || true)
+  if [ -n "$sha" ]; then
+    case "$head" in "$sha"*) ;; *) decline "最後一次結波之後還有 commit，沒審過也沒測過";; esac
+  else
+    cnt=x; [ -z "${DK_BASE:-}" ] || cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..$DK_BRANCH" 2>/dev/null) || cnt=x
+    [ "$cnt" = 0 ] || decline "最後一次結波之後還有 commit，沒審過也沒測過"
+  fi
+}
+# AC4：退回等人。什麼都不合、不刪 worktree 與分支、不關 pane；process 行首刻意不用 task-close
+# （dk-timeline 拿 task-close 當結案時間）。
+auto_decline() {
+  dk_process "auto-declined: $declines"
+  set_decline_line "$declines"
+  herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
+  commit_memory
+  echo "auto-declined: $declines"; exit 6
+}
+# AC6：merge-close 的 tab 由脫離本行程的背景行程延遲關：跑這支腳本的執行領導就住在它的根 pane
+# 上，當場關等於殺掉自己、結案輸出沒人看得到。三條標準串流都導到 /dev/null，否則呼叫端
+# （$(…)、bats 的 run）會等它結束才返回。
+auto_close_tab() {
+  local delay="${DK_TAB_CLOSE_DELAY:-5}"
+  # shellcheck disable=SC2016  # $1、$2 是給 sh -c 的位置參數，刻意不在這裡展開
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 &
+  else
+    nohup sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 &
+  fi
+}
+abandon=0; auto=0; reason=""; tab_scheduled=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --auto) auto=1; shift;;
+    --abandon) abandon=1; shift
+      if [ $# -gt 0 ] && [ "$1" != --auto ]; then reason="$1"; shift; fi;;
+    *) dk_die "dk-task-close: 不認得的參數 $1（只接受 --auto 或 --abandon \"<原因>\"）";;
+  esac
+done
+[ -n "$reason" ] || reason="（未填原因）"
+[ "$abandon" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --auto 與 --abandon 不能同時給"
 if [ "$abandon" = 0 ]; then [ -f "$dir/report.md" ] || { echo "dk-task-close: write $dir/report.md first (gate 3)"; exit 1; }; fi
 # 軟警告，不擋:一條風格意見不該卡住結案（同 dk-wave-close 的 unreported change）。
 if [ "$abandon" = 0 ] && [ -n "$(dk_minor_lines "$dir/process.md")" ]; then
@@ -124,11 +275,14 @@ fi
 fill_timeline
 commit_memory
 
+if [ "$auto" = 1 ]; then
+  if auto_check_scope; then auto_check_rest; else auto_decline; fi
+fi
 if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work already on the current branch, nothing to merge
   sha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD); cleanup
   index_set "done" "in-tree $sha"
   dk_process "task-close in-tree $sha"
-  fill_timeline; set_result_line "in-tree $sha"
+  fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
   commit_memory
   echo "closed $sha"; finish_note; exit 0
 fi
@@ -160,6 +314,11 @@ if [ -n "$localchg" ]; then
   dk_process "task-close local-changes:$localchg"; commit_memory
   echo "dk-task-close: 主樹有會被合併覆蓋的本地變更（repo:$localchg）；先 commit 或 stash 它們再結案。一個 repo 都沒有合併。"; exit 5
 fi
+if [ "$auto" = 1 ] && [ -n "$conflict" ]; then decline "合併有衝突"; fi
+if [ "$auto" = 1 ] && [ -n "$declines" ]; then
+  [ -z "$conflict" ] || dk_process "merge-conflict $DK_BRANCH repos:$conflict"
+  auto_decline
+fi
 if [ -n "$conflict" ]; then
   dk_process "merge-conflict $DK_BRANCH repos:$conflict"; commit_memory
   echo "dk-task-close: 分支 $DK_BRANCH 有合併衝突（repo:$conflict）；一個 repo 都沒有合併。找人或開一個 it 修復波"; exit 3
@@ -188,6 +347,13 @@ sha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD)
 cleanup; del_branches -d   # merged above, so -d is safe
 index_set "done" "merged $sha"
 dk_process "task-close merged $sha"
-fill_timeline; set_result_line "merged $sha"
+fill_timeline; set_result_line "merged $sha"; set_summary_line merged "$sha"; set_decline_line ""
+if [ "$auto" = 1 ]; then
+  herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
+  if [ "${DK_FINISH:-}" = merge-close ] && [ -n "${DK_TASK_TAB:-}" ]; then
+    dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
+  fi
+fi
 commit_memory
 echo "merged $sha"; finish_note
+[ "$tab_scheduled" = 0 ] || auto_close_tab

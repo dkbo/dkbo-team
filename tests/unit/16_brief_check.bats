@@ -333,3 +333,19 @@ ac8_repo() {
   sed -i 's#^| login API | backend | frontend-cart, qa |.*$#&\n| 殼層 hooks | frontend-shell@波2 | frontend-cart@波2 | useCart() | 動它要先 ESCALATE |#' "$b"
   run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
 }
+
+@test "結案方式: 三個合法值各過（有無尾註皆可）、非法值 FAIL 並列出三個合法值、沒有這一行照過" {
+  for v in 等人 自動合併 "自動合併並關 tab"; do
+    fixture_brief "$d"; sed -i "3a 結案方式：$v   （關卡①由人決定：等人｜自動合併｜自動合併並關 tab）" "$b"
+    run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+    fixture_brief "$d"; sed -i "3a 結案方式：$v" "$b"
+    run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+  done
+  fixture_brief "$d"; sed -i "3a 結案方式：自動合併 並關 tab   （尾註）" "$b"
+  run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 結案方式"* ]]
+  [[ "$output" == *"等人"* && "$output" == *"自動合併"* && "$output" == *"自動合併並關 tab"* ]]; [[ "$output" == *"1 FAIL"* ]]
+  fixture_brief "$d"; sed -i "3a 結案方式：" "$b"
+  run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 結案方式"* ]]
+  fixture_brief "$d"   # 舊 brief：沒有這一行，不 FAIL 也不 WARN
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+}

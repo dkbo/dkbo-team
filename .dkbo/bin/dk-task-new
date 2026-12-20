@@ -36,7 +36,22 @@ if [ "$gate1" = 1 ]; then
   fi
   live=$(grep -oE "^$DK_SHORT-reviewer-p[0-9]+" "$existing/.panes" 2>/dev/null | sort -u | tr '\n' ' ' || true)
   [ -z "${live// /}" ] || dk_die "計畫審查的 pane 還開著：${live% } —— 先 dk-wave-close --agent <agent> 逐個關掉。留著它們會佔版面格子、被守望當活人算逾時，而且第一波的 dk-wave-close 會因為它們沒 done 而永遠關不掉。"
+  # 結案方式：在關卡①由人決定、凍結成 .task.env 的 DK_FINISH。凍結的理由：執行領導會改 brief，
+  # 不能讓它自己把「等人」改成「自動合併」；之後 dk-task-close --auto 只認 DK_FINISH，不再讀 brief。
+  # 值的取法同 dk-brief-check（`結案方式：` 之後到三個連續空白或行尾、去頭尾空白）；沒有這一行（舊 brief）＝等人。
+  # 值不合法要在記 gate1 approved 之前就死，否則關卡過了、結案方式卻沒定。
+  fin=等人
+  fin_line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$existing/brief.md")
+  if [ -n "$fin_line" ]; then
+    fin=$(printf '%s\n' "${fin_line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+  fi
+  case "$fin" in
+    等人) fin_val="wait";; 自動合併) fin_val="merge";; "自動合併並關 tab") fin_val="merge-close";;
+    *) dk_die "關卡①：brief 的「結案方式：」值不合法（'$fin'）。只能是 等人、自動合併、自動合併並關 tab 三者之一";;
+  esac
+  dk_env_set DK_FINISH "$fin_val"
   dk_process "gate1 approved"
+  dk_process "finish $fin_val"
   dk_index_set "$DK_DISPLAY" running "—" || echo "dk-task-new: INDEX 沒有名稱為「$DK_DISPLAY」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
   exit 0
 fi
