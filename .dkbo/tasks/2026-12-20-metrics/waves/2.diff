@@ -1,0 +1,85 @@
+# dk-metrics 任務統計 — wave 2 since 02167fa — 2026-12-20T21:59
+# files changed: 2 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/bin/dk-metrics       |  7 +++----
+ tests/unit/41_metrics.bats | 14 ++++++++++++++
+ 2 files changed, 17 insertions(+), 4 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/bin/dk-metrics b/.dkbo/bin/dk-metrics
+index a4a44ef..d01e1d0 100755
+--- a/.dkbo/bin/dk-metrics
++++ b/.dkbo/bin/dk-metrics
+@@ -121,26 +121,25 @@ scan() {
+ # 計畫審查：brloop 的輪計算。設 P_rounds（原樣輸出）、P_trend（去前綴，沒有就空）、P_valid（有效輪數或 —）
+ plan_scan() {
+   local dir="$1"
+   P_rounds=""; P_trend=""; P_valid="—"
+   [ "$S_has" = 1 ] && [ "$S_br" = 1 ] || return 0
+   P_rounds=$(dk_brief_rounds "$dir" 2>/dev/null || true)
+   P_trend=$(dk_brief_trend "$dir" 2>/dev/null || true); P_trend="${P_trend#必改數走勢：}"
+   P_valid=$(printf '%s\n' "$P_rounds" | { grep . || true; } | dk_brief_tally | cut -d' ' -f1)
+ }
+ 
+-# 波審查加總：W_n 波數、W_rounds 審查輪（逐波＋整枝評議）、W_imp Important（逐波首條＋整枝評議首條）、
+-# W_drift、W_red、W_fix 修復波數
++# 波審查加總（只算逐波，不含整枝評議，口徑同單一任務表的逐波列）：W_n 波數、W_rounds 審查輪、
++# W_imp Important（各波首條）、W_drift、W_red、W_fix 修復波數
+ wave_sum() {
+   local n c i d r s
+-  W_n=0; W_rounds=$S_tvc; W_imp=0; W_drift=0; W_red=0; W_fix=0
+-  [ "$S_timp" -lt 0 ] || W_imp=$S_timp
++  W_n=0; W_rounds=0; W_imp=0; W_drift=0; W_red=0; W_fix=0
+   while read -r n c i d r s; do
+     [ -n "$n" ] || continue
+     W_n=$((W_n + 1)); W_rounds=$((W_rounds + c)); W_drift=$((W_drift + d)); W_red=$((W_red + r))
+     [ "$i" -lt 0 ] || W_imp=$((W_imp + i))
+   done <<< "$S_waves"
+   [ -z "$S_fix" ] || W_fix=$(printf '%s\n' "$S_fix" | tr ',' '\n' | grep -c .)
+ }
+ 
+ is_auto_choice() { case "$S_fin" in merge|merge-close) return 0;; esac; return 1; }
+ auto_merged() { is_auto_choice && [ "$S_status" = merged ] && [ "$S_mclean" = 1 ]; }
+diff --git a/tests/unit/41_metrics.bats b/tests/unit/41_metrics.bats
+index 3949f60..51c8578 100644
+--- a/tests/unit/41_metrics.bats
++++ b/tests/unit/41_metrics.bats
+@@ -232,20 +232,34 @@ EOF
+   put flowgap 2026-09-19-flowgap
+   put tasktab 2026-09-22-tasktab "$M2"
+   metrics --all "$M2"; [ "$status" -eq 0 ]
+   [ "$(printf '%s\n' "$output" | grep -c '^| proj-\(one\|two\) | ')" = 3 ]
+   [ "$(printf '%s\n' "$output" | grep '^| proj-' | cut -d'|' -f2 | sort -u | tr -d ' ' | tr '\n' ,)" = "proj-one,proj-two," ]
+   [[ "$(section 彙總)" == *"| 額度 | 5 |"* ]]
+   [[ "$(section 彙總)" == *"| 送不到 | 3 |"* ]]
+   printf '%s\n' "$output" | grep -q '^| proj-one | 2026-09-19-highfix | merged | — | 66m | 6m | 2 |'
+ }
+ 
++@test "AC3 --all 的波審查輪與 Important 只算逐波、不含整枝評議（flowgap：6 輪，不是 7）" {
++  put flowgap 2026-09-19-flowgap
++  metrics flowgap; [ "$status" -eq 0 ]
++  local per_rounds per_imp
++  per_rounds=$(wave_col 2 | cut -d' ' -f2); per_imp=$(wave_col 3 | cut -d' ' -f2)
++  [ "$per_rounds" = 6 ]
++  metrics --all; [ "$status" -eq 0 ]
++  local row
++  row=$(printf '%s\n' "$output" | grep '^| proj-one | 2026-09-19-flowgap |')
++  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $18 }')" = 6 ]
++  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $19 }')" = "$per_imp" ]
++  [[ "$(section 彙總)" == *"波審查 Important 總數：$per_imp"* ]] || [[ "$output" == *"波審查 Important 總數：$per_imp"* ]]
++}
++
+ @test "AC3 引數目錄不存在或沒有 tasks/：exit 1 點名、stdout 沒有表頭" {
+   local out rc=0
+   out=$(DK_ROOT="$M1" dk-metrics --all "$PROJECT/nope/.dkbo" 2>"$PROJECT/err") || rc=$?
+   [ "$rc" -eq 1 ]
+   grep -qF "$PROJECT/nope/.dkbo" "$PROJECT/err"
+   [ -z "$out" ]
+   mkdir -p "$PROJECT/empty/.dkbo"
+   rc=0; out=$(DK_ROOT="$M1" dk-metrics --all "$PROJECT/empty/.dkbo" 2>"$PROJECT/err") || rc=$?
+   [ "$rc" -eq 1 ]
+   grep -qF "$PROJECT/empty/.dkbo" "$PROJECT/err"
+

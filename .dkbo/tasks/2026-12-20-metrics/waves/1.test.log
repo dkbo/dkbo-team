@@ -1,0 +1,1958 @@
+1..1000
+ok 1 stub herdr logs calls and returns canned json
+sh: 0: getcwd() failed: No such file or directory
+ok 2 stub herdr can be told to fail
+sh: 0: getcwd() failed: No such file or directory
+ok 3 dk_slug makes herdr-safe names
+sh: 0: getcwd() failed: No such file or directory
+ok 4 dk_ver_ge compares versions numerically, without sort -V
+sh: 0: getcwd() failed: No such file or directory
+ok 5 dk_require_herdr passes in silence on the verified herdr series
+sh: 0: getcwd() failed: No such file or directory
+ok 6 dk_require_herdr still dies outside a herdr pane
+sh: 0: getcwd() failed: No such file or directory
+ok 7 dk_require_herdr dies when herdr's version cannot be read
+sh: 0: getcwd() failed: No such file or directory
+ok 8 dk_require_herdr dies below the floor, passes at exactly the floor
+sh: 0: getcwd() failed: No such file or directory
+ok 9 dk_require_herdr warns once when herdr is newer than the verified series
+sh: 0: getcwd() failed: No such file or directory
+ok 10 dk_task_dir dies when unbound
+sh: 0: getcwd() failed: No such file or directory
+ok 11 dk_process and dk_task_env fail cleanly when unbound
+sh: 0: getcwd() failed: No such file or directory
+ok 12 dk_task_dir resolves .sessions binding and env
+sh: 0: getcwd() failed: No such file or directory
+ok 13 dk_process appends timestamped line
+sh: 0: getcwd() failed: No such file or directory
+ok 14 dk_slug never lets a newline into a file name
+sh: 0: getcwd() failed: No such file or directory
+ok 15 index add and set
+sh: 0: getcwd() failed: No such file or directory
+ok 16 dk_index_set 命中時回 0
+sh: 0: getcwd() failed: No such file or directory
+ok 17 dk_index_set 沒命中時回非零，且 INDEX 一個字都不動
+sh: 0: getcwd() failed: No such file or directory
+ok 18 index add flattens newlines so a row never spans lines
+sh: 0: getcwd() failed: No such file or directory
+ok 19 dk_render replaces tokens and tolerates sed metacharacters
+sh: 0: getcwd() failed: No such file or directory
+ok 20 frontmatter readers
+sh: 0: getcwd() failed: No such file or directory
+ok 21 dk_settings: defaults, one warning when missing, file overrides
+sh: 0: getcwd() failed: No such file or directory
+ok 22 shipped settings.env has the five keys, all quoted
+sh: 0: getcwd() failed: No such file or directory
+ok 23 dk_env_set rewrites or appends a .task.env key
+sh: 0: getcwd() failed: No such file or directory
+ok 24 dk_legacy_task detects a task folder without DK_BASE
+sh: 0: getcwd() failed: No such file or directory
+ok 25 task.env template carries the new keys
+sh: 0: getcwd() failed: No such file or directory
+ok 26 dk_minor_lines/dk_minor_count 是 dk-review 與 dk-task-close 共用的同一套 pattern
+sh: 0: getcwd() failed: No such file or directory
+ok 27 dk_env_set survives 20 concurrent writers without losing a key
+sh: 0: getcwd() failed: No such file or directory
+ok 28 dk_settings: DK_REPOS 與 DK_SETUP_CMD 預設空字串，settings.env 蓋得過
+sh: 0: getcwd() failed: No such file or directory
+ok 29 dk_settings: 每 repo 一條的動態鍵也會 export 給子行程
+sh: 0: getcwd() failed: No such file or directory
+ok 30 shipped settings.env 有 DK_REPOS 與 DK_SETUP_CMD 兩把新鑰匙，都加了引號
+sh: 0: getcwd() failed: No such file or directory
+ok 31 dk_task_dir 在 EXIT trap 裡也回 0（裸 return 會回觸發 trap 的狀態）
+sh: 0: getcwd() failed: No such file or directory
+ok 32 whoami: leader when DK_ROLE unset
+sh: 0: getcwd() failed: No such file or directory
+ok 33 whoami: employee with role/agent/task
+sh: 0: getcwd() failed: No such file or directory
+ok 34 claude tier to args uses auto mode and grants the main tree
+sh: 0: getcwd() failed: No such file or directory
+ok 35 codex tier to args
+sh: 0: getcwd() failed: No such file or directory
+ok 36 agy tier to args passes model and effort as separate flags
+sh: 0: getcwd() failed: No such file or directory
+ok 37 every kind declares its efforts per model
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 38 rejects an effort the model does not offer
+ok 39 rejects unknown model or effort
+sh: 0: getcwd() failed: No such file or directory
+ok 40 claude 宣告了 CLI 2.1.280 起接受的 xhigh 與 max
+sh: 0: getcwd() failed: No such file or directory
+ok 41 available kinds intersects help, PATH and kinds dir
+sh: 0: getcwd() failed: No such file or directory
+ok 42 三個 kind 都把主樹加進可寫範圍
+sh: 0: getcwd() failed: No such file or directory
+ok 43 沒有任何 kind 把員工留在互動審批上
+sh: 0: getcwd() failed: No such file or directory
+ok 44 agy 的額度式子放過啟動橫幅，仍認得實測的耗盡訊息
+sh: 0: getcwd() failed: No such file or directory
+ok 45 未知 kind 的通用額度式子也放過啟動橫幅
+sh: 0: getcwd() failed: No such file or directory
+ok 46 claude 與 codex 的額度式子放過各自的啟動畫面
+sh: 0: getcwd() failed: No such file or directory
+ok 47 claude 的額度式子不再吃裸 approaching your，只認耗盡片語
+sh: 0: getcwd() failed: No such file or directory
+ok 48 codex 的審批式子認得 Switch model 選單，含窄 pane 截斷的尾巴
+sh: 0: getcwd() failed: No such file or directory
+ok 49 Switch model 選單的窄 pane 截斷版在 dk-watch 判成 BLOCKED 而不是 LIMIT
+sh: 0: getcwd() failed: No such file or directory
+ok 50 AC4: 寬 pane 完整選單（實測樣本 2.2）不中額度，中審批
+sh: 0: getcwd() failed: No such file or directory
+ok 51 AC4: 上方另有耗盡訊息的選單仍中額度
+sh: 0: getcwd() failed: No such file or directory
+ok 52 kind_args 沒設 DK_ADD_DIRS 時就是主樹一項（與 0.9.2 相同）
+sh: 0: getcwd() failed: No such file or directory
+ok 53 kind_args 逐項展開 DK_ADD_DIRS，三個 kind 都一樣
+sh: 0: getcwd() failed: No such file or directory
+ok 54 kind_session_args: claude 帶 --name，codex 與 agy 不帶
+sh: 0: getcwd() failed: No such file or directory
+ok 55 kind_session_args: 三個 kind 都宣告了它，名字空的時候不吐半截旗標
+sh: 0: getcwd() failed: No such file or directory
+ok 56 kind_guard_args: claude 回 --settings <DK_ROOT 絕對路徑>/hooks/claude-employee.settings.json，codex 與 agy 回空
+sh: 0: getcwd() failed: No such file or directory
+ok 57 kind_guard_args: 三個 kind 都宣告了它，且 kind_args 的輸出不含 --settings
+sh: 0: getcwd() failed: No such file or directory
+ok 58 claude-employee.settings.json：只有一個 PreToolUse、matcher Bash，command 不寫死絕對路徑
+sh: 0: getcwd() failed: No such file or directory
+ok 59 KIND_BLOCK_GRACE_SEC：claude 是 150，codex 與 agy 不設
+sh: 0: getcwd() failed: No such file or directory
+ok 60 all six roles have complete frontmatter with valid tiers
+sh: 0: getcwd() failed: No such file or directory
+ok 61 docs exist and are short
+sh: 0: getcwd() failed: No such file or directory
+ok 62 templates carry substitution tokens
+sh: 0: getcwd() failed: No such file or directory
+ok 63 each stage doc covers its own commands; LEADER.md keeps only the shared ones; PROTOCOL covers report and reviewer rules
+sh: 0: getcwd() failed: No such file or directory
+ok 64 PROTOCOL's FIXED row covers the leader-relayed BUG that run 篇 expects
+sh: 0: getcwd() failed: No such file or directory
+ok 65 ENTRY.md tells a plain session it is NOT the leader
+sh: 0: getcwd() failed: No such file or directory
+ok 66 修復迴圈是兩輪，PROTOCOL 與 run SKILL 一致
+sh: 0: getcwd() failed: No such file or directory
+ok 67 roles/*.md 的修復迴圈文字跟 PROTOCOL 一致，不再寫修一次
+sh: 0: getcwd() failed: No such file or directory
+ok 68 skills/run/SKILL.md 教領導把 reviewer 的 Minor 寫成 minor process 行
+sh: 0: getcwd() failed: No such file or directory
+ok 69 AC15: PROJECT.md 補了多 repo 事實
+sh: 0: getcwd() failed: No such file or directory
+ok 70 task-new 只建任務資料夾：不切 worktree、不開 workspace，env、binding、index、rename 照舊
+sh: 0: getcwd() failed: No such file or directory
+ok 71 task-new rejects bad short names and duplicates
+sh: 0: getcwd() failed: No such file or directory
+ok 72 task-new tolerates agent rename failure
+sh: 0: getcwd() failed: No such file or directory
+ok 73 task-new renames a pane whose agent carries some other name
+sh: 0: getcwd() failed: No such file or directory
+ok 74 task-new skips rename when already named leader-<short>
+sh: 0: getcwd() failed: No such file or directory
+ok 75 dk-process appends to the bound task
+sh: 0: getcwd() failed: No such file or directory
+ok 76 task-new --gate1 flips index to running
+sh: 0: getcwd() failed: No such file or directory
+ok 77 task-new --gate1 on unknown short dies cleanly
+sh: 0: getcwd() failed: No such file or directory
+ok 78 hyphenated short names do not collide
+sh: 0: getcwd() failed: No such file or directory
+ok 79 task-new 不理會 DK_WORKTREE_DIR，分支已存在也照建（切 worktree 是 dk-leader --run 的事）
+sh: 0: getcwd() failed: No such file or directory
+ok 80 task-new --no-worktree 只記旗標，不碰 worktree 也不記 base
+sh: 0: getcwd() failed: No such file or directory
+ok 81 task-new 預設不寫 DK_NO_WORKTREE
+sh: 0: getcwd() failed: No such file or directory
+ok 82 task-new 在後續步驟失敗時收乾淨資料夾與 .sessions（沒有 worktree 可收）
+sh: 0: getcwd() failed: No such file or directory
+ok 83 task-new records a rename that reported success but never took effect
+sh: 0: getcwd() failed: No such file or directory
+ok 84 task-new stays quiet when the rename did take
+sh: 0: getcwd() failed: No such file or directory
+ok 85 task-new 產出 request.md 空殼
+sh: 0: getcwd() failed: No such file or directory
+ok 86 --from 指向檔案時把需求原文逐字複製進 request.md
+sh: 0: getcwd() failed: No such file or directory
+ok 87 --from 指向不存在的檔時退回空殼，來源欄照舊
+sh: 0: getcwd() failed: No such file or directory
+ok 88 brief 標頭指得到 request.md
+sh: 0: getcwd() failed: No such file or directory
+ok 89 gate1 拒絕沒有計畫審查裁定的任務
+sh: 0: getcwd() failed: No such file or directory
+ok 90 gate1 接受 brief-review skipped
+sh: 0: getcwd() failed: No such file or directory
+ok 91 gate1 要求裁定交代每一位真的派出去的 reviewer
+sh: 0: getcwd() failed: No such file or directory
+ok 92 gate1 看最後一行決定：verdict 之後補的 skipped 蓋過陳舊 verdict
+sh: 0: getcwd() failed: No such file or directory
+ok 93 gate1 不被 skipped 理由裡剛好提到 verdict 這幾個字誤判成裁定
+sh: 0: getcwd() failed: No such file or directory
+ok 94 gate1 看最後一行決定：skipped 之後補的 verdict 讓逐別名檢查重新生效
+sh: 0: getcwd() failed: No such file or directory
+ok 95 gate1 拒絕還開著的計畫審查 pane
+sh: 0: getcwd() failed: No such file or directory
+ok 96 task-new 在 DK_REPOS 名字不合法時拒絕，什麼都不建
+sh: 0: getcwd() failed: No such file or directory
+ok 97 task-new 在第一個 repo 不是主 repo 時拒絕
+sh: 0: getcwd() failed: No such file or directory
+ok 98 task-new 在 repo 路徑不是 git 根時拒絕並點名
+sh: 0: getcwd() failed: No such file or directory
+ok 99 task-new 不驗工作樹乾不乾淨（--no-clean；那一項是 dk-leader --run 的事）
+sh: 0: getcwd() failed: No such file or directory
+ok 100 AC5 ⑦: task-new 起的第一對守望走 --ensure：setsid 的 session 首領、寫 start 行、process 記啟動
+sh: 0: getcwd() failed: No such file or directory
+ok 101 gate1 結案方式：三個合法值各自凍結成 DK_FINISH 並記 finish 行，gate1 approved 行仍整行相等
+sh: 0: getcwd() failed: No such file or directory
+ok 102 gate1 結案方式：值不合法就擋下，沒有 gate1 approved、沒有 DK_FINISH
+sh: 0: getcwd() failed: No such file or directory
+ok 103 gate1 結案方式：brief 沒有這一行（舊 brief）得 wait
+sh: 0: getcwd() failed: No such file or directory
+ok 104 gate1 結案方式：凍結後改 brief 不影響 DK_FINISH，也不會被改寫
+sh: 0: getcwd() failed: No such file or directory
+ok 105 brloop AC2: 第 1 輪報告可以開工 → 過
+sh: 0: getcwd() failed: No such file or directory
+ok 106 brloop AC2: 第 1 輪要改 3 處 → 擋，輸出含走勢、報告路徑與 --recheck，不記 gate1 approved
+sh: 0: getcwd() failed: No such file or directory
+ok 107 brloop AC2: 同一位 p1 兩輪 4 → 0 → 過
+sh: 0: getcwd() failed: No such file or directory
+ok 108 brloop AC2: 第 2 輪 p1 沒有 r2 報告、verdict 寫可以開工 → 擋（0 只能來自報告）
+sh: 0: getcwd() failed: No such file or directory
+ok 109 brloop AC2: verdict 寫 ok 但報告要改 1 處 → 擋
+sh: 0: getcwd() failed: No such file or directory
+ok 110 brloop AC2: 要改 2 處的 verdict 之後補 skipped → 仍擋（skipped 蓋不過有必改的一輪）
+sh: 0: getcwd() failed: No such file or directory
+ok 111 brloop AC2: verdict 只寫 p1、再補一條同樣只寫 p1 的 → 仍擋且點名 p2
+sh: 0: getcwd() failed: No such file or directory
+ok 112 brloop AC2: 自由文字「同 p2: 的意見」不算交代 p2
+sh: 0: getcwd() failed: No such file or directory
+ok 113 brloop AC2: 斜線前沒有空白的寫法照樣算交代 p2
+sh: 0: getcwd() failed: No such file or directory
+ok 114 brloop AC2: 舊制第 1 輪要改 2、--recheck 寫出 round 2 後記 skipped verdict → 仍擋，走勢含第1輪 2
+sh: 0: getcwd() failed: No such file or directory
+ok 115 brloop AC2: 開了第 2 輪卻沒有 verdict 也沒有 skipped → 擋（第 2 輪還沒裁定）
+sh: 0: getcwd() failed: No such file or directory
+ok 116 brloop AC2: 未結束一輪有 skipped，但有人已交出結論 → 仍擋
+sh: 0: getcwd() failed: No such file or directory
+ok 117 brloop AC2: 未結束一輪全無報告加 skipped、前一輪收斂 → 過
+sh: 0: getcwd() failed: No such file or directory
+ok 118 brloop AC2: 第一道閘範例改成單輪寫法；pane 閘提醒未收斂先 --recheck
+sh: 0: getcwd() failed: No such file or directory
+ok 119 brloop AC2: 4 個有效輪仍未收斂 → 上限訊息與三個選項
+sh: 0: getcwd() failed: No such file or directory
+ok 120 brloop AC3: 3 輪未收斂帶 --over-cap → 擋，訊息叫人再開一輪，沒有 over-cap 行
+sh: 0: getcwd() failed: No such file or directory
+ok 121 brloop AC3: 4 輪未收斂帶 --over-cap → 過，over-cap 行就在 gate1 approved 前一行
+sh: 0: getcwd() failed: No such file or directory
+ok 122 brloop AC3: 4 輪未收斂帶 --over-cap 但結案方式不合法 → 擋，兩行都沒有
+sh: 0: getcwd() failed: No such file or directory
+ok 123 brloop AC3: 已收斂帶 --over-cap → 擋
+sh: 0: getcwd() failed: No such file or directory
+ok 124 brloop AC3: 原話為空、含換行或特殊字元、不帶 --gate1 → 擋且 process 行數不變
+sh: 0: getcwd() failed: No such file or directory
+ok 125 msg from employee to employee: waits, prompts, logs
+sh: 0: getcwd() failed: No such file or directory
+ok 126 leader alias resolves and leader sender defaults
+sh: 0: getcwd() failed: No such file or directory
+ok 127 refuses >200 chars, unknown type, isolated peer
+sh: 0: getcwd() failed: No such file or directory
+ok 128 undelivered when wait fails
+sh: 0: getcwd() failed: No such file or directory
+ok 129 ack writes marker
+sh: 0: getcwd() failed: No such file or directory
+ok 130 counts characters not bytes even when the caller's LC_ALL=C
+sh: 0: getcwd() failed: No such file or directory
+ok 131 chore worker: dk-msg leader resolves DK_LEADER, waits for idle, logs under _chores
+sh: 0: getcwd() failed: No such file or directory
+ok 132 chore worker may only message the leader
+sh: 0: getcwd() failed: No such file or directory
+ok 133 dk-msg retries a message that does not land before giving up
+sh: 0: getcwd() failed: No such file or directory
+ok 134 leader addressing an employee by its short role name reaches the registered agent
+sh: 0: getcwd() failed: No such file or directory
+ok 135 falls back to the leader pane id when the leader has no registered agent name
+sh: 0: getcwd() failed: No such file or directory
+ok 136 交棒之後領導的退路是 DK_LEADER_PANE，不是版面錨點 DK_ROOT_PANE
+sh: 0: getcwd() failed: No such file or directory
+ok 137 falls back to the employee pane id from .panes when its agent name is gone
+sh: 0: getcwd() failed: No such file or directory
+ok 138 still gives up when neither the name nor the pane id can be reached
+sh: 0: getcwd() failed: No such file or directory
+ok 139 dev 的 [DONE] 寫進 log 但不投遞給領導
+sh: 0: getcwd() failed: No such file or directory
+ok 140 dev 的 state 還不是 done 就送 [DONE]：當場拒收，不落盤也不投遞
+sh: 0: getcwd() failed: No such file or directory
+ok 141 dev 連 state 檔都還沒建就送 [DONE]：一樣拒收
+sh: 0: getcwd() failed: No such file or directory
+ok 142 dev 送給 qa 的 [DONE] 改背景送：當場返回，之後仍會送達並記 log
+sh: 0: getcwd() failed: No such file or directory
+ok 143 dev 送給 dev 夥伴的 [DONE] 照常前景送（附交接內容，對方要等它）
+sh: 0: getcwd() failed: No such file or directory
+ok 144 review 組（qa、reviewer）的 [DONE] 照響
+sh: 0: getcwd() failed: No such file or directory
+ok 145 dev 的其他類型不受影響：state 沒 done 也照送 ESCALATE
+sh: 0: getcwd() failed: No such file or directory
+ok 146 [TASK] 送達後重設該列的 epoch，其餘欄位與其餘列一字不改
+sh: 0: getcwd() failed: No such file or directory
+ok 147 送不到的 [TASK] 不重設 epoch：卡住的員工不能被藏起來
+sh: 0: getcwd() failed: No such file or directory
+ok 148 TASK／BUG 以外不動 epoch：[ANSWER] 不開新一輪
+sh: 0: getcwd() failed: No such file or directory
+ok 149 AC16: [BUG] 也開啟新的一輪（領導轉 reviewer Important 給 dev）
+sh: 0: getcwd() failed: No such file or directory
+ok 150 [TASK] 存下指派當下的 state cksum，並清掉上一輪的逾時標記
+sh: 0: getcwd() failed: No such file or directory
+ok 151 指派時還沒有 state 檔：標記留空，之後出現的 state 就算這一輪寫的
+sh: 0: getcwd() failed: No such file or directory
+ok 152 不在 .panes 裡的對象（雜務、已收工）不會憑空生出一列
+sh: 0: getcwd() failed: No such file or directory
+ok 153 AC8: brief.md 比對方的切片新，領導送 [TASK] 時提醒但照送
+sh: 0: getcwd() failed: No such file or directory
+ok 154 AC8: 切片比 brief.md 新就不提醒
+sh: 0: getcwd() failed: No such file or directory
+ok 155 AC8: 員工互傳不提示（只有領導送才算）
+sh: 0: getcwd() failed: No such file or directory
+ok 156 AC9: 領導最後一次 [ACK] 之後還有訊息沒讀，送 [TASK] 前先提醒
+sh: 0: getcwd() failed: No such file or directory
+ok 157 AC9: dev 只落盤的 [DONE] 也算未讀
+sh: 0: getcwd() failed: No such file or directory
+ok 158 AC9: ack 過之後同一則不會再算未讀
+sh: 0: getcwd() failed: No such file or directory
+ok 159 AC9: BUG 不受這條規則影響（只驗 TASK／DECISION）
+sh: 0: getcwd() failed: No such file or directory
+ok 160 AC10: 缺 touched 鍵，state 格式錯拒收
+sh: 0: getcwd() failed: No such file or directory
+ok 161 AC10: touched 沒有兩個空白加 '- ' 開頭，拒收
+sh: 0: getcwd() failed: No such file or directory
+ok 162 AC10: touched 路徑含萬用字元，拒收
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 163 AC10: report 路徑不存在，拒收
+ok 164 AC10: report 路徑存在但是空檔，拒收
+sh: 0: getcwd() failed: No such file or directory
+ok 165 AC10: touched 零項（裸 touched: 與 touched: [] 皆合法）與 touched 有多筆都放行
+sh: 0: getcwd() failed: No such file or directory
+ok 166 AC10: touched:  [] （冒號後多個空白）也合法
+sh: 0: getcwd() failed: No such file or directory
+ok 167 AC17: 裸 touched:（沒有任何子項）合法
+sh: 0: getcwd() failed: No such file or directory
+ok 168 AC17: report: 路徑後有行尾空白，去掉再判仍放行
+sh: 0: getcwd() failed: No such file or directory
+ok 169 AC17: 缺 touched／report 鍵的錯誤各附正確寫法
+sh: 0: getcwd() failed: No such file or directory
+ok 170 AC10: 只驗 dev，不驗 qa 與 reviewer
+sh: 0: getcwd() failed: No such file or directory
+ok 171 AC6: 已交付的 dev 被 [TASK] 後不推聚合，改寫 state 為 done 後推一次
+sh: 0: getcwd() failed: No such file or directory
+ok 172 AC6: 已交付的 dev 收到的 [TASK] 尾端附「你已交付過」
+sh: 0: getcwd() failed: No such file or directory
+ok 173 AC6: 還沒交付的 dev 與已交付的 qa 都不附尾註
+sh: 0: getcwd() failed: No such file or directory
+ok 174 AC5: 領導的 [TASK] 當場返回並印背景提示，送達之後才 redispatch
+sh: 0: getcwd() failed: No such file or directory
+ok 175 AC5: DECISION／STOP／BUG 也背景送；送給雜務與員工互傳照常前景
+sh: 0: getcwd() failed: No such file or directory
+ok 176 AC5: 背景那一份最終送不到：記 [UNDELIVERED] 與 process undelivered，epoch 不動
+sh: 0: getcwd() failed: No such file or directory
+ok 177 AC5: 背景那一份預設最多等 30 分鐘（6 次 × 300000 ms），DK_MSG_TRIES 可覆寫
+sh: 0: getcwd() failed: No such file or directory
+ok 178 AC5: 同一收件者排著多則背景訊息時一次只送一則，照送出順序
+sh: 0: getcwd() failed: No such file or directory
+ok 179 AC5 review I1: 佇列檔已存在時，dev→qa 的 [DONE] 背景那一份立刻送（沒排隊就不進佇列）
+sh: 0: getcwd() failed: No such file or directory
+ok 180 AC5 review I1: 最後一位送完離開佇列，自己的 pid 與 .tmp 都不留
+sh: 0: getcwd() failed: No such file or directory
+ok 181 整枝評議 Minor①：redispatch 的鎖檔在 .blocked/panes.lock，不在任務目錄根（結案不被 commit 進記憶）
+sh: 0: getcwd() failed: No such file or directory
+ok 182 AC5: 守望已死時 dev 對 leader 的 [DONE]（只落盤、不送達）把它叫回來
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 183 AC5: 一般 [QUESTION] 送達路徑也把守望叫回來
+ok 184 AC5: [UNDELIVERED] 出口也把守望叫回來
+sh: 0: getcwd() failed: No such file or directory
+ok 185 AC5: DK_NO_WATCH 設了時 dk-msg 不起守望
+sh: 0: getcwd() failed: No such file or directory
+ok 186 AC5 ⑧: 任務結案後（.panes 已刪）送訊息不叫回守望：process 沒有新的 watch 行、pid 不變
+sh: 0: getcwd() failed: No such file or directory
+ok 187 spawn splits with env, starts agent with tier flags, sends first prompt
+sh: 0: getcwd() failed: No such file or directory
+ok 188 spawn defaults tier M, honours --kind and --isolated and --resume
+sh: 0: getcwd() failed: No such file or directory
+ok 189 spawn warns on missing mcp but continues
+sh: 0: getcwd() failed: No such file or directory
+ok 190 spawn fails on unknown role or tier without S
+sh: 0: getcwd() failed: No such file or directory
+ok 191 worktree:false role splits beside the leader in the main tree
+sh: 0: getcwd() failed: No such file or directory
+ok 192 spawn records prompt failure but keeps the pane entry
+sh: 0: getcwd() failed: No such file or directory
+ok 193 spawn validates agent name before touching herdr
+sh: 0: getcwd() failed: No such file or directory
+ok 194 spawn keeps the pane when agent start fails, so the startup prompt survives
+sh: 0: getcwd() failed: No such file or directory
+ok 195 spawn --resume closes and dedupes the old pane entry
+sh: 0: getcwd() failed: No such file or directory
+ok 196 first prompt points at the member slice when it exists
+sh: 0: getcwd() failed: No such file or directory
+ok 197 second employee hangs below the first; review group recorded
+sh: 0: getcwd() failed: No such file or directory
+ok 198 --split overrides only the direction
+sh: 0: getcwd() failed: No such file or directory
+ok 199 fifth employee opens tab 2 as its root pane and records DK_TABS
+sh: 0: getcwd() failed: No such file or directory
+ok 200 tab create failure dies before starting an agent
+sh: 0: getcwd() failed: No such file or directory
+ok 201 agent start failure on a new tab keeps the tab so the startup prompt survives
+sh: 0: getcwd() failed: No such file or directory
+ok 202 --resume of an overflow tab's only occupant closes the stale tab and keeps one DK_TABS entry
+sh: 0: getcwd() failed: No such file or directory
+ok 203 首輪提示帶 TDD 順序與除錯方法檔
+sh: 0: getcwd() failed: No such file or directory
+ok 204 --handoff 落 ruling、隱含 resume、用接手版提示
+sh: 0: getcwd() failed: No such file or directory
+ok 205 --handoff 不帶原因就死
+sh: 0: getcwd() failed: No such file or directory
+ok 206 TDD 那一句只發給 group: dev，reviewer 與 qa 不收到
+sh: 0: getcwd() failed: No such file or directory
+ok 207 --handoff 的 ruling 只在 pane 與 agent 真的起來後才落盤
+sh: 0: getcwd() failed: No such file or directory
+ok 208 AC8: cwd 是成員第一個可改 glob 的 repo worktree，--add-dir 主樹加每個 worktree
+sh: 0: getcwd() failed: No such file or directory
+ok 209 rest AC6: 第一個 glob 含 \| 時 first_glob 取到完整的第一個 glob（repo 判對）
+sh: 0: getcwd() failed: No such file or directory
+ok 210 AC8: 首輪提示點名自己的 repo；單 repo 模式不印這一句
+sh: 0: getcwd() failed: No such file or directory
+ok 211 AC8: 單 repo 模式的 --add-dir 只有主樹（0.9.2 不變）
+sh: 0: getcwd() failed: No such file or directory
+ok 212 AC8: DK_WORKTREE 為空（計畫階段的 reviewer）時 cwd 退回主樹
+sh: 0: getcwd() failed: No such file or directory
+ok 213 AC8: 所有權表沒有這位成員時 cwd 退回 DK_WORKTREE（主 repo）
+sh: 0: getcwd() failed: No such file or directory
+ok 214 AC3: --kind 明寫且該 kind 專案層未恢復 → 拒絕
+sh: 0: getcwd() failed: No such file or directory
+ok 215 AC3: 沒給 --kind、角色預設命中專案層熔斷 → 只警告，照派
+sh: 0: getcwd() failed: No such file or directory
+ok 216 AC16 I2: 波開著時 spawn 一位 group=dev 成員 → wave-N.devdone 被刪
+sh: 0: getcwd() failed: No such file or directory
+ok 217 AC16 I2: 波開著時 spawn qa 或 reviewer（group=review）→ wave-N.devdone 不刪
+sh: 0: getcwd() failed: No such file or directory
+ok 218 AC17 I1: 已交付的 dev --handoff 重派不刪 wave-N.devdone（有 latch）
+sh: 0: getcwd() failed: No such file or directory
+ok 219 AC17 I1: 沒有 latch 的 dev 重派仍照刪 wave-N.devdone（新成員／已被 --agent 關過）
+sh: 0: getcwd() failed: No such file or directory
+ok 220 員工的 CLI session 名＝agent 名，pane 上看得出是哪位角色；codex 沒有對應旗標就不帶
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 221 整枝評議 Minor②：spawn 的 append 與 --resume 刪舊列都拿 .blocked/panes.lock
+ok 222 --model 只換模型、effort 照檔位，並記進 process.md
+sh: 0: getcwd() failed: No such file or directory
+ok 223 --model 遇到該 kind 沒有的模型就死，不碰 herdr；不帶值也死
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 224 --effort 只換 effort；與 --model 併用時檔位照實記
+ok 225 --effort 遇到該模型不收的 effort 就死；不帶值也死
+sh: 0: getcwd() failed: No such file or directory
+ok 226 別名寫成「角色-別名」時去掉重複的角色前綴並提醒（state 名不會變成 frontend-frontend-cart）
+sh: 0: getcwd() failed: No such file or directory
+ok 227 沒有開著的波時，拿著上一波切片的波次成員派不出去；開著第 2 波時拿第 1 波切片的也一樣
+sh: 0: getcwd() failed: No such file or directory
+ok 228 不在波次表裡的（reviewer）不受切片波號檢查
+sh: 0: getcwd() failed: No such file or directory
+ok 229 DK_LAYOUT=tabs: the first employee opens tab 2 labelled with its agent name, nothing is split
+sh: 0: getcwd() failed: No such file or directory
+ok 230 DK_LAYOUT=tabs: pm gets its own tab in the main tree, kept out of DK_TABS
+sh: 0: getcwd() failed: No such file or directory
+ok 231 noprompt AC4: claude 員工的 agent start 接 --settings <DK_ROOT>/hooks/claude-employee.settings.json，codex 員工不帶
+sh: 0: getcwd() failed: No such file or directory
+ok 232 all gates pass: panes closed, DK_WAVE cleared, tests skipped without DK_TEST_CMD
+sh: 0: getcwd() failed: No such file or directory
+ok 233 gate 0: a state not done refuses unless --force
+sh: 0: getcwd() failed: No such file or directory
+ok 234 gate a: needs a review verdict or a recorded skip
+sh: 0: getcwd() failed: No such file or directory
+ok 235 gate b: every dev needs a report with content under ## 測試; review-group members do not
+sh: 0: getcwd() failed: No such file or directory
+ok 236 gate c: DK_TEST_CMD runs in the worktree; failure keeps panes and shows the tail
+sh: 0: getcwd() failed: No such file or directory
+ok 237 gate c: --force closes despite failing tests and says so
+sh: 0: getcwd() failed: No such file or directory
+ok 238 no open wave refuses
+sh: 0: getcwd() failed: No such file or directory
+ok 239 legacy: two-column .panes or no DK_WAVE key → old behaviour with a warning
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 240 long state is still reported
+ok 241 越界閘: a real change nobody in the wave owns refuses unless --force
+sh: 0: getcwd() failed: No such file or directory
+ok 242 越界閘: an owned change nobody reported warns but still closes
+sh: 0: getcwd() failed: No such file or directory
+ok 243 越界閘: a touched path that never really changed is no longer a violation
+sh: 0: getcwd() failed: No such file or directory
+ok 244 越界閘: a wave with no recorded base skips the diff gate with a warning
+sh: 0: getcwd() failed: No such file or directory
+ok 245 越界閘: a wave member with no state file still gets the normal refusal
+sh: 0: getcwd() failed: No such file or directory
+ok 246 越界閘: an unreadable worktree refuses rather than passing the gate silently
+sh: 0: getcwd() failed: No such file or directory
+ok 247 commit: the wave is committed in the worktree once the gates pass
+sh: 0: getcwd() failed: No such file or directory
+ok 248 commit: -m overrides the message
+sh: 0: getcwd() failed: No such file or directory
+ok 249 commit: an unchanged worktree is not committed
+sh: 0: getcwd() failed: No such file or directory
+ok 250 an emptied overflow tab is closed after the wave
+sh: 0: getcwd() failed: No such file or directory
+ok 251 --agent closes one pane, drops its row, re-balances its tab
+sh: 0: getcwd() failed: No such file or directory
+ok 252 ownership matches member names exactly
+sh: 0: getcwd() failed: No such file or directory
+ok 253 verdict must account for every reviewer that was spawned
+sh: 0: getcwd() failed: No such file or directory
+ok 254 gate b: 缺 ### 紅 或 ### 綠 都不放行，不適用可以過
+sh: 0: getcwd() failed: No such file or directory
+ok 255 gate b: 不適用 是單行豁免
+sh: 0: getcwd() failed: No such file or directory
+ok 256 gate b: 不適用 全形冒號也算豁免
+sh: 0: getcwd() failed: No such file or directory
+ok 257 wave-close 清掉本波的 dev 聚合標記
+sh: 0: getcwd() failed: No such file or directory
+ok 258 --agent 關掉一位員工後重置聚合標記：換 kind 重派才不會啞掉
+sh: 0: getcwd() failed: No such file or directory
+ok 259 gate c: 測試指令拿到的環境裡沒有任何 DK_*
+sh: 0: getcwd() failed: No such file or directory
+ok 260 gate c: 非 DK_* 的環境照舊（PATH、HOME 都還在）
+sh: 0: getcwd() failed: No such file or directory
+ok 261 gate c: 測試指令拿到的環境裡也沒有任何 HERDR_*（單 repo）
+sh: 0: getcwd() failed: No such file or directory
+ok 262 AC6: 關波印本波耗時並記進 process
+sh: 0: getcwd() failed: No such file or directory
+ok 263 AC6: 缺 dev-done 該欄印 —，純文件波審查欄印 skip
+sh: 0: getcwd() failed: No such file or directory
+ok 264 AC11: gate c 逐 repo 跑各自的指令，log 檔名帶 repo，缺指令記 skipped 不擋
+sh: 0: getcwd() failed: No such file or directory
+ok 265 AC11 回歸: 測試指令讀一次 stdin 不會吃掉後續 repo（Important 2）
+sh: 0: getcwd() failed: No such file or directory
+ok 266 gate c: 多 repo 的測試指令也拿不到 HERDR_* 與 DK_*
+sh: 0: getcwd() failed: No such file or directory
+ok 267 AC11: 本波沒變更的 repo 不跑它的測試
+sh: 0: getcwd() failed: No such file or directory
+ok 268 AC11: 某個 repo 的測試紅了要點名它，pane 不關
+sh: 0: getcwd() failed: No such file or directory
+ok 269 AC12: gate d 的 unowned／unreported 訊息帶 <名>: 前綴
+sh: 0: getcwd() failed: No such file or directory
+ok 270 AC12: 每個有變更的 repo 各 commit 一次，沒變更的不 commit
+sh: 0: getcwd() failed: No such file or directory
+ok 271 AC12: state 行數不計 touched 清單項——24 項＋其他 10 行不警告
+sh: 0: getcwd() failed: No such file or directory
+ok 272 AC12: touched 以外 21 行照樣警告（清單以外的 '  - ' 行照算）
+sh: 0: getcwd() failed: No such file or directory
+ok 273 整枝評議 Minor②：--agent 改寫 .panes 前拿 .blocked/panes.lock
+sh: 0: getcwd() failed: No such file or directory
+ok 274 整枝評議 Minor③：裁定行的別名要詞界比對，note:／if: 不算交代了 e／f
+sh: 0: getcwd() failed: No such file or directory
+ok 275 first sighting records marker, no notify
+sh: 0: getcwd() failed: No such file or directory
+ok 276 blocked past threshold notifies once
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 277 [BLOCKED] 的 pane 退路優先讀 DK_LEADER_PANE
+ok 278 沒有 DK_LEADER_PANE 的舊任務，[BLOCKED] 退回 DK_ROOT_PANE
+sh: 0: getcwd() failed: No such file or directory
+ok 279 marker clears when unblocked
+sh: 0: getcwd() failed: No such file or directory
+ok 280 dk-task-new launches dk-watch and records its pid
+sh: 0: getcwd() failed: No such file or directory
+ok 281 --ensure starts the watcher and records its pid
+sh: 0: getcwd() failed: No such file or directory
+ok 282 --ensure is a no-op while the watcher is alive
+sh: 0: getcwd() failed: No such file or directory
+ok 283 --ensure restarts a watcher whose pid is gone
+sh: 0: getcwd() failed: No such file or directory
+ok 284 --ensure does not trust a recycled pid that is not a watcher
+sh: 0: getcwd() failed: No such file or directory
+ok 285 --ensure honours DK_NO_WATCH
+sh: 0: getcwd() failed: No such file or directory
+ok 286 dk-spawn ensures the watcher is alive
+sh: 0: getcwd() failed: No such file or directory
+ok 287 dk-wave-open ensures the watcher is alive
+sh: 0: getcwd() failed: No such file or directory
+ok 288 dk-resume prints the watcher's status once
+sh: 0: getcwd() failed: No such file or directory
+ok 289 tick survives an agent list without agents array
+sh: 0: getcwd() failed: No such file or directory
+ok 290 AC1: agent_status working 時額度畫面不觸發 LIMIT
+sh: 0: getcwd() failed: No such file or directory
+ok 291 AC1: 同一畫面把狀態改成 idle，LIMIT 照常
+sh: 0: getcwd() failed: No such file or directory
+ok 292 AC2: agent_status working 時審批畫面不觸發 BLOCKED（immediate 路徑）
+sh: 0: getcwd() failed: No such file or directory
+ok 293 AC2: 同一畫面把狀態改成 idle，BLOCKED 照常（immediate 路徑）
+sh: 0: getcwd() failed: No such file or directory
+ok 294 AC2: herdr 直接回 blocked 的既有路徑不受前提影響
+sh: 0: getcwd() failed: No such file or directory
+ok 295 AC3 unknown-status: agent 不在 agent list 時照舊做畫面判定
+sh: 0: getcwd() failed: No such file or directory
+ok 296 --chores: first sighting records a marker, no notify
+sh: 0: getcwd() failed: No such file or directory
+ok 297 --chores: blocked past the threshold notifies the chore's own leader once
+sh: 0: getcwd() failed: No such file or directory
+ok 298 --chores: 記錄檔的 leader 是空的時仍發桌面通知，且不誤標 delivered
+sh: 0: getcwd() failed: No such file or directory
+ok 299 --chores: 沒有記錄檔時守望直接退出
+sh: 0: getcwd() failed: No such file or directory
+ok 300 --chores: 員工重寫 chore 檔不影響守望名單
+sh: 0: getcwd() failed: No such file or directory
+ok 301 --chores --ensure starts one chore watcher and is idempotent
+sh: 0: getcwd() failed: No such file or directory
+ok 302 dk-chore records its leader and ensures the chore watcher
+sh: 0: getcwd() failed: No such file or directory
+ok 303 reviewer past DK_REVIEW_TIMEOUT_MIN is reported once with (quota?) and its kind goes down
+sh: 0: getcwd() failed: No such file or directory
+ok 304 no quota words → no (quota?) tag; kinds accumulate without duplicates
+sh: 0: getcwd() failed: No such file or directory
+ok 305 fresh reviewers, done reviewers, qa and legacy rows never time out
+sh: 0: getcwd() failed: No such file or directory
+ok 306 a shorter DK_REVIEW_TIMEOUT_MIN is honoured
+sh: 0: getcwd() failed: No such file or directory
+ok 307 a reviewer spawned without an alias times out too
+sh: 0: getcwd() failed: No such file or directory
+ok 308 blocked: waits for the leader to be idle before prompting
+sh: 0: getcwd() failed: No such file or directory
+ok 309 blocked: an undelivered prompt retries next tick without repeating the desktop notification
+sh: 0: getcwd() failed: No such file or directory
+ok 310 timeout: the kind goes down and is logged once even when the prompt never lands
+sh: 0: getcwd() failed: No such file or directory
+ok 311 --chores: an undelivered prompt retries and only logs the message once it lands
+sh: 0: getcwd() failed: No such file or directory
+ok 312 整波逾時：超過 DK_WAVE_TIMEOUT_MIN 推一次 [TIMEOUT] wave 給領導
+sh: 0: getcwd() failed: No such file or directory
+ok 313 herdr agent list 失敗時留下痕跡，而不是讓守望靜靜變成 no-op
+sh: 0: getcwd() failed: No such file or directory
+ok 314 降級只記一次，不會每個 tick 洗版
+sh: 0: getcwd() failed: No such file or directory
+ok 315 blocked notification falls back to the leader pane id when leader-<short> is gone
+sh: 0: getcwd() failed: No such file or directory
+ok 316 reviewer timeout falls back to the leader pane id too
+sh: 0: getcwd() failed: No such file or directory
+ok 317 still leaves no delivered mark when the pane id is unreachable too
+sh: 0: getcwd() failed: No such file or directory
+ok 318 dev 波還沒全員完成就不推聚合
+sh: 0: getcwd() failed: No such file or directory
+ok 319 dev 全員完成推一則聚合 [DONE]，不等 qa
+sh: 0: getcwd() failed: No such file or directory
+ok 320 型態「待命」的 dev 不算進聚合：其他 dev 交齊就推，訊息與 process 標出待命的人
+sh: 0: getcwd() failed: No such file or directory
+ok 321 聚合只推一次
+sh: 0: getcwd() failed: No such file or directory
+ok 322 AC17 I1: 已交付的 dev --handoff 之後 dk-watch --once 不再推聚合
+sh: 0: getcwd() failed: No such file or directory
+ok 323 聚合送不到時下一 tick 重試
+sh: 0: getcwd() failed: No such file or directory
+ok 324 沒有 dev 成員的波不推聚合
+sh: 0: getcwd() failed: No such file or directory
+ok 325 沒有開著的波就不推聚合
+sh: 0: getcwd() failed: No such file or directory
+ok 326 被重新指派後，上一輪留下的 status: done 不再擋住逾時
+sh: 0: getcwd() failed: No such file or directory
+ok 327 複看真的交了（state 被重寫）就不報逾時
+sh: 0: getcwd() failed: No such file or directory
+ok 328 沒被重新指派過的 reviewer：首輪的 done 照樣擋住逾時
+sh: 0: getcwd() failed: No such file or directory
+ok 329 上一輪的 .timeout 已 delivered，複看再卡住仍會重新報一次
+sh: 0: getcwd() failed: No such file or directory
+ok 330 開波空窗：上一波留下的 status: done 不算這一波的交付
+sh: 0: getcwd() failed: No such file or directory
+ok 331 員工在這一波重寫 state 之後，聚合照常推一次且只推一次
+sh: 0: getcwd() failed: No such file or directory
+ok 332 state 漏填 wave: 欄也認得出這一輪的交付
+sh: 0: getcwd() failed: No such file or directory
+ok 333 resume_unchanged_stays_done: 重派不把已認定的完成打回未完成
+sh: 0: getcwd() failed: No such file or directory
+ok 334 latch 落下後被退回 working，不再算已交付；同波夥伴交齊也不推聚合
+sh: 0: getcwd() failed: No such file or directory
+ok 335 逾時標記：agy 的啟動橫幅不算額度
+sh: 0: getcwd() failed: No such file or directory
+ok 336 逾時標記：agy 真的耗盡時仍標 (quota?)
+sh: 0: getcwd() failed: No such file or directory
+ok 337 AC5: 輪詢路徑撞額度時 .limit 檔留下 hit: 行，訊息尾端附第一條
+sh: 0: getcwd() failed: No such file or directory
+ok 338 AC18: 中文命中行（>160 bytes）截斷不切半個字元，hit: 與訊息皆合法 UTF-8
+sh: 0: getcwd() failed: No such file or directory
+ok 339 AC18: dk-watch 在 LC_ALL=C 下啟動時，中文命中行照樣不切半個字元
+sh: 0: getcwd() failed: No such file or directory
+ok 340 AC5: 三個上限——hit: 最多 5 行、每行截 160 字、[LIMIT] 訊息 ≤200 字
+sh: 0: getcwd() failed: No such file or directory
+ok 341 AC1: working 的 reviewer 逾時只提醒一次，不熔斷任何一層
+sh: 0: getcwd() failed: No such file or directory
+ok 342 AC1: 之後轉 idle 且仍未交，照常走逾時熔斷
+sh: 0: getcwd() failed: No such file or directory
+ok 343 AC1: agent_status 拿不到（不在名單）照既有逾時熔斷
+sh: 0: getcwd() failed: No such file or directory
+ok 344 AC2: dev 閒置超過門檻未交 → 推一次、記 process、不熔斷
+sh: 0: getcwd() failed: No such file or directory
+ok 345 型態「待命」的 dev 閒著等 qa 不推閒置提醒（對照上一條：同樣條件的實作 dev 會推）
+sh: 0: getcwd() failed: No such file or directory
+ok 346 AC2: dev 還沒全員完成時 qa 閒置超過門檻不推
+sh: 0: getcwd() failed: No such file or directory
+ok 347 AC2: 聚合建立時記 at=，qa 的計時從聚合起算
+sh: 0: getcwd() failed: No such file or directory
+ok 348 AC2: 同一 epoch 只推一次；重新指派（epoch 變了）自動重新武裝
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 349 AC2: working、blocked、已交的 dev 與 reviewer 都不走閒置逾時
+ok 350 AC2: 失敗送不到時下一 tick 重試，process 只記一次
+sh: 0: getcwd() failed: No such file or directory
+ok 351 AC5: --ensure 印出的 pid 在 2 秒內成為 dk-watch 本身，再 ensure 印 running 同一個 pid
+sh: 0: getcwd() failed: No such file or directory
+ok 352 AC5: 背景守望啟動時在 .sessions/<任務>.watch.log 寫 start 行
+sh: 0: getcwd() failed: No such file or directory
+ok 353 AC5: TERM 寫 signal 與 exit 兩行後結束
+sh: 0: getcwd() failed: No such file or directory
+ok 354 AC5: HUP 只寫 signal 行，行程照跑（nohup 語意）
+sh: 0: getcwd() failed: No such file or directory
+ok 355 AC5: --ensure 遇到死 pid 先記 watch died 帶該 pid 最後一行，不吃到前綴相同的 pid
+sh: 0: getcwd() failed: No such file or directory
+ok 356 AC5: watch died 在 log 裡找不到該 pid 就寫 no log；pid 空白不記
+sh: 0: getcwd() failed: No such file or directory
+ok 357 AC5: 守望已死時並行兩個 --ensure，只起一隻、process 只一行 watch restarted
+sh: 0: getcwd() failed: No such file or directory
+ok 358 AC5: --chores --ensure 起的守望寫 start chores 行進 chores.watch.log
+sh: 0: getcwd() failed: No such file or directory
+ok 359 AC5: --ensure 起的守望收到 INT 寫 signal 與 exit 行後結束（需要 env --default-signal）
+sh: 0: getcwd() failed: No such file or directory
+ok 360 AC5: 呼叫者是 nohup 起的（dk-msg 背景那一份），叫回的守望收到 HUP 仍記 signal 行、照跑
+sh: 0: getcwd() failed: No such file or directory
+ok 361 AC6: claude 員工寬限內不通知（herdr blocked 那條路，已過 DK_BLOCK_SEC 仍不通知）
+sh: 0: getcwd() failed: No such file or directory
+ok 362 AC6: claude 員工寬限內不通知（畫面審批那條路）；第一次看到只記標記
+sh: 0: getcwd() failed: No such file or directory
+ok 363 AC6: 寬限內畫面恢復：刪標記、process 記 block self-cleared、不通知
+sh: 0: getcwd() failed: No such file or directory
+ok 364 AC6: 超過寬限通知恰好一次，訊息開頭不變並補已等秒數（herdr blocked 那條路）
+sh: 0: getcwd() failed: No such file or directory
+ok 365 AC6: 超過寬限通知恰好一次（畫面審批那條路）
+sh: 0: getcwd() failed: No such file or directory
+ok 366 AC6: 通知之後才恢復不算自解（領導已經收到 [BLOCKED]）
+sh: 0: getcwd() failed: No such file or directory
+ok 367 AC6: codex 員工照舊當場通知，沒有寬限
+sh: 0: getcwd() failed: No such file or directory
+ok 368 AC6: 沒有 spawn 紀錄（kind 不明）視為寬限 0，行為與既有一致
+sh: 0: getcwd() failed: No such file or directory
+ok 369 AC6 --chores: claude 雜務員工寬限內不通知、不寫 messages.log
+sh: 0: getcwd() failed: No such file or directory
+ok 370 AC6 --chores: claude 雜務員工超過寬限通知恰好一次
+sh: 0: getcwd() failed: No such file or directory
+ok 371 AC6 --chores: 寬限內恢復寫 messages.log 一行 block self-cleared
+sh: 0: getcwd() failed: No such file or directory
+ok 372 AC6 --chores: 記錄檔沒有 kind= 行的舊雜務視為寬限 0，照舊在門檻後通知
+sh: 0: getcwd() failed: No such file or directory
+ok 373 resume prints the recovery pack under 150 lines
+sh: 0: getcwd() failed: No such file or directory
+ok 374 AC6/Minor: 本波段多印專案層未恢復的 kind 與恢復時間
+sh: 0: getcwd() failed: No such file or directory
+ok 375 AC18/Minor: 兩波之間（DK_WAVE 空）也印專案層熔斷，guess 標記統一成 (guess)
+sh: 0: getcwd() failed: No such file or directory
+ok 376 resume <task> rebinds the pane
+sh: 0: getcwd() failed: No such file or directory
+ok 377 employee ACK does not cut the leader's unprocessed messages
+sh: 0: getcwd() failed: No such file or directory
+ok 378 resume trims state and process to stay under 150 lines
+sh: 0: getcwd() failed: No such file or directory
+ok 379 BACKLOG 段只印表頭與最後 8 條，超出的留一行指路（0.11.1：整份 cat 會撐爆 150 行）
+sh: 0: getcwd() failed: No such file or directory
+ok 380 BACKLOG 不超過 8 條就全印、不印指路行
+sh: 0: getcwd() failed: No such file or directory
+ok 381 no open wave and empty .panes fall back to plain text and the agent list
+sh: 0: getcwd() failed: No such file or directory
+ok 382 rulings are trimmed to the last 5 only as the final degradation step
+sh: 0: getcwd() failed: No such file or directory
+ok 383 本波段印任務與本波已進行的時間，在線員工每位附等了 N min
+sh: 0: getcwd() failed: No such file or directory
+ok 384 沒有開波時只印任務那行
+sh: 0: getcwd() failed: No such file or directory
+ok 385 resume 在本波段之前印倉庫段；單 repo 一列且不印前綴欄
+sh: 0: getcwd() failed: No such file or directory
+ok 386 resume 多 repo 逐列印 <名> → <worktree>
+sh: 0: getcwd() failed: No such file or directory
+ok 387 resume 在還沒交棒（沒有 .repos）時印尚未交棒（開 tab 的字樣）並指向 --run
+sh: 0: getcwd() failed: No such file or directory
+ok 388 AC6: 已實體化時多印一行 tab: <DK_TASK_TAB>
+sh: 0: getcwd() failed: No such file or directory
+ok 389 chore without code splits from current pane in project root
+sh: 0: getcwd() failed: No such file or directory
+ok 390 chore --code makes a native git worktree branch and numbers agents
+sh: 0: getcwd() failed: No such file or directory
+ok 391 chore --code honours DK_WORKTREE_DIR and refuses a live duplicate slug
+sh: 0: getcwd() failed: No such file or directory
+ok 392 員工刪掉自己的雜務檔不再撞號：編號跳過還在跑的那一個
+sh: 0: getcwd() failed: No such file or directory
+ok 393 chore-close without code: closes pane, marks index done
+sh: 0: getcwd() failed: No such file or directory
+ok 394 chore-close --code: merges branch, removes worktree, deletes branch
+sh: 0: getcwd() failed: No such file or directory
+ok 395 chore-close --code refuses when the worktree has uncommitted changes
+sh: 0: getcwd() failed: No such file or directory
+ok 396 chore-close refuses when not done; --abandon skips merge, removes worktree and branch
+sh: 0: getcwd() failed: No such file or directory
+ok 397 legacy chore with a herdr workspace is still removed through herdr and pruned
+sh: 0: getcwd() failed: No such file or directory
+ok 398 instruction containing a pipe still round-trips through INDEX
+sh: 0: getcwd() failed: No such file or directory
+ok 399 chore closes the pane and removes the chore file when agent start fails
+sh: 0: getcwd() failed: No such file or directory
+ok 400 chore-close dies cleanly when no chore file matches
+sh: 0: getcwd() failed: No such file or directory
+ok 401 [DONE] 的一句話含 & 時，append 的關閉行原樣帶過去
+sh: 0: getcwd() failed: No such file or directory
+ok 402 員工把 chore 檔重寫成自己的格式，close 照常
+sh: 0: getcwd() failed: No such file or directory
+ok 403 員工把 chore 檔刪了，close 仍留下可 commit 的記憶
+sh: 0: getcwd() failed: No such file or directory
+ok 404 沒有 [DONE] 就拒絕，而且什麼都不動
+sh: 0: getcwd() failed: No such file or directory
+ok 405 [DONE] 的閘門錨定在行首，訊息本文裡的偽造 [DONE] 不算數
+sh: 0: getcwd() failed: No such file or directory
+ok 406 [UNDELIVERED] 的 [DONE] 也算完成
+sh: 0: getcwd() failed: No such file or directory
+ok 407 legacy：沒有記錄檔但有舊格式 chore 檔，仍關得掉
+sh: 0: getcwd() failed: No such file or directory
+ok 408 legacy：沒有記錄檔、雜務檔是新版模板（沒有 branch: 行），關得掉且不碰分支
+sh: 0: getcwd() failed: No such file or directory
+ok 409 close 在 INDEX 找不到那一列時警告，而不是靜靜成功
+sh: 0: getcwd() failed: No such file or directory
+ok 410 chore prompt tells the worker to report through dk-msg, not a raw herdr prompt
+sh: 0: getcwd() failed: No such file or directory
+ok 411 multi-line instruction keeps INDEX one row per chore and chore-close still finds it
+sh: 0: getcwd() failed: No such file or directory
+ok 412 chore --code keeps the live worker's worktree when the first prompt fails
+sh: 0: getcwd() failed: No such file or directory
+ok 413 chore's first prompt waits for the worker to start, not for its whole first turn
+sh: 0: getcwd() failed: No such file or directory
+ok 414 chore 寫下執行記錄檔，且 instr 只有交代首行
+sh: 0: getcwd() failed: No such file or directory
+ok 415 chore 非 --code 時記錄檔的 branch 是字面的 -
+sh: 0: getcwd() failed: No such file or directory
+ok 416 同名雜務撿不到上一輪留在 messages.log 的 [DONE]
+sh: 0: getcwd() failed: No such file or directory
+ok 417 dk-chore-close 拒絕不合法的 agent 名
+sh: 0: getcwd() failed: No such file or directory
+ok 418 記錄檔寫不進去時 rollback 連雜務檔與記錄檔一起清掉
+sh: 0: getcwd() failed: No such file or directory
+ok 419 chore 編號回收：關掉的號下一件會拿回去
+sh: 0: getcwd() failed: No such file or directory
+ok 420 chore 編號不再受 _chores 檔案數影響
+sh: 0: getcwd() failed: No such file or directory
+ok 421 雜務檔建在日期資料夾裡，檔名不帶日期前綴
+sh: 0: getcwd() failed: No such file or directory
+ok 422 同一天同 slug 的雜務不互相覆蓋，即使編號被回收
+sh: 0: getcwd() failed: No such file or directory
+ok 423 tidy 把根層舊雜務檔搬進日期資料夾，檔名去掉日期前綴
+sh: 0: getcwd() failed: No such file or directory
+ok 424 tidy 把 messages.log 整份歸檔後清空
+sh: 0: getcwd() failed: No such file or directory
+ok 425 tidy 有雜務在跑時拒絕，而且什麼都不動
+sh: 0: getcwd() failed: No such file or directory
+ok 426 tidy 重複跑：archive 是 append 不是覆蓋
+sh: 0: getcwd() failed: No such file or directory
+ok 427 tidy 把搬動結果 commit 進 git，不留給下一件雜務的 commit 撿走
+sh: 0: getcwd() failed: No such file or directory
+ok 428 chore 提示告訴員工執行環境是共用的，要動先 ESCALATE
+sh: 0: getcwd() failed: No such file or directory
+ok 429 PROTOCOL 的雜務段也講明執行環境的邊界
+sh: 0: getcwd() failed: No such file or directory
+ok 430 DK_LAYOUT=tabs: a chore opens its own tab in the leader's workspace instead of splitting
+sh: 0: getcwd() failed: No such file or directory
+ok 431 noprompt AC4: claude 雜務員工的 agent start 接 --settings，記錄檔寫 kind=；codex 雜務員工都不帶
+sh: 0: getcwd() failed: No such file or directory
+ok 432 refuses without report or with live panes
+sh: 0: getcwd() failed: No such file or directory
+ok 433 merges, removes worktree, clears binding and index
+sh: 0: getcwd() failed: No such file or directory
+ok 434 conflict aborts with exit 3 and keeps binding
+sh: 0: getcwd() failed: No such file or directory
+ok 435 abandon writes report, deletes branch, marks index
+sh: 0: getcwd() failed: No such file or directory
+ok 436 in-tree task (no worktree) closes without merge
+sh: 0: getcwd() failed: No such file or directory
+ok 437 task-close closes overflow tabs listed in DK_TABS
+sh: 0: getcwd() failed: No such file or directory
+ok 438 legacy task (no DK_BASE) falls back to herdr worktree remove with a warning
+sh: 0: getcwd() failed: No such file or directory
+ok 439 task-close deletes the merged task branch
+sh: 0: getcwd() failed: No such file or directory
+ok 440 task-close refuses when the worktree has uncommitted changes
+sh: 0: getcwd() failed: No such file or directory
+ok 441 task-close commits the task's memory in the main tree
+sh: 0: getcwd() failed: No such file or directory
+ok 442 task-close leaves unrelated working-tree changes alone
+sh: 0: getcwd() failed: No such file or directory
+ok 443 有 minor 但 report 沒提到只警告，不擋結案
+sh: 0: getcwd() failed: No such file or directory
+ok 444 report.md 只留著範本的指引行不算提到 minor，警告不會被消掉
+sh: 0: getcwd() failed: No such file or directory
+ok 445 AC9: 結案把 dk-timeline 的時間表填進 report.md 的 ## 時間 段
+sh: 0: getcwd() failed: No such file or directory
+ok 446 AC9: --abandon 不附時間表
+sh: 0: getcwd() failed: No such file or directory
+ok 447 AC9: 範本有 ## 時間 段且註明由 dk-task-close 填
+sh: 0: getcwd() failed: No such file or directory
+ok 448 AC13: 任務記憶在合併之前就先 commit 一次
+sh: 0: getcwd() failed: No such file or directory
+ok 449 AC14: 結案不呼叫 herdr tab close 也不呼叫 workspace close，最後一行叫人自己關任務 tab
+sh: 0: getcwd() failed: No such file or directory
+ok 450 AC14 反面：DK_TASK_TAB 是空的（計畫階段就放棄）時不印收尾提示
+sh: 0: getcwd() failed: No such file or directory
+ok 451 AC13: 主樹有會被覆蓋的本地變更 → exit 5，一個 repo 都沒合
+sh: 0: getcwd() failed: No such file or directory
+ok 452 AC13: 多 repo 任一個衝突 → exit 3、列出全部衝突 repo、誰都不合
+sh: 0: getcwd() failed: No such file or directory
+ok 453 AC13: 真合併中途失敗 → exit 4，印 merged／failed／not attempted
+sh: 0: getcwd() failed: No such file or directory
+ok 454 AC13: 多 repo 全過 → 逐 repo 合併、逐 repo 刪 worktree 與分支
+sh: 0: getcwd() failed: No such file or directory
+ok 455 AC13: 某個 repo 的 worktree 髒了就擋下，訊息帶 repo 前綴
+sh: 0: getcwd() failed: No such file or directory
+ok 456 AC2/AC13: 計畫階段（沒有 .repos）--abandon 也收得乾淨
+sh: 0: getcwd() failed: No such file or directory
+ok 457 AC13: --abandon 逐 repo 刪 worktree 與分支
+sh: 0: getcwd() failed: No such file or directory
+ok 458 AC11: merged 之後時間表是最終值（不帶進行中），結果：行的值改成 merged <sha>
+sh: 0: getcwd() failed: No such file or directory
+ok 459 AC11: in-tree 結案也改寫結果：行
+sh: 0: getcwd() failed: No such file or directory
+ok 460 AC11: 沒有「結果：」開頭的行就不動，也不報錯
+sh: 0: getcwd() failed: No such file or directory
+ok 461 AC11: 只換值那一段，其他欄位（分支、波數）原樣保留、不受三個空白位置影響
+sh: 0: getcwd() failed: No such file or directory
+ok 462 AC13 反面: 沒有 .repos 又不是 --abandon → exit 1，不去合一個不存在的分支
+sh: 0: getcwd() failed: No such file or directory
+ok 463 autofinish 合併: 單波（複看後 ok、整枝評議被單波取代）
+sh: 0: getcwd() failed: No such file or directory
+ok 464 autofinish 合併: 兩波、整枝評議一次全 ok
+sh: 0: getcwd() failed: No such file or directory
+ok 465 autofinish 合併: 整枝評議被修復波取代
+sh: 0: getcwd() failed: No such file or directory
+ok 466 autofinish 合併: 自主裁定不擋合併（5 條 ruling: [自主]）
+sh: 0: getcwd() failed: No such file or directory
+ok 467 autofinish 合併: ruling 自由文字提到 review-drift 與 tests failed 不算（行首錨定）
+sh: 0: getcwd() failed: No such file or directory
+ok 468 autofinish 退回①: DK_FINISH 是空值或 wait
+sh: 0: getcwd() failed: No such file or directory
+ok 469 autofinish 退回②: in-tree 任務
+sh: 0: getcwd() failed: No such file or directory
+ok 470 autofinish 退回②: 多 repo 任務，不再往下判
+sh: 0: getcwd() failed: No such file or directory
+ok 471 autofinish 退回③: 沒有 verdict
+sh: 0: getcwd() failed: No such file or directory
+ok 472 autofinish 退回③: 最後一條 verdict 是 important 2
+sh: 0: getcwd() failed: No such file or directory
+ok 473 autofinish 退回③: 有一位 reviewer skipped
+sh: 0: getcwd() failed: No such file or directory
+ok 474 autofinish 退回③: 純文件波被 skipped 跳過
+sh: 0: getcwd() failed: No such file or directory
+ok 475 autofinish 退回④: 沒有任何 task 行
+sh: 0: getcwd() failed: No such file or directory
+ok 476 autofinish 退回④: skipped 理由不是單波或修復波
+sh: 0: getcwd() failed: No such file or directory
+ok 477 autofinish 退回④: task verdict 全 skipped
+sh: 0: getcwd() failed: No such file or directory
+ok 478 autofinish 退回④: 只有 ruling 自由文字提到 review task verdict
+sh: 0: getcwd() failed: No such file or directory
+ok 479 autofinish 退回④: 兩個波號配單波開頭的 skipped
+sh: 0: getcwd() failed: No such file or directory
+ok 480 autofinish 退回⑤: 有 review-drift 行，之後複看 ok 也一樣
+sh: 0: getcwd() failed: No such file or directory
+ok 481 autofinish 退回⑥: tests failed 之後又 tests ok（紅過就退回）
+sh: 0: getcwd() failed: No such file or directory
+ok 482 autofinish 退回⑥: tests skipped (no DK_TEST_CMD)
+sh: 0: getcwd() failed: No such file or directory
+ok 483 autofinish 退回⑥: 有 wave-open 2 卻沒有 wave-close 2 tests
+sh: 0: getcwd() failed: No such file or directory
+ok 484 autofinish 退回⑦: AC 行有【未達成】標記；只寫未達成三個字的不退回
+sh: 0: getcwd() failed: No such file or directory
+ok 485 autofinish 合併⑦反面: AC 文字有未達成三個字但沒有標記
+sh: 0: getcwd() failed: No such file or directory
+ok 486 autofinish 退回⑧: 主分支在開工後有新 commit
+sh: 0: getcwd() failed: No such file or directory
+ok 487 autofinish 合併⑧反面: 主分支只動了 .dkbo/tasks/
+sh: 0: getcwd() failed: No such file or directory
+ok 488 autofinish 退回⑩: 最後一次結波之後 worktree 又多一個 commit
+sh: 0: getcwd() failed: No such file or directory
+ok 489 autofinish 退回⑨: 合併衝突回 6 不回 3，照舊記 merge-conflict
+sh: 0: getcwd() failed: No such file or directory
+ok 490 autofinish: 主樹有會被覆蓋的本地變更 → exit 5，優先於所有退回原因、不寫 report
+sh: 0: getcwd() failed: No such file or directory
+ok 491 autofinish 退回: 三條同時不成立時三條都列出、以；分隔
+sh: 0: getcwd() failed: No such file or directory
+ok 492 autofinish: 退回後不帶 --auto 重跑照常合併，⚠ 行消失
+sh: 0: getcwd() failed: No such file or directory
+ok 493 autofinish: --auto 與 --abandon 同時給 → dk_die
+sh: 0: getcwd() failed: No such file or directory
+ok 494 autofinish: 檔頭的退出碼註解有 6
+sh: 0: getcwd() failed: No such file or directory
+ok 495 AC5 摘要: merged 寫在結果：行下一行，數字正確
+sh: 0: getcwd() failed: No such file or directory
+ok 496 AC5 摘要: in-tree
+sh: 0: getcwd() failed: No such file or directory
+ok 497 AC5 摘要: 已有摘要行就取代、不重複；沒有結果：行就不寫
+sh: 0: getcwd() failed: No such file or directory
+ok 498 AC5 摘要: 沒有結果：行不寫也不報錯
+sh: 0: getcwd() failed: No such file or directory
+ok 499 AC5 摘要: --abandon 不寫摘要
+sh: 0: getcwd() failed: No such file or directory
+ok 500 AC5: 範本在結果：行下有摘要佔位行
+sh: 0: getcwd() failed: No such file or directory
+ok 501 AC6: merge-close 合併後由背景行程關任務 tab，不印叫人自己關那一句
+sh: 0: getcwd() failed: No such file or directory
+ok 502 AC6: 延遲關 tab 不卡呼叫端：延遲遠大於返回門檻，先返回、之後才關
+sh: 0: getcwd() failed: No such file or directory
+ok 503 AC6: DK_FINISH=merge 不關 tab，照印那一句
+sh: 0: getcwd() failed: No such file or directory
+ok 504 AC6: 不帶 --auto 即使 DK_FINISH=merge-close 也不關 tab、不發已自動合併
+sh: 0: getcwd() failed: No such file or directory
+ok 505 AC6: 真合併中途失敗（exit 4）不關 tab、不發已自動合併
+sh: 0: getcwd() failed: No such file or directory
+ok 506 Minor 1: 同一段 ok 之後又出現 <別名>: 就不是 ok（逗號、全形分號都算）
+sh: 0: getcwd() failed: No such file or directory
+ok 507 Minor 2: 未知參數 dk_die，不合併
+sh: 0: getcwd() failed: No such file or directory
+ok 508 Minor 4: .task.env 沒有 DK_FINISH 時不吃環境繼承的值
+sh: 0: getcwd() failed: No such file or directory
+ok 509 dk-leader opens a named leader pane
+sh: 0: getcwd() failed: No such file or directory
+ok 510 dk-leader validates short name
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 511 dk-leader rejects a display name with backslash/quote/dollar/backtick
+ok 512 dk-leader rejects unknown model/effort and unknown kind
+sh: 0: getcwd() failed: No such file or directory
+ok 513 dk-leader dies cleanly when pane split fails
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 514 dk-leader's first prompt waits for the leader to start, and a failure keeps the pane
+ok 515 --run 實體化 worktree 與任務根 tab、改寫 .task.env、交棒給根 pane
+sh: 0: getcwd() failed: No such file or directory
+ok 516 --run: DK_WORKSPACE 原本是空的就用 HERDR_WORKSPACE_ID 補上並落盤（Important 1 正面）
+sh: 0: getcwd() failed: No such file or directory
+ok 517 --run: DK_WORKSPACE 原本非空時以當下的 HERDR_WORKSPACE_ID 為準並回寫（Important 1 反面；bklog AC11 語意反轉）
+sh: 0: getcwd() failed: No such file or directory
+ok 518 --run: DK_WORKSPACE 與 HERDR_WORKSPACE_ID 都是空的就拒絕並說明要在 herdr 內跑（AC1）
+sh: 0: getcwd() failed: No such file or directory
+ok 519 --run 起 codex 領導時不帶 --name（AC19 反面）
+sh: 0: getcwd() failed: No such file or directory
+ok 520 --run 主 repo的 .dkbo/tasks/INDEX.md 已追蹤且已修改時仍要過（Important 1 回歸：本倉這種 .dkbo/ 進版控的專案）
+sh: 0: getcwd() failed: No such file or directory
+ok 521 --run 尊重 DK_WORKTREE_DIR
+sh: 0: getcwd() failed: No such file or directory
+ok 522 --run 對 DK_NO_WORKTREE 的任務不切 worktree，DK_WORKTREE 指主樹
+sh: 0: getcwd() failed: No such file or directory
+ok 523 --run 在分支已存在時拒絕，.task.env 原封不動
+sh: 0: getcwd() failed: No such file or directory
+ok 524 --run: tab create 失敗就清掉 worktree、分支並還原 .task.env
+sh: 0: getcwd() failed: No such file or directory
+ok 525 --run: 交棒前失敗時 rollback 連 tab 一起關掉
+sh: 0: getcwd() failed: No such file or directory
+ok 526 --run 需要關卡①、也不准有開著的波
+sh: 0: getcwd() failed: No such file or directory
+ok 527 --run 對不存在的任務乾淨地死
+sh: 0: getcwd() failed: No such file or directory
+ok 528 --run 重跑是幂等的：已交棒就只印一行
+sh: 0: getcwd() failed: No such file or directory
+ok 529 --run 已實體化但根 pane 沒有領導：跳過實體化，只重做交棒
+sh: 0: getcwd() failed: No such file or directory
+ok 530 --run: 已實體化但任務 tab 已不在時拒絕並提示人工收拾
+sh: 0: getcwd() failed: No such file or directory
+ok 531 --run 多 repo：每個 repo 一個 worktree、.repos 三列、DK_WORKTREE 是主 repo 的
+sh: 0: getcwd() failed: No such file or directory
+ok 532 --run 單 repo 也寫 .repos：一列，名字 main
+sh: 0: getcwd() failed: No such file or directory
+ok 533 --run 多 repo 下拒絕 DK_NO_WORKTREE
+sh: 0: getcwd() failed: No such file or directory
+ok 534 --run 任一 repo 工作樹不乾淨就拒絕並點名該 repo
+sh: 0: getcwd() failed: No such file or directory
+ok 535 --run 多 repo：tab create 失敗就清掉全部 worktree、分支與 .repos
+sh: 0: getcwd() failed: No such file or directory
+ok 536 --run 多 repo：交棒前失敗時 rollback 連 tab 一起關掉
+sh: 0: getcwd() failed: No such file or directory
+ok 537 --run 某個 repo 的 dk/<short> 分支已存在時點名它並清掉先切好的
+sh: 0: getcwd() failed: No such file or directory
+ok 538 AC20: 每個 worktree 切好後在該 worktree 內、乾淨環境跑 DK_SETUP_CMD_<名>
+sh: 0: getcwd() failed: No such file or directory
+ok 539 AC20: 鉤子失敗只警告並記 process，不 rollback
+sh: 0: getcwd() failed: No such file or directory
+ok 540 AC20: 單 repo 模式也跑 DK_SETUP_CMD
+sh: 0: getcwd() failed: No such file or directory
+ok 541 AC20 回歸: 鉤子讀一次 stdin 仍能跑完 N 個 repo（Important 2）
+sh: 0: getcwd() failed: No such file or directory
+ok 542 --run 的已實體化判別器是 .repos，不是 DK_WORKTREE
+sh: 0: getcwd() failed: No such file or directory
+ok 543 bklog AC11: HERDR_WORKSPACE_ID 與 DK_WORKSPACE 不同 → tab 開在當下的、回寫 DK_WORKSPACE 並記 process
+sh: 0: getcwd() failed: No such file or directory
+ok 544 bklog AC11: HERDR_WORKSPACE_ID 空時退回 DK_WORKSPACE，不記 workspace 行
+sh: 0: getcwd() failed: No such file or directory
+ok 545 bklog AC11: 兩者相同時不回寫也不記 process
+sh: 0: getcwd() failed: No such file or directory
+ok 546 DK_LAYOUT=tabs: the planning leader opens a plan/<short> tab instead of splitting
+sh: 0: getcwd() failed: No such file or directory
+ok 547 --run 不洗掉 --gate1 凍結的 DK_FINISH
+sh: 0: getcwd() failed: No such file or directory
+ok 548 install creates symlinks, entry files, gitignore; idempotent
+sh: 0: getcwd() failed: No such file or directory
+ok 549 install.sh links all five skills into both skill dirs
+sh: 0: getcwd() failed: No such file or directory
+ok 550 install refuses an herdr below the floor and does not require a herdr pane
+sh: 0: getcwd() failed: No such file or directory
+ok 551 install appends to an existing CLAUDE.md and AGENTS.md
+sh: 0: getcwd() failed: No such file or directory
+ok 552 install skips CLAUDE.md line when it symlinks AGENTS.md
+sh: 0: getcwd() failed: No such file or directory
+ok 553 README carries the one-shot install and update commands
+sh: 0: getcwd() failed: No such file or directory
+ok 554 skills have agent-skills frontmatter
+sh: 0: getcwd() failed: No such file or directory
+ok 555 install appends cleanly to files without a trailing newline
+sh: 0: getcwd() failed: No such file or directory
+ok 556 install leaves a pre-existing real directory alone
+sh: 0: getcwd() failed: No such file or directory
+ok 557 全新安裝：README 的一鍵指令先拿掉源碼倉的開發紀錄，install.sh 補空白起始檔
+sh: 0: getcwd() failed: No such file or directory
+ok 558 install.sh 不覆蓋既有的專案記憶與設定
+sh: 0: getcwd() failed: No such file or directory
+ok 559 三份 README 的全新安裝都先拿掉專案檔，且涵蓋升級 rsync 排除的每一項（roles 除外）
+sh: 0: getcwd() failed: No such file or directory
+ok 560 升級：README 的兩條 rsync 照跑後 templates/seed/ 一個不少（seed 檔名不能撞到 --exclude）
+sh: 0: getcwd() failed: No such file or directory
+ok 561 noprompt AC4: install.sh 的 chmod 涵蓋 .dkbo/hooks/dk-guard
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 562 owners: header, separator and （範例） rows dropped, fields trimmed
+ok 563 waves: members per wave with tier, review column of the wave
+sh: 0: getcwd() failed: No such file or directory
+ok 564 sections and acceptance
+sh: 0: getcwd() failed: No such file or directory
+ok 565 member → role/alias/group
+sh: 0: getcwd() failed: No such file or directory
+ok 566 templates: brief has 審查 column and example rows; member/report templates carry tokens; state has report line
+sh: 0: getcwd() failed: No such file or directory
+ok 567 readers fail loudly on a missing brief
+sh: 0: getcwd() failed: No such file or directory
+ok 568 constraints: 段落讀得到，範本帶著它
+sh: 0: getcwd() failed: No such file or directory
+ok 569 interfaces: 共用契約表格的資料列讀得到
+sh: 0: getcwd() failed: No such file or directory
+ok 570 rows: 欄內的 \| 是字面管線，不切欄
+sh: 0: getcwd() failed: No such file or directory
+ok 571 templates/brief.md 說明 repo 前綴的兩條規則
+sh: 0: getcwd() failed: No such file or directory
+ok 572 AC12: 員工首段提示的 state 行數規則是「touched 清單以外 ≤20 行」
+sh: 0: getcwd() failed: No such file or directory
+ok 573 bklog AC9: dk_brief_md_rows 跳脫感知地挑列、拼回 markdown 列
+sh: 0: getcwd() failed: No such file or directory
+ok 574 bklog AC9: 做什麼欄的 \| 不讓 wave_members 的難度錯位
+sh: 0: getcwd() failed: No such file or directory
+ok 575 bklog AC10: templates/brief.md 的共用契約說明句講得出 <成員>@波<N>
+sh: 0: getcwd() failed: No such file or directory
+ok 576 bklog Minor②: dk_brief_ncols 印欄數（\| 不算分隔），再附上指定欄的值
+sh: 0: getcwd() failed: No such file or directory
+ok 577 a good brief prints OK, exit 0, touches nothing
+sh: 0: getcwd() failed: No such file or directory
+ok 578 overlapping 可改 globs fail (** prefix vs literal, ** vs **)
+sh: 0: getcwd() failed: No such file or directory
+ok 579 unknown role, duplicate member, empty 可改
+sh: 0: getcwd() failed: No such file or directory
+ok 580 wave table: tier, contiguity, review column, unknown kind, missing review
+sh: 0: getcwd() failed: No such file or directory
+ok 581 全域約束: 段落不存在只警告，段落在但沒填要擋
+sh: 0: getcwd() failed: No such file or directory
+ok 582 acceptance and contract must be present
+sh: 0: getcwd() failed: No such file or directory
+ok 583 more dev members than DK_TAB1_SLOTS in one wave is a WARN, exit 0
+sh: 0: getcwd() failed: No such file or directory
+ok 584 dies cleanly without a bound task or brief
+sh: 0: getcwd() failed: No such file or directory
+ok 585 同一波兩位成員不得宣告同一個獨佔資源
+sh: 0: getcwd() failed: No such file or directory
+ok 586 不同波宣告同一個獨佔資源是可以的
+sh: 0: getcwd() failed: No such file or directory
+ok 587 沒有獨佔資源欄的舊 brief 照常通過
+sh: 0: getcwd() failed: No such file or directory
+ok 588 共用契約: 表格的擁有者與消費者都要在所有權表
+sh: 0: getcwd() failed: No such file or directory
+ok 589 共用契約: 只有表頭是合法的「無契約」，自由文字只警告
+sh: 0: getcwd() failed: No such file or directory
+ok 590 共用契約: 欄內 \| 不錯位（形狀欄與契約欄各一），裸管線要擋
+sh: 0: getcwd() failed: No such file or directory
+ok 591 多 repo：缺前綴的 glob 要 FAIL，補上前綴就過
+sh: 0: getcwd() failed: No such file or directory
+ok 592 多 repo：未知的 repo 名字要 FAIL（可改與只讀兩欄都驗）
+sh: 0: getcwd() failed: No such file or directory
+ok 593 單 repo：帶前綴的 glob 要 FAIL
+sh: 0: getcwd() failed: No such file or directory
+ok 594 多 repo：重疊只在同一個 repo 內判
+sh: 0: getcwd() failed: No such file or directory
+ok 595 已實體化的任務以 .repos 為準（DK_REPOS 之後被改動也不影響本任務）
+sh: 0: getcwd() failed: No such file or directory
+ok 596 所有權的 glob 不被 cwd 的真實檔名展開（reviewer-a Important 1）
+sh: 0: getcwd() failed: No such file or directory
+ok 597 獨佔資源欄同樣不被 cwd 的真實檔名展開（Important 1 的同類洞）
+sh: 0: getcwd() failed: No such file or directory
+ok 598 bklog AC9: 所有權表每列 3 或 4 欄，其他欄數 FAIL 並指出哪一列
+sh: 0: getcwd() failed: No such file or directory
+ok 599 bklog AC9: 波次表每列固定 7 欄，\| 不算分隔
+sh: 0: getcwd() failed: No such file or directory
+ok 600 bklog AC10: 擁有者／消費者寫 <成員>@波<N> 合法時照過
+sh: 0: getcwd() failed: No such file or directory
+ok 601 bklog AC10: @波N 的成員不存在要 FAIL
+sh: 0: getcwd() failed: No such file or directory
+ok 602 bklog AC10: @波N 的波號不存在要 FAIL
+sh: 0: getcwd() failed: No such file or directory
+ok 603 bklog AC10: @波N 的成員不在那一波要 FAIL
+sh: 0: getcwd() failed: No such file or directory
+ok 604 bklog AC8: 無人擁有的測試檔引用了成員的可改檔 → WARN，exit 0
+sh: 0: getcwd() failed: No such file or directory
+ok 605 bklog AC8: 測試檔有人擁有就不 WARN
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 606 bklog AC8: glob 路徑與 .md 來源不觸發
+ok 607 bklog AC8: 多 repo 各在自己的 ls-files 裡找，路徑帶 <名>:
+sh: 0: getcwd() failed: No such file or directory
+ok 608 bklog: dk_glob_check 在 pipefail 下不會偶發誤判「未知的 repo 名字」（SIGPIPE 回歸）
+sh: 0: getcwd() failed: No such file or directory
+ok 609 bklog Minor③: 可改欄含 \| 時重疊判斷不錯位（不漏判、不誤判）
+sh: 0: getcwd() failed: No such file or directory
+ok 610 bklog Minor②: 欄數閘走 dk_brief_ncols，不再內聯一份切欄 awk
+sh: 0: getcwd() failed: No such file or directory
+ok 611 rest AC6: 「做什麼」欄含 \| 時取波次成員照常（dev 計數與獨佔資源）
+sh: 0: getcwd() failed: No such file or directory
+ok 612 qa（group: review）的可改欄可以寫 —；dev 不行
+sh: 0: getcwd() failed: No such file or directory
+ok 613 可改欄的 glob 在 brief 別處被寫成占位／不得寫入 → FAIL 指出行號
+sh: 0: getcwd() failed: No such file or directory
+ok 614 同一波 dev 檔位不同且 AC 數差 1.5 倍以上 → WARN 工作量不均，列出每位的檔位與 AC 數
+sh: 0: getcwd() failed: No such file or directory
+ok 615 檔位相同、AC 差不多的同一波不吵；型態「待命」的不算
+sh: 0: getcwd() failed: No such file or directory
+ok 616 同一個角色在同一波拆成兩位、彼此之間沒有共用契約 → WARN；補上契約就不吵
+sh: 0: getcwd() failed: No such file or directory
+ok 617 結案方式: 三個合法值各過（有無尾註皆可）、非法值 FAIL 並列出三個合法值、沒有這一行照過
+sh: 0: getcwd() failed: No such file or directory
+ok 618 slot table: tab 1 has 4 cells, tabs 2+ have 6, anchors and shares per spec §6.3
+sh: 0: getcwd() failed: No such file or directory
+ok 619 DK_TAB1_SLOTS=6 splits tab 1 columns in thirds; tab-0 rows (pm) are ignored
+sh: 0: getcwd() failed: No such file or directory
+ok 620 a closed anchor cell falls back to hanging below the highest live cell
+sh: 0: getcwd() failed: No such file or directory
+ok 621 legacy two-column .panes counts as no occupied cells
+sh: 0: getcwd() failed: No such file or directory
+ok 622 dk_layout_ratio_arg converts the anchor share to herdr's --ratio per DK_RATIO_MEANS
+sh: 0: getcwd() failed: No such file or directory
+ok 623 dk_layout_even: equalises widths in a row, leaves spanning panes and heights alone
+sh: 0: getcwd() failed: No such file or directory
+ok 624 dk_layout_even: an emptied tab ≥2 is closed and dropped from DK_TABS
+sh: 0: getcwd() failed: No such file or directory
+ok 625 dk_layout_even: herdr failure is swallowed; legacy rows are ignored
+sh: 0: getcwd() failed: No such file or directory
+ok 626 DK_LAYOUT=tabs: every employee gets a new tab from tab 2 on, tab 1 stays the leader's
+sh: 0: getcwd() failed: No such file or directory
+ok 627 DK_LAYOUT=tabs: dk_layout_even never resizes a one-pane tab, still closes an emptied one
+sh: 0: getcwd() failed: No such file or directory
+ok 628 wave-open sets DK_WAVE, records base, renders one slice per member
+sh: 0: getcwd() failed: No such file or directory
+ok 629 refuses a second open, an open with live panes, and a wave without members
+sh: 0: getcwd() failed: No such file or directory
+ok 630 只剩計畫審查 pane 時指得出路：dk-wave-close --agent
+sh: 0: getcwd() failed: No such file or directory
+ok 631 a tab-0 advisor pane (pm) does not block wave-open; a grid pane does
+sh: 0: getcwd() failed: No such file or directory
+ok 632 wave-open 記下這一波的開始時間
+sh: 0: getcwd() failed: No such file or directory
+ok 633 AC9: DK_WORKTREE 為空（還沒交棒）時拒絕並指向 dk-leader --run
+sh: 0: getcwd() failed: No such file or directory
+ok 634 AC9: 每 repo 記一行 wave-open N repo <名> base <sha>，dk_wave_base 讀得到
+sh: 0: getcwd() failed: No such file or directory
+ok 635 AC9: 切片有「## 倉庫」段，逐列 <名> → <worktree 路徑>
+sh: 0: getcwd() failed: No such file or directory
+ok 636 AC9: 單 repo 模式的切片也有「## 倉庫」段，只印 worktree 路徑、不印 main →
+sh: 0: getcwd() failed: No such file or directory
+ok 637 AC7: --refresh 拒絕在 wave 沒開著的時候用
+sh: 0: getcwd() failed: No such file or directory
+ok 638 AC7: --refresh 重產本波所有成員的切片、重設 DK_WAVE_STARTED、記 wave-refresh，不改 base 不動 .panes
+sh: 0: getcwd() failed: No such file or directory
+ok 639 AC7: --refresh 把新加進波次表的成員一起產出切片
+sh: 0: getcwd() failed: No such file or directory
+ok 640 AC7: --refresh 刪掉這一波的整波逾時標記，devdone 已 delivered 時仍留著
+sh: 0: getcwd() failed: No such file or directory
+ok 641 AC7: 既有「wave N was already opened」的拒絕只對不帶 --refresh 的呼叫成立
+sh: 0: getcwd() failed: No such file or directory
+ok 642 bklog AC9: 做什麼欄寫 a\|b，切片的波次列仍是 7 欄並保留 a\|b
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 643 bklog AC9: 所有權欄寫 \|，切片的所有權列仍是 3 欄並保留 \|
+ok 644 bklog AC13: 切片的「## 倉庫」段告訴員工編輯一律用 worktree 路徑
+sh: 0: getcwd() failed: No such file or directory
+ok 645 pack holds commits, stat and -U10 diff, including uncommitted and untracked work
+sh: 0: getcwd() failed: No such file or directory
+ok 646 no changes: file still written, warning on stderr
+sh: 0: getcwd() failed: No such file or directory
+ok 647 unknown wave or no open wave dies
+sh: 0: getcwd() failed: No such file or directory
+ok 648 --task diffs the whole branch from DK_BASE; legacy task dies
+sh: 0: getcwd() failed: No such file or directory
+ok 649 AC10: 每個有變更的 repo 各一段 ## repo <名>，files changed 是總和
+sh: 0: getcwd() failed: No such file or directory
+ok 650 AC10: 多 repo 全都沒變更時仍寫檔並警告
+sh: 0: getcwd() failed: No such file or directory
+ok 651 AC10: 單 repo 模式不印 repo 段（面向人的輸出不帶前綴）
+sh: 0: getcwd() failed: No such file or directory
+ok 652 AC10: --task 也逐 repo 分段，base 取 .repos 記的實體化 sha
+sh: 0: getcwd() failed: No such file or directory
+ok 653 pack 另存 N.diff.sums（每個變更檔一行 repo、檔名、cksum）；--sums 只印不寫
+sh: 0: getcwd() failed: No such file or directory
+ok 654 dk-wave-close：審查後沒人再改 → 記 review-covered；改過、新增、還原的檔 → 列出並記 review-drift，不擋結波
+sh: 0: getcwd() failed: No such file or directory
+ok 655 沒有 sums 的舊差異包（升級前打的）不比對、不吵
+sh: 0: getcwd() failed: No such file or directory
+ok 656 default kinds come from settings.env; aliases a/b; slice points at the diff
+sh: 0: getcwd() failed: No such file or directory
+ok 657 wave table kinds: beat settings; --kinds beats both; cap is 3
+sh: 0: getcwd() failed: No such file or directory
+ok 658 downed kinds are skipped; all down exits 1 with the skip hint
+sh: 0: getcwd() failed: No such file or directory
+ok 659 --task reviews the whole branch pack
+sh: 0: getcwd() failed: No such file or directory
+ok 660 refuses without a diff pack, with a skip: column, or a bad tier
+sh: 0: getcwd() failed: No such file or directory
+ok 661 a reviewer whose first prompt failed is counted but tagged prompt-failed
+sh: 0: getcwd() failed: No such file or directory
+ok 662 every spawn failing exits 1 without a spawn-failed process line
+sh: 0: getcwd() failed: No such file or directory
+ok 663 reviewer tier defaults to DK_REVIEW_TIER (ships as L)
+sh: 0: getcwd() failed: No such file or directory
+ok 664 DK_REVIEW_TIER=M lowers reviewers to the M tier without touching roles/reviewer.md
+sh: 0: getcwd() failed: No such file or directory
+ok 665 --tier still overrides DK_REVIEW_TIER
+sh: 0: getcwd() failed: No such file or directory
+ok 666 --effort 只換 effort（L 檔預設 opus/medium，整枝評議拉到 high）；不帶值或不合法就死、不派人
+sh: 0: getcwd() failed: No such file or directory
+ok 667 a DK_REVIEW_TIER that is not M or L is refused, naming settings.env
+sh: 0: getcwd() failed: No such file or directory
+ok 668 整枝評議帶累積的 Minor，逐波審查不帶
+sh: 0: getcwd() failed: No such file or directory
+ok 669 AC4: 同一波補派 → 別名跳過已派的、spawned 行累加、第一位的 pane 不被關
+sh: 0: getcwd() failed: No such file or directory
+ok 670 AC4: 別名池擴到 a–f；不同 label（別的波）各算各的
+sh: 0: getcwd() failed: No such file or directory
+ok 671 bklog Minor①: 別名用完的提示寫明關 pane 不會把別名還回來、只留 skipped 的出路
+sh: 0: getcwd() failed: No such file or directory
+ok 672 VERSION is semver and dk-version prints it
+sh: 0: getcwd() failed: No such file or directory
+ok 673 every dkbo version string in the READMEs matches .dkbo/VERSION
+sh: 0: getcwd() failed: No such file or directory
+ok 674 READMEs 引用的 herdr 版號都等於 lib/common.sh 的 DK_HERDR_MIN
+sh: 0: getcwd() failed: No such file or directory
+ok 675 dk-version tolerates a missing VERSION file
+sh: 0: getcwd() failed: No such file or directory
+ok 676 the newest CHANGELOG section matches .dkbo/VERSION
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 677 CHANGELOG 首節列出本版的每一條變更
+ok 678 dk_wave_base reads the sha dk-wave-open recorded; empty for an unknown or non-numeric wave
+sh: 0: getcwd() failed: No such file or directory
+ok 679 dk_wave_base takes the last line when a wave was recorded twice
+sh: 0: getcwd() failed: No such file or directory
+ok 680 dk_changed_files lists committed, dirty and untracked work since the base
+sh: 0: getcwd() failed: No such file or directory
+ok 681 dk_changed_files skips ignored files and leaves non-ASCII paths unescaped
+sh: 0: getcwd() failed: No such file or directory
+ok 682 dk_changed_files reports nothing when the worktree is untouched
+sh: 0: getcwd() failed: No such file or directory
+ok 683 dk_changed_repo_files 單 repo 模式不加前綴，路徑與 0.9.2 相同
+sh: 0: getcwd() failed: No such file or directory
+ok 684 dk_changed_repo_files 空的波回空、不回非零
+sh: 0: getcwd() failed: No such file or directory
+ok 685 dk_changed_repo_files 多 repo 逐 repo 用各自的 base，輸出帶 <名>: 前綴
+sh: 0: getcwd() failed: No such file or directory
+ok 686 dk_owned 單 repo 模式行為不變
+sh: 0: getcwd() failed: No such file or directory
+ok 687 dk_owned 前綴相同才算擁有，跨 repo 的同名路徑不算
+sh: 0: getcwd() failed: No such file or directory
+ok 688 rest AC6: 可改欄含 \| 時兩個 glob 都認得，\| 還原成字面 |
+sh: 0: getcwd() failed: No such file or directory
+ok 689 rest AC6: 所有權段之前的表格第一格等於成員名也不算（誘餌）
+sh: 0: getcwd() failed: No such file or directory
+ok 690 dk_settings provides and exports DK_LEADER_KIND, defaulting to claude
+sh: 0: getcwd() failed: No such file or directory
+ok 691 settings.env ships DK_LEADER_KIND as the sixth key
+sh: 0: getcwd() failed: No such file or directory
+ok 692 dk-leader takes its kind from DK_LEADER_KIND and that kind's L tier
+sh: 0: getcwd() failed: No such file or directory
+ok 693 dk-leader --kind overrides DK_LEADER_KIND and takes the new kind's L tier
+sh: 0: getcwd() failed: No such file or directory
+ok 694 init skill asks for the leader kind
+sh: 0: getcwd() failed: No such file or directory
+ok 695 the three READMEs state the leader CLI is selectable
+sh: 0: getcwd() failed: No such file or directory
+ok 696 settings.env 有整波逾時這個鍵
+sh: 0: getcwd() failed: No such file or directory
+ok 697 dk_settings provides and exports DK_REVIEW_TIER, defaulting to L
+sh: 0: getcwd() failed: No such file or directory
+ok 698 settings.env ships DK_REVIEW_TIER as the eighth key
+sh: 0: getcwd() failed: No such file or directory
+ok 699 no bash 4+ syntax anywhere in .dkbo (and the scan has teeth)
+sh: 0: getcwd() failed: No such file or directory
+ok 700 the three READMEs state the real dependency floors, not bash 5
+sh: 0: getcwd() failed: No such file or directory
+ok 701 docs/ is out of version control and nothing tracked links into it
+sh: 0: getcwd() failed: No such file or directory
+ok 702 stage docs reach skills by SKILL.md path, not only by slash command
+sh: 0: getcwd() failed: No such file or directory
+ok 703 AC15: 多 repo 的 repo 前綴或交棒在各自對應的文件段落都提到
+sh: 0: getcwd() failed: No such file or directory
+ok 704 AC7: 交棒改開 tab，三份 README 與 .dkbo/README.md 不再說任務專屬 workspace
+sh: 0: getcwd() failed: No such file or directory
+ok 705 Important4（0.16.0 反轉）: --run 的 tab 開在你叫 /dkbo-run 當下所在的 workspace，不再講計畫時記下
+sh: 0: getcwd() failed: No such file or directory
+ok 706 AC14: PROTOCOL 取紅不動共用 worktree、雜務的 [DONE] 句只出現一次、state 行數不算 touched 清單
+sh: 0: getcwd() failed: No such file or directory
+ok 707 AC15: 額度耗盡當下 dk-kind down、兩種 [TIMEOUT]、補派 reviewer、領導訊息背景送
+sh: 0: getcwd() failed: No such file or directory
+ok 708 AC16: 三份 README 的 dk-kind 補 down、dk-task-close 補任務 tab 不自動關
+sh: 0: getcwd() failed: No such file or directory
+ok 709 AC13: skills/run/SKILL.md 帶新規範的五個字串，三份 README 都提到 dk-kind
+sh: 0: getcwd() failed: No such file or directory
+ok 710 AC17: 波中改 brief 只請原 dev 重做時要回 [FIXED]，不再回 [DONE]
+sh: 0: getcwd() failed: No such file or directory
+ok 711 檔位：S 只給純機械工作，審查後的修復波至少 M
+sh: 0: getcwd() failed: No such file or directory
+ok 712 整枝評議判不修時 ruling 要標明前提是實測還是推測
+sh: 0: getcwd() failed: No such file or directory
+ok 713 單波任務與整枝評議後的修復波，同一份 diff 不審兩次
+sh: 0: getcwd() failed: No such file or directory
+ok 714 reviewer 出廠檔位是 L（settings、seed、dk_settings 預設一致）
+sh: 0: getcwd() failed: No such file or directory
+ok 715 晚到的 reviewer 算在它的那一輪：計畫審查等該輪全員，不再達人數就走
+sh: 0: getcwd() failed: No such file or directory
+ok 716 brloop AC5: plan SKILL 第 5、6 步是續看迴圈（必改、--recheck、--over-cap、4 輪），不再說告訴人改了什麼
+sh: 0: getcwd() failed: No such file or directory
+ok 717 brloop 修復: plan SKILL 收斂後動到必改等級內容就 --recheck（腳本放行），第 7 步括註提 --gate1 擋未結束的一輪與未收斂
+sh: 0: getcwd() failed: No such file or directory
+ok 718 員工的完整測試只在送 DONE／FIXED 前跑一次
+sh: 0: getcwd() failed: No such file or directory
+ok 719 run 開跑後不停車：自己裁定記 [自主]、熔斷器取代關卡②、審批卡住自己重派
+sh: 0: getcwd() failed: No such file or directory
+ok 720 dev→qa 的 [DONE] 背景送：PROTOCOL 不再說照常即時送達
+sh: 0: getcwd() failed: No such file or directory
+ok 721 noprompt AC7: PROTOCOL 停止條件改成正面指示，不再說 acceptEdits 與等人按
+sh: 0: getcwd() failed: No such file or directory
+ok 722 noprompt AC8: run SKILL 的 [BLOCKED] 條講寬限、自解與 guard
+sh: 0: getcwd() failed: No such file or directory
+ok 723 noprompt AC9: .dkbo/README.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG Unreleased 有三條與升級提醒
+sh: 0: getcwd() failed: No such file or directory
+ok 724 autofinish AC7: run SKILL 講 --auto 的結案分支、DK_FINISH、退回原因、未達成標記與前綴，且仍 ≤60 行
+sh: 0: getcwd() failed: No such file or directory
+ok 725 autofinish AC8: plan SKILL 第 7 步請人決定結案方式、列三個合法值，不留舊說法
+sh: 0: getcwd() failed: No such file or directory
+ok 726 autofinish AC9: .dkbo/README.md 有結案方式一節，頂層 README 與 CHANGELOG Unreleased 同步
+sh: 0: getcwd() failed: No such file or directory
+ok 727 brloop AC6: README 三份與 CHANGELOG Unreleased 講計畫審查收斂迴圈
+sh: 0: getcwd() failed: No such file or directory
+ok 728 metrics AC5: .dkbo/README.md、兩份頂層 README 的指令表與 run SKILL 講 dk-metrics
+sh: 0: getcwd() failed: No such file or directory
+ok 729 dk_kind_re 給出各 kind 的審批與額度特徵，未知 kind 退回通用式
+sh: 0: getcwd() failed: No such file or directory
+ok 730 審批 UI 在畫面上、herdr 卻回 idle：仍偵測得到
+sh: 0: getcwd() failed: No such file or directory
+ok 731 畫面乾淨時 marker 照樣清掉，不會卡住不放
+sh: 0: getcwd() failed: No such file or directory
+ok 732 撞額度的畫面當場熔斷並送 [LIMIT]，不等逾時
+sh: 0: getcwd() failed: No such file or directory
+ok 733 [LIMIT] 只送一次、桌面通知也只響一次
+sh: 0: getcwd() failed: No such file or directory
+ok 734 沒送到的 [LIMIT] 下一 tick 重試，熔斷本身不等領導
+sh: 0: getcwd() failed: No such file or directory
+ok 735 額度優先於審批：兩種字樣同時在畫面上時判額度
+sh: 0: getcwd() failed: No such file or directory
+ok 736 AC13: state 已 done 的 agent，畫面含 usage limit 不觸發 LIMIT
+sh: 0: getcwd() failed: No such file or directory
+ok 737 AC13: 同條件 state working 時 LIMIT 照常
+sh: 0: getcwd() failed: No such file or directory
+ok 738 AC14: 解除熔斷後同一畫面下一輪不重新熔斷、不重送 LIMIT
+sh: 0: getcwd() failed: No such file or directory
+ok 739 AC15: state done 但 .redispatch 快照跟現在一致（被重派卻沒交差）LIMIT 照常
+sh: 0: getcwd() failed: No such file or directory
+ok 740 AC15: state 改寫過（cksum 跟 .redispatch 不同）照舊跳過畫面判定
+sh: 0: getcwd() failed: No such file or directory
+ok 741 reviewer 逾時但畫面是審批 UI：報 BLOCKED、不熔斷 kind
+sh: 0: getcwd() failed: No such file or directory
+ok 742 reviewer 逾時且畫面沒話說：維持原本的熔斷
+sh: 0: getcwd() failed: No such file or directory
+ok 743 --events --once 為每個 pane 掛上 wait-output 訂閱
+sh: 0: getcwd() failed: No such file or directory
+ok 744 --events 訂閱命中審批就當場處理，不必等 tick
+sh: 0: getcwd() failed: No such file or directory
+ok 745 --events 訂閱逾時（沒命中）不留下任何痕跡
+sh: 0: getcwd() failed: No such file or directory
+ok 746 訂閱器推 [BLOCKED] 時也走 DK_LEADER_PANE 的退路
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: ok 747 AC4: 事件路徑對 working 的 agent 跳過額度判定
+getcwd() failed: No such file or directory
+ok 748 AC4: 事件路徑對 idle 的 agent 額度判定照常
+sh: 0: getcwd() failed: No such file or directory
+ok 749 AC5: 事件路徑撞額度時 .limit 檔留下 hit: 行，訊息尾端附第一條
+sh: 0: getcwd() failed: No such file or directory
+ok 750 --events --ensure 起一個訂閱器並且冪等
+sh: 0: getcwd() failed: No such file or directory
+ok 751 --ensure 同時把訂閱器帶起來
+sh: 0: getcwd() failed: No such file or directory
+ok 752 --events 認得 DK_NO_WATCH
+sh: 0: getcwd() failed: No such file or directory
+ok 753 dk-task-new 起輪詢也起訂閱，兩個 pid 都記進 .task.env
+sh: 0: getcwd() failed: No such file or directory
+ok 754 dk-task-close 兩條都收，訂閱器不會變成沒人管的常駐行程
+sh: 0: getcwd() failed: No such file or directory
+ok 755 AC5: --events --ensure 印出的 pid 在 2 秒內成為 dk-watch --events，再 ensure 印 running 同一個 pid
+sh: 0: getcwd() failed: No such file or directory
+ok 756 AC5: --events --ensure 遇到死 pid 記 watch died: events 帶最後一行，排在 events started 之前
+sh: 0: getcwd() failed: No such file or directory
+ok 757 AC5: 訂閱器收到 TERM 寫 signal 與 exit 行
+sh: 0: getcwd() failed: No such file or directory
+ok 758 AC6 events: claude 員工命中審批，第一次只記標記、不通知
+sh: 0: getcwd() failed: No such file or directory
+ok 759 AC6 events: 寬限內再命中仍不通知；超過寬限通知恰好一次
+sh: 0: getcwd() failed: No such file or directory
+ok 760 AC6 events: 寬限內畫面已恢復（訂閱沒命中）刪標記並記 block self-cleared
+sh: 0: getcwd() failed: No such file or directory
+ok 761 AC6 events: 訂閱沒命中但畫面讀不到時不誤記自解
+sh: 0: getcwd() failed: No such file or directory
+ok 762 AC6 events: codex（agy）員工命中審批照舊當場通知
+sh: 0: getcwd() failed: No such file or directory
+ok 763 AC6 events: herdr 仍回 blocked、畫面沒命中字樣：訂閱逾時不清標記、不記 self-cleared
+sh: 0: getcwd() failed: No such file or directory
+ok 764 AC6 events: 同條件 herdr 不再 blocked 才算自解（對照上一條）
+sh: 0: getcwd() failed: No such file or directory
+ok 765 dk_brief_wave_upstream 只挑出同波裡 group=dev 的成員
+sh: 0: getcwd() failed: No such file or directory
+ok 766 第 2 波的上游是那一波的 dev，不是第 1 波的
+sh: 0: getcwd() failed: No such file or directory
+ok 767 qa 的首輪提示指名本波的 dev，並擋住對半成品下判定
+sh: 0: getcwd() failed: No such file or directory
+ok 768 dev 自己的提示不帶這段：它不等任何人
+sh: 0: getcwd() failed: No such file or directory
+ok 769 reviewer 不在波次表裡，不該被塞上游
+sh: 0: getcwd() failed: No such file or directory
+ok 770 沒綁波次時 qa 照常起得來，只是沒有上游那段
+sh: 0: getcwd() failed: No such file or directory
+ok 771 波次表裡沒有 dev 的一波（純 qa）不會生出空的上游句
+sh: 0: getcwd() failed: No such file or directory
+ok 772 roles/qa.md 把「等 dev 交差再判定」寫成硬性做法
+sh: 0: getcwd() failed: No such file or directory
+ok 773 roles/reviewer.md 認得計畫審查，且格式以切片為準
+sh: 0: getcwd() failed: No such file or directory
+ok 774 計畫審查範本問的是計畫，不是程式碼
+sh: 0: getcwd() failed: No such file or directory
+ok 775 沒有 request.md 就拒跑，一個 pane 都不開
+sh: 0: getcwd() failed: No such file or directory
+ok 776 request.md 是空的也拒跑
+sh: 0: getcwd() failed: No such file or directory
+ok 777 request.md 是 dk-task-new 沒填的空殼也拒跑
+sh: 0: getcwd() failed: No such file or directory
+ok 778 dk-brief-check 沒過就不燒 token
+sh: 0: getcwd() failed: No such file or directory
+ok 779 正常路徑：別名 p1/p2、切片指向 request 與 brief、process 記一行
+sh: 0: getcwd() failed: No such file or directory
+ok 780 --kinds 與 --tier 覆寫；最多三位
+sh: 0: getcwd() failed: No such file or directory
+ok 781 熔斷的 kind 被跳過；全滅回非零並給出該記的 process 行
+sh: 0: getcwd() failed: No such file or directory
+ok 782 全數 spawn 失敗時退非零，且不留下 spawned 行
+sh: 0: getcwd() failed: No such file or directory
+ok 783 首輪提示失敗的 reviewer 仍算派出，但標 prompt-failed
+sh: 0: getcwd() failed: No such file or directory
+ok 784 不吃位置參數（波號是執行階段的概念）
+sh: 0: getcwd() failed: No such file or directory
+ok 785 plan SKILL 把兩道閘與 pane 收尾都寫清楚
+sh: 0: getcwd() failed: No such file or directory
+ok 786 AC4: 補派計畫審查 → 別名 p2、spawned 行兩位都在、p1 的 pane 不被關
+sh: 0: getcwd() failed: No such file or directory
+ok 787 AC4: 計畫審查別名池到 p12 為止（brloop 由 p6 擴到 p12）
+sh: 0: getcwd() failed: No such file or directory
+ok 788 brloop AC1: 同一位 p1 兩輪 4 → 0，走勢逐字相等
+sh: 0: getcwd() failed: No such file or directory
+ok 789 brloop AC1: 只有一個有效輪時走勢只印一項、不印箭頭
+sh: 0: getcwd() failed: No such file or directory
+ok 790 brloop AC1: 輪內補派仍是一輪，別名欄以最後一條同 N 的 round 行為準
+sh: 0: getcwd() failed: No such file or directory
+ok 791 brloop AC1: 舊制要改 2（無 round 行）之後記 round 2 → 第 1 輪不消失
+sh: 0: getcwd() failed: No such file or directory
+ok 792 brloop AC1: 舊制 verdict 後補派、未裁定就 --recheck（全員續看）→ 第 1 輪仍是 p1 p2
+sh: 0: getcwd() failed: No such file or directory
+ok 793 brloop AC1: 舊制 --recheck 派替補（spawned 行緊接 round 2）→ 替補不算進第 1 輪
+sh: 0: getcwd() failed: No such file or directory
+ok 794 brloop AC1: 舊制只有 spawned 行、沒有 round 行算一輪
+sh: 0: getcwd() failed: No such file or directory
+ok 795 brloop AC1: 報告有結論就以報告為準，verdict 只能讓必改數變多
+sh: 0: getcwd() failed: No such file or directory
+ok 796 brloop AC1: 報告不存在時看 verdict 回退值：要改 N → N，ok／可以開工 → skip
+sh: 0: getcwd() failed: No such file or directory
+ok 797 brloop AC1: 結論的反引號與尾巴文字都忽略
+sh: 0: getcwd() failed: No such file or directory
+ok 798 brloop AC1: 第 2 輪的 verdict 不影響第 1 輪的回退值
+sh: 0: getcwd() failed: No such file or directory
+ok 799 brloop AC1: verdict 錨定在 verdict 之後或斜線之後；自由文字裡的 p2: 不算
+sh: 0: getcwd() failed: No such file or directory
+ok 800 brloop AC4a: 第 1 輪派 p1、p2 後記 round 1 p1 p2（只寫別名）
+sh: 0: getcwd() failed: No such file or directory
+ok 801 brloop AC4a: 第 1 輪切片與直接 dk_render 範本的產出逐字相同
+sh: 0: getcwd() failed: No such file or directory
+ok 802 brloop AC4a: 輪內補派記 round 1 p1 p2
+sh: 0: getcwd() failed: No such file or directory
+ok 803 brloop AC4a: 舊制任務（有 spawned 沒 round）補派記 round 1 <舊名單＋新別名>
+sh: 0: getcwd() failed: No such file or directory
+ok 804 brloop AC4a: 最後一輪已有 verdict，不帶 --recheck → 擋並指向 --recheck
+sh: 0: getcwd() failed: No such file or directory
+ok 805 brloop AC4a: 未結束一輪全員都已有結論再補派 → 擋，叫人先記 verdict
+sh: 0: getcwd() failed: No such file or directory
+ok 806 brloop AC4b: --recheck 對 pane 還在的 p1 送 [TASK] 續看，不開新 pane
+sh: 0: getcwd() failed: No such file or directory
+ok 807 brloop AC4b: pane 不在的 p1（claude）→ 派同 kind 替補 p2，round 2 p2
+sh: 0: getcwd() failed: No such file or directory
+ok 808 brloop AC4b: 唯一的 p1 被記 skipped 且 pane 已關 → --recheck 仍派得出替補
+sh: 0: getcwd() failed: No such file or directory
+ok 809 brloop AC4b: p1 的 kind 熔斷 → 跳過並警告；--recheck --kinds codex 派 codex 替補
+sh: 0: getcwd() failed: No such file or directory
+ok 810 brloop AC4b: .panes 有 p1 但 dk-msg 送不出 → exit 1、提示 dk-wave-close --agent、沒有 round 2
+sh: 0: getcwd() failed: No such file or directory
+ok 811 brloop AC4b: p1 送出、p2 送不出 → exit 1、round 2 p1；之後輪內補派 → round 2 p1 p3
+sh: 0: getcwd() failed: No such file or directory
+ok 812 brloop AC4b: 兩位 claude 都關了 pane → 派兩位替補
+sh: 0: getcwd() failed: No such file or directory
+ok 813 brloop AC4b: 全員 pane 都在時帶 --kinds → 照常送、印警告、不開 pane
+sh: 0: getcwd() failed: No such file or directory
+ok 814 brloop AC4b: 已收斂 --recheck → 照常送出、記 round 2、提示這是收斂後的再審
+sh: 0: getcwd() failed: No such file or directory
+ok 815 brloop AC4b: 第 2 輪收斂後 --recheck 送出並記 round 3
+sh: 0: getcwd() failed: No such file or directory
+ok 816 brloop AC4b: 第 4 輪收斂 → --recheck 不受上限擋，記 round 5；帶 --over-cap 仍擋且沒有新行
+sh: 0: getcwd() failed: No such file or directory
+ok 817 brloop AC4b: 4 輪未收斂 --recheck → 擋、不派不送、含走勢與三個選項
+sh: 0: getcwd() failed: No such file or directory
+ok 818 brloop AC4d: 4 輪未收斂 --recheck --over-cap → 送出，over-cap 行在 round 5 行之前
+sh: 0: getcwd() failed: No such file or directory
+ok 819 brloop AC4d: 未到上限帶 --over-cap → 擋且沒有任何新行
+sh: 0: getcwd() failed: No such file or directory
+ok 820 brloop AC4d: --over-cap 原話不合法 → 擋且沒有任何新行
+sh: 0: getcwd() failed: No such file or directory
+ok 821 brloop AC4c: 複看範本逐字沿用第 1 輪的報告格式段，並要求整份重讀
+sh: 0: getcwd() failed: No such file or directory
+ok 822 全域約束進成員切片
+sh: 0: getcwd() failed: No such file or directory
+ok 823 全域約束進波審查切片
+sh: 0: getcwd() failed: No such file or directory
+ok 824 全域約束進計畫審查切片
+sh: 0: getcwd() failed: No such file or directory
+ok 825 setup_project 洗掉繼承來的 DK_*，測試不會碰到別的 repo
+sh: 0: getcwd() failed: No such file or directory
+ok 826 setup_project 之後環境裡只剩 harness 自己設的 DK_*
+sh: 0: getcwd() failed: No such file or directory
+ok 827 setup_project 不讓 fixture 吃源碼倉自己的 DK_TEST_CMD
+sh: 0: getcwd() failed: No such file or directory
+ok 828 除錯方法檔存在，PROTOCOL 指得到它
+sh: 0: getcwd() failed: No such file or directory
+ok 829 PROTOCOL 的 FIXED 列要求附根因（AC16）
+sh: 0: getcwd() failed: No such file or directory
+ok 830 方法檔講方法不講次數上限
+sh: 0: getcwd() failed: No such file or directory
+ok 831 dk_ts_minutes 純算術換算，跨月跨年閏年都對
+sh: 0: getcwd() failed: No such file or directory
+ok 832 AC8 highfix：與人手算的數字逐列一致
+sh: 0: getcwd() failed: No such file or directory
+ok 833 AC8 flowgap：四波、審查取最後一則 verdict、關波取最後一次 wave-close
+sh: 0: getcwd() failed: No such file or directory
+ok 834 AC8 跨日樣本：日期進位，時長與 highfix 逐欄相同
+sh: 0: getcwd() failed: No such file or directory
+ok 835 AC7 未結案的任務算到現在並標進行中；缺來源印 —
+sh: 0: getcwd() failed: No such file or directory
+ok 836 AC7 只讀：零 token、不寫任何檔，沒帶參數就讀綁定的任務
+sh: 0: getcwd() failed: No such file or directory
+ok 837 AC10 文件：dk-timeline 在 SKILL 與三份 README 都有一句
+sh: 0: getcwd() failed: No such file or directory
+ok 838 AC7: wave-refresh 不影響 dk-timeline 的波起訖（仍以 wave-open N 為準）
+sh: 0: getcwd() failed: No such file or directory
+ok 839 AC14 文件：解除熔斷那條寫明標記檔不要刪
+sh: 0: getcwd() failed: No such file or directory
+ok 840 dk_repos_parse: 空字串是單 repo 模式，回一列 main
+sh: 0: getcwd() failed: No such file or directory
+ok 841 dk_repos_parse: 三列，相對路徑相對 DK_PROJECT_ROOT 解析成絕對路徑
+sh: 0: getcwd() failed: No such file or directory
+ok 842 dk_repos_parse: 缺 = 的項目路徑欄留空，由 dk_repos_check 點名
+sh: 0: getcwd() failed: No such file or directory
+ok 843 dk_repos_check: 單 repo 模式與乾淨的多 repo 都過
+sh: 0: getcwd() failed: No such file or directory
+ok 844 dk_repos_check: 名字不合法要點名
+sh: 0: getcwd() failed: No such file or directory
+ok 845 dk_repos_check: 名字重複要點名
+sh: 0: getcwd() failed: No such file or directory
+ok 846 dk_repos_check: 第一個不是主 repo 要點名
+sh: 0: getcwd() failed: No such file or directory
+ok 847 dk_repos_check: 不是 git 根要點名（含 repo 的子目錄）
+sh: 0: getcwd() failed: No such file or directory
+ok 848 dk_repos_check: 工作樹不乾淨要點名
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 849 dk_repos_check --no-clean 跳過乾淨檢查，其餘四項照驗（dk-task-new 的早失敗）
+ok 850 乾淨檢查只看已追蹤檔：未追蹤檔不算髒（.dkbo/ 不進版控的專案）
+sh: 0: getcwd() failed: No such file or directory
+ok 851 乾淨檢查對主 repo 排除 .dkbo/ 底下的路徑（Important 1 回歸：.dkbo/ 進版控的專案，如本倉）
+sh: 0: getcwd() failed: No such file or directory
+ok 852 dk_repos_write: 單 repo 一列，名字 main，worktree 是 <root>/<short>
+sh: 0: getcwd() failed: No such file or directory
+ok 853 dk_repos_write: 多 repo 逐列，worktree 是 <root>/<short>/<名>，主 repo 在第一列
+sh: 0: getcwd() failed: No such file or directory
+ok 854 dk_repos_write 不切 worktree，只算路徑
+sh: 0: getcwd() failed: No such file or directory
+ok 855 dk_repos_rows 跳過空行；沒有 .repos 時回空且非零
+sh: 0: getcwd() failed: No such file or directory
+ok 856 dk_glob_split: 有前綴切兩欄，沒前綴第一欄留空
+sh: 0: getcwd() failed: No such file or directory
+ok 857 dk_glob_check: 多 repo 缺前綴 FAIL、未知名字 FAIL、正確的過
+sh: 0: getcwd() failed: No such file or directory
+ok 858 dk_glob_check: 單 repo 帶前綴 FAIL
+sh: 0: getcwd() failed: No such file or directory
+ok 859 dk_glob_check: 計畫階段還沒有 .repos，名字改查 DK_REPOS
+sh: 0: getcwd() failed: No such file or directory
+ok 860 dk_repo_setup_cmd: 主 repo 讀 DK_SETUP_CMD，其餘讀 DK_SETUP_CMD_<名>，沒設回空
+sh: 0: getcwd() failed: No such file or directory
+ok 861 dk_wave_base 第三參數讀 per-repo 那一行，沒帶時行為不變
+sh: 0: getcwd() failed: No such file or directory
+ok 862 init skill 問 DK_REPOS 與每個 repo 的 DK_SETUP_CMD，pnpm 給預填寫法
+sh: 0: getcwd() failed: No such file or directory
+ok 863 agy: 有小時的 Resets in（實測原文）
+sh: 0: getcwd() failed: No such file or directory
+ok 864 agy: 沒有小時的 Resets in（構造樣本，沒有實測過）
+sh: 0: getcwd() failed: No such file or directory
+ok 865 agy: 解析不到就回非零
+sh: 0: getcwd() failed: No such file or directory
+ok 866 codex: 構造樣本 11th（非實測原文，任務記憶只留過 flowgap 的轉述）
+sh: 0: getcwd() failed: No such file or directory
+ok 867 codex: 非 th 序數 22nd 與 1st
+sh: 0: getcwd() failed: No such file or directory
+ok 868 codex: 12 AM / 12 PM 邊界
+sh: 0: getcwd() failed: No such file or directory
+ok 869 codex: 解析不到就回非零
+sh: 0: getcwd() failed: No such file or directory
+ok 870 dk_kind_recover_epoch: agy 算術得 exact
+sh: 0: getcwd() failed: No such file or directory
+ok 871 dk_kind_recover_epoch: codex 算術得 exact，用 dk_ts_minutes 差值不用 date -d
+sh: 0: getcwd() failed: No such file or directory
+ok 872 dk_kind_recover_epoch: 兩種都解析不到就現在+5小時，標 guess
+sh: 0: getcwd() failed: No such file or directory
+ok 873 dk_kind_recover_epoch: codex 目標時間已過（時區不一致等）改走 guess，不誤標 exact
+sh: 0: getcwd() failed: No such file or directory
+ok 874 AC2: 拒絕 -d 的假 date 下，codex 樣本算出的 epoch 與正常環境相差 ≤ 60 秒
+sh: 0: getcwd() failed: No such file or directory
+ok 875 dk_kinds_down_set 寫一列，dk_kinds_down_rows 只印未過期的
+sh: 0: getcwd() failed: No such file or directory
+ok 876 同一 kind 已有未過期列就取較晚的恢復時間，不重複
+sh: 0: getcwd() failed: No such file or directory
+ok 877 dk_kind_down_notice：沒熔斷回非零；熔斷時印共用契約的整句
+sh: 0: getcwd() failed: No such file or directory
+ok 878 dk_kinds_down_remove：拿掉所有該 kind 列（含過期的）；沒東西可拿回 1
+sh: 0: getcwd() failed: No such file or directory
+ok 879 dk-watch 撞額度時寫入專案層 kinds-down，形狀符合共用契約
+sh: 0: getcwd() failed: No such file or directory
+ok 880 reviewer 逾時造成的熔斷不寫進專案層 kinds-down
+sh: 0: getcwd() failed: No such file or directory
+ok 881 dk_review_kinds: 專案層熔斷的 kind 被跳過，訊息是共用契約那句
+sh: 0: getcwd() failed: No such file or directory
+ok 882 dk_review_kinds: 只剩專案層熔斷的 kind 時，跟既有的任務層一樣全滅回非零
+sh: 0: getcwd() failed: No such file or directory
+ok 883 dk-kind status：全部恢復時印沒有熔斷
+sh: 0: getcwd() failed: No such file or directory
+ok 884 dk-kind status：列出未恢復的 kind，含 guess 標記與來源任務、第一條證據
+sh: 0: getcwd() failed: No such file or directory
+ok 885 dk-kind up：拿掉 kinds-down 與綁著任務時的 DK_KIND_DOWN，process 記一行
+sh: 0: getcwd() failed: No such file or directory
+ok 886 AC16 I1: DK_KIND_DOWN 只有目標 kind 時 up 仍要成功
+sh: 0: getcwd() failed: No such file or directory
+ok 887 dk-kind up：兩張清單都沒有這個 kind 就印說明並 exit 0
+sh: 0: getcwd() failed: No such file or directory
+ok 888 dk-kind up：沒綁任務時只動 kinds-down，不因為 dk_task_dir 失敗而死
+sh: 0: getcwd() failed: No such file or directory
+ok 889 dk-kind up：不是 kinds/*.sh 裡的 kind 就 exit 2
+sh: 0: getcwd() failed: No such file or directory
+ok 890 dk-kind：usage 錯誤 exit 2
+sh: 0: getcwd() failed: No such file or directory
+ok 891 dk-kind 以 100755 的權限存在（git ls-files -s 在結案 commit 後會看到這個 mode）
+sh: 0: getcwd() failed: No such file or directory
+ok 892 AC3: --until 給定 → exact，列與輸出都用那個本地時間
+sh: 0: getcwd() failed: No such file or directory
+ok 893 AC3: 沒給 --until → 現在＋5 小時標 guess；--note 寫進 hit
+sh: 0: getcwd() failed: No such file or directory
+ok 894 AC3: 過去時間、格式錯、未知 kind、缺值都 exit 2 且不寫列
+sh: 0: getcwd() failed: No such file or directory
+ok 895 AC3: 寫入後 dk-kind status 列出它、dk_review_kinds 跳過它
+sh: 0: getcwd() failed: No such file or directory
+ok 896 AC3: 同 kind 已有較晚的未過期列 → 照「取較晚」保留它
+sh: 0: getcwd() failed: No such file or directory
+ok 897 AC3: 綁著任務時 DK_KIND_DOWN 加進它（不重複）、process 記 (leader) 行、來源是任務名
+sh: 0: getcwd() failed: No such file or directory
+ok 898 AC3: usage 列出三個子指令
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 899 帳號層：登記同時寫專案層與帳號層，帳號層的任務名帶專案名
+ok 900 帳號層：別的專案登記的熔斷，本專案讀得到（dk_kinds_down_rows、dk-kind status）
+sh: 0: getcwd() failed: No such file or directory
+ok 901 帳號層：同一個 kind 兩邊都有時只印一列，取較晚恢復的；過期的不印
+sh: 0: getcwd() failed: No such file or directory
+ok 902 帳號層：dk-kind up 兩邊一起清
+sh: 0: getcwd() failed: No such file or directory
+ok 903 tests/ 裡沒有 ! 開頭的否定述句（改用 refute_grep 或 refute）
+ok 904 掃描集合包含 35 自己與 helpers.bash（不是硬編的清單）
+ok 905 掃描器判出每一種 ! 述句形狀
+ok 906 掃描器不誤判 [ ! ]、[[ ! ]]、refute_grep、註解與字串裡的 !
+ok 907 掃描器列出檔:行
+ok 908 fixture 的 .task.env 鍵集合與順序和模板一致
+sh: 0: getcwd() failed: No such file or directory
+ok 909 fixture 給的值：DK_SHORT 到 DK_BASE，LEADER_PANE 刻意空
+sh: 0: getcwd() failed: No such file or directory
+ok 910 模板多一個 fixture 沒給的佔位符：fixture_task 回非零，stderr 點名 PROBE
+sh: 0: getcwd() failed: No such file or directory
+ok 911 模板裡半截的佔位符 {{PROBE2：fixture_task 回非零，stderr 點名 PROBE2
+sh: 0: getcwd() failed: No such file or directory
+ok 912 抽不出名字的 {{：fixture_task 回非零，stderr 印出那一行
+sh: 0: getcwd() failed: No such file or directory
+ok 913 setup 沒 source common.sh 時，fixture 的 .task.env 照樣非空、有 DK_SHORT=
+sh: 0: getcwd() failed: No such file or directory
+ok 914 fixture_task 不在呼叫端 shell 留下新的變數或函式
+sh: 0: getcwd() failed: No such file or directory
+ok 915 setup_project 之後 .sessions/ 只剩 .gitkeep，不帶主樹的 kinds-down、綁定與 pid
+sh: 0: getcwd() failed: No such file or directory
+ok 916 真的 REPO_ROOT 跑 setup_project：.sessions/ 同樣只剩 .gitkeep
+sh: 0: getcwd() failed: No such file or directory
+ok 917 髒主樹跑 setup_project：未追蹤任務資料夾不進夾具、tasks/ 追蹤檔還原成 HEAD 版、tasks/ 以外照舊帶
+sh: 0: getcwd() failed: No such file or directory
+ok 918 fixture_copy_dkbo：不刷新來源的 index（不搶 .git/index.lock）
+sh: 0: getcwd() failed: No such file or directory
+ok 919 fixture_copy_dkbo：來源不是 git 倉時照樣複製、清 .sessions/、不報錯
+sh: 0: getcwd() failed: No such file or directory
+ok 920 AC7: minor task: x 拒收，process.md 沒多一行
+sh: 0: getcwd() failed: No such file or directory
+ok 921 AC7: minor:x（冒號後沒空白）也拒收
+sh: 0: getcwd() failed: No such file or directory
+ok 922 AC7: minor: x 與 minor 2: x 照收，且整枝評議讀得到
+sh: 0: getcwd() failed: No such file or directory
+ok 923 AC7: 一般行與 minority report 照收（不以 minor 空白或 minor: 開頭）
+sh: 0: getcwd() failed: No such file or directory
+ok 924 全域約束的檔案集合 shellcheck 零警告
+ok 925 檔案集合涵蓋 bin、lib、install.sh、kinds、hooks/dk-guard 與 tests/run.sh
+ok 926 自我驗證：同一個 sc_run 對含 SC2086（未加引號的 $x）的腳本回非零、印出原文
+ok 927 AC1 介面：list／detail 單行 JSON＋換行 exit 0；資料夾名或短名（短名取日期最晚）
+sh: 0: getcwd() failed: No such file or directory
+ok 928 AC1 用法錯 exit 2、找不到任務 exit 1，訊息逐字
+sh: 0: getcwd() failed: No such file or directory
+sh: 0: getcwd() failed: No such file or directory
+ok 929 AC2 list：頂層鍵恰為五個、版本去空白、任務依資料夾名升冪且不含 _chores／BACKLOG
+ok 930 AC2 kinds_down：只列未過期、依 kind 升冪、形狀與本地時間經 dk_epoch_to_local
+sh: 0: getcwd() failed: No such file or directory
+ok 931 AC3 detail：頂層鍵恰為五個；task＝摘要全部欄位＋九個詳情欄位，摘要值與 list 那一筆相同
+sh: 0: getcwd() failed: No such file or directory
+ok 932 AC4 摘要欄位：INDEX 狀態（| 存成 ／）、.task.env、波數、時間戳、counts
+sh: 0: getcwd() failed: No such file or directory
+ok 933 AC4 waves[]：時間戳與 dk_ts_pick／dk-timeline 一致（flowgap 真 log），關閉 ⟺ agents closed
+sh: 0: getcwd() failed: No such file or directory
+ok 934 AC4 members／panes／rulings／events／messages／repos／brief 的內容
+sh: 0: getcwd() failed: No such file or directory
+ok 935 AC5 容錯：缺檔給 null／[]、壞行計進 skipped_lines、state 缺鍵給 null
+sh: 0: getcwd() failed: No such file or directory
+ok 936 AC6 JSON 安全：引號、反斜線、tab、$(...)、中文與 emoji 逐字取回
+sh: 0: getcwd() failed: No such file or directory
+ok 937 AC7 唯讀：不寫任何檔、不叫 herdr；herdr 外（HERDR_ENV／HERDR_PANE_ID unset）照樣成功
+sh: 0: getcwd() failed: No such file or directory
+ok 938 AC8 status-schema.md：相容規則、三件事，且輸出的每一個鍵名都寫在文件裡（反向防漂移）
+sh: 0: getcwd() failed: No such file or directory
+ok 939 AC9 list 不逐行叫 jq：呼叫次數對任務數線性（≤ 常數×N）且與 process 行數無關
+sh: 0: getcwd() failed: No such file or directory
+ok 940 AC10 文件：dk-status 在三份 README 都出現
+sh: 0: getcwd() failed: No such file or directory
+ok 941 AC5 檔尾沒有換行：最後一行不會黏到下一個檔的第一行
+sh: 0: getcwd() failed: No such file or directory
+ok 942 AC4 members 依檔名（含 .md）碼點升冪，不靠 glob 的 locale：qa-b.md 排在 qa.md 前
+sh: 0: getcwd() failed: No such file or directory
+ok 943 dk_proc_tied: cwd 在 worktree 裡、命令列寫著 worktree 或它的 scratchpad 編碼都算；同名前綴的別的 worktree 不算
+sh: 0: getcwd() failed: No such file or directory
+ok 944 dk-wave-close 收掉綁在本任務 worktree 上的 listen 行程並記 reap；主樹的不動
+sh: 0: getcwd() failed: No such file or directory
+ok 945 --no-worktree 的任務（worktree 就是主樹）結波不收任何行程
+sh: 0: getcwd() failed: No such file or directory
+ok 946 dk-wave-open 收掉綁在本專案已刪除 worktree 上的孤兒（明文路徑與 scratchpad 編碼兩種），現存 worktree 的不動
+sh: 0: getcwd() failed: No such file or directory
+ok 947 dk-wave-open：本波成員宣告的 port 被佔就 WARN 並記 port-busy，照樣開波；沒被佔或不是本波的不吵
+sh: 0: getcwd() failed: No such file or directory
+ok 948 dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
+sh: 0: getcwd() failed: No such file or directory
+ok 949 dk-guard 存在且可執行
+ok 950 AC1 ① git push 任何形式都拒絕，替代做法是合併由領導做
+ok 951 AC1 ② git reset --hard、git clean 拒絕
+ok 952 AC1 ③ git branch -d／-D／--delete 拒絕
+ok 953 AC1 ④ git stash（list、show 以外）、checkout .、restore .、checkout --、restore <路徑> 拒絕
+ok 954 AC1 ⑤ rm 同時帶遞迴與強制旗標（任意順序與合寫）拒絕
+ok 955 AC1 ⑥ rm 的參數含未加引號萬用字元或命令替換（引號內也算）拒絕
+ok 956 AC1 ⑦ pnpm deploy、pnpm cp 拒絕
+ok 957 AC2 必須放行的指令
+ok 958 AC2 依 ; && || | 換行切段，每段去掉 VAR= 與 sudo／command／env 前綴
+ok 959 AC2 git 的全域選項（-C、-c）之後才是子指令
+ok 960 AC2 bash -c／sh -c 的字串遞迴判一層
+ok 961 AC2 heredoc 的內容不當指令判
+ok 962 AC2 長的多位元組引號字串（大段 commit 訊息）照樣切對段
+ok 963 審查 I2：$( … ) 內的 heredoc 內文與引號不影響括號配對（不成對的 ) 與奇數個 " 不誤擋）
+ok 964 審查 I3：shell 保留字與包裝指令（do then else elif if while until ! time nohup exec timeout）之後的指令照判
+ok 965 AC2 註解不當指令判
+ok 966 AC2 失敗放行：stdin 不是 JSON、沒有 .tool_input.command
+ok 967 AC2 失敗放行：沒有 jq 時 exit 0
+ok 968 AC2 DK_ROOT 指向不存在的目錄或沒設時，內建清單照常判
+ok 969 AC3 DK_GUARD_DENY_RE 設了，命中任一段（去掉前綴後）就拒絕，樣式名寫專案自訂
+ok 970 AC3 DK_GUARD_DENY_RE 空字串（出廠值）不影響判定；兩份 settings 都有這一鍵
+ok 971 AC3 DK_GUARD_DENY_RE 是壞的 ERE 時失敗放行（內建清單照常）
+ok 972 AC3 繼承來的 DK_GUARD_DENY_RE 環境變數不算，只看 settings.env
+ok 973 AC5 授權檔與檔頭註解
+ok 974 審查 Minor 3：檔頭不再寫過期的 acceptEdits，寫實際的 --permission-mode auto
+ok 975 metrics AC4 拒絕 git push 後 guard.log 恰一行、符合式子、樣式名是 git push、代理名取自 DK_AGENT
+ok 976 metrics AC4 DK_AGENT 空時代理名寫 ?；樣式名含空白取到行尾；每次拒絕追加一行
+ok 977 metrics AC4 專案自訂樣式也記，樣式名是專案自訂
+ok 978 metrics AC4 放行 git status 不產生 guard.log
+ok 979 metrics AC4 DK_TASK_DIR 空（雜務員工）不寫任何東西
+ok 980 metrics AC4 DK_TASK_DIR 指向不存在的路徑：仍 exit 2、stderr 不變、不建出目錄
+ok 981 metrics AC4 DK_TASK_DIR 指向普通檔案：不寫也不報錯
+ok 982 metrics AC4 追加失敗（guard.log 是目錄）：仍 exit 2、stderr 只有原本那一行
+ok 983 metrics AC4 追加失敗（任務目錄唯讀）：仍 exit 2、stderr 只有原本那一行
+ok 984 夾具與來源逐位元組相同（原樣複製）
+sh: 0: getcwd() failed: No such file or directory
+ok 985 AC1 五節標題逐字、依序；時間節原樣附上 dk-timeline
+sh: 0: getcwd() failed: No such file or directory
+ok 986 AC1 highfix：額度 2、送不到 1、波 2 個、逐波 verdict 2 條、整枝評議 1 條
+sh: 0: getcwd() failed: No such file or directory
+ok 987 AC1 flowgap：limit 2、整波逾時 1、送不到 2、波 4 個、測試紅 1、逐波 verdict 6 條
+sh: 0: getcwd() failed: No such file or directory
+ok 988 AC1 tasktab：limit 1、逾時熔斷 2（含 quota?）、三大類逾時 0、波 4 個
+sh: 0: getcwd() failed: No such file or directory
+ok 989 AC1 autofinish：守望死 1、自主裁定 5、波 1 審查 2 輪 Important 1、自由文字的 auto-declined 不算
+sh: 0: getcwd() failed: No such file or directory
+ok 990 AC2 錨定：自由文字與式子對不上的行都不計
+sh: 0: getcwd() failed: No such file or directory
+ok 991 AC2 Important 條數：依 / 切段、只看首條 verdict；skipped 不計
+sh: 0: getcwd() failed: No such file or directory
+ok 992 AC2 修復波：Important>0 的整枝評議之後開的波才算；自動合併被 auto-declined 擋下
+sh: 0: getcwd() failed: No such file or directory
+ok 993 AC2 沒有 process.md 的任務一列 —；非 UTF-8 位元組與空行不報錯
+sh: 0: getcwd() failed: No such file or directory
+ok 994 AC2 計畫審查：逐輪列出 brloop 的輪計算與走勢；沒有 brief-review 行印 —
+sh: 0: getcwd() failed: No such file or directory
+ok 995 AC1 guard.log：存在印行數並逐樣式列次數
+sh: 0: getcwd() failed: No such file or directory
+ok 996 AC3 --all 跨兩個 .dkbo/：列數＝兩邊任務數和、limit 相加、專案欄兩個 basename
+sh: 0: getcwd() failed: No such file or directory
+ok 997 AC3 引數目錄不存在或沒有 tasks/：exit 1 點名、stdout 沒有表頭
+sh: 0: getcwd() failed: No such file or directory
+ok 998 AC3 唯讀：跑完前後 find -newer 標記檔為空
+sh: 0: getcwd() failed: No such file or directory
+ok 999 用法與引數：找不到任務 exit 1、多餘引數與未知選項 exit 2、dk-timeline 失敗不拖垮
+sh: 0: getcwd() failed: No such file or directory
+ok 1000 省略任務時取目前綁定的任務（DK_TASK_DIR）
+sh: 0: getcwd() failed: No such file or directory

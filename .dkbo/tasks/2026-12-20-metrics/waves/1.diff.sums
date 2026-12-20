@@ -1,0 +1,15 @@
+main	.dkbo/README.md	376032836113349
+main	.dkbo/bin/dk-metrics	299516282216297
+main	.dkbo/hooks/dk-guard	34331811304808
+main	.dkbo/skills/run/SKILL.md	31178032759378
+main	CHANGELOG.md	125375583017758
+main	README.en.md	40223680943833
+main	README.md	3493621743383
+main	tests/fixtures/README.md	22644935803283
+main	tests/fixtures/autofinish-process.md	232300034212370
+main	tests/fixtures/flowgap-messages.log	7155714094751
+main	tests/fixtures/highfix-messages.log	38946217341449
+main	tests/fixtures/tasktab-process.md	304055974714433
+main	tests/unit/25_docs_policy.bats	42601540472401
+main	tests/unit/40_guard.bats	3440590263548
+main	tests/unit/41_metrics.bats	237304602413600

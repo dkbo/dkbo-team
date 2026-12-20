@@ -1,0 +1,19 @@
+2026-12-20T17:59 metrics-reviewer-p1 -> leader-metrics [DONE] brief-review: 要改 3 處，見 report
+2026-12-20T18:00 leader-metrics -> metrics-reviewer-p1 [TASK] 第 2 輪複看：brief 已依你第 1 輪 3 處必改與 Minor 2–6 改過。整份 request 與 brief 從頭重讀（不只看改過處），核對修法有沒有引出新問題；報告寫到 state/reviewer-p1.r2.report.md，格式同第 1 輪，完成後 [DONE] brief-review r2。
+2026-12-20T18:00 leader-metrics [ACK]
+2026-12-20T18:01 metrics-reviewer-p1 -> leader-metrics [DONE] brief-review r2: 可以開工，見 state/reviewer-p1.r2.report.md
+2026-12-20T18:01 leader-metrics [ACK]
+2026-12-20T21:09 metrics-backend-guard -> leader-metrics [DONE] backend-guard AC4：dk-guard 拒絕時追加 guard.log，40_guard 35 條全綠，見 state/backend-guard.report.md
+2026-12-20T21:10 metrics-backend-guard -> metrics-backend-docs [DONE] backend-guard AC4：dk-guard 拒絕時追加 guard.log，40_guard 35 條全綠，見 state/backend-guard.report.md
+2026-12-20T21:22 metrics-backend-metrics -> leader-metrics [DONE] dk-metrics 單一任務與 --all、四夾具、41_metrics 17 條全綠；shellcheck 零警告、全套 1000/1000；--all 實跑輸出見 state/backend-metrics.report.md
+2026-12-20T21:22 metrics-backend-metrics -> metrics-backend-docs [DONE] dk-metrics 單一任務與 --all、四夾具、41_metrics 17 條全綠；shellcheck 零警告、全套 1000/1000；--all 實跑輸出見 state/backend-metrics.report.md
+2026-12-20T21:31 metrics-backend-docs -> leader-metrics [DONE] backend-docs AC5：三份 README、run SKILL、CHANGELOG 完成；全套 1000/1000 綠，見 state/backend-docs.report.md
+2026-12-20T21:31 leader-metrics [ACK]
+2026-12-20T21:37 metrics-reviewer-a -> leader-metrics [DONE] review 波 1: Important 0 條，Minor 7 條（皆可留；Minor 1 總表波審查輪含整枝評議需裁定），見 report
+2026-12-20T21:58 metrics-backend-metrics -> leader-metrics [DONE] 波2 修復完成：--all 波審查輪／Important 只算逐波（flowgap 6 輪）；41 全 18 綠、整套 1001 綠、shellcheck 零警告。見 state/backend-metrics.report.md
+2026-12-20T21:59 leader-metrics [ACK]
+2026-12-20T22:01 metrics-reviewer-a -> leader-metrics [DONE] review 波 2: Important 0 條，見 report（--all 口徑實測舊 7/3→新 6/1，Minor 2 條皆測試寫法可留）
+2026-12-20T22:01 leader-metrics [ACK]
+2026-12-20T22:18 metrics-backend-docs -> leader-metrics [DONE] backend-docs 波2：CHANGELOG 測試條數改為實跑 1001（+195），全套 1001/1001 綠。另為夾具進版控，25_docs_policy 加窄豁免，見 report 疑慮
+2026-12-20T22:18 leader-metrics [ACK]
+2026-12-20T22:26 leader-metrics [ACK]
