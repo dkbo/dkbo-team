@@ -1,0 +1,401 @@
+# 計畫審查改成收斂迴圈 — wave 2 since e94a211 — 2026-12-20T19:10
+# files changed: 8 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/README.md                           |  2 +-
+ .dkbo/bin/dk-brief-review                 | 12 +++++---
+ .dkbo/lib/review.sh                       | 14 +++++++--
+ .dkbo/skills/plan/SKILL.md                |  4 +--
+ .dkbo/templates/brief-reviewer-recheck.md |  2 +-
+ CHANGELOG.md                              |  4 +--
+ tests/unit/25_docs_policy.bats            |  9 ++++++
+ tests/unit/28_brief_review.bats           | 48 +++++++++++++++++++++++++++----
+ 8 files changed, 78 insertions(+), 17 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/README.md b/.dkbo/README.md
+index be7dc15..401614e 100644
+--- a/.dkbo/README.md
++++ b/.dkbo/README.md
+@@ -52,21 +52,21 @@ leader
+ ```bash
+ .dkbo/bin/dk-whoami            # leader
+ .dkbo/bin/dk-version           # dkbo 0.21.0
+ ls -l .claude/skills .agents/skills | grep dkbo   # 十個 symlink
+ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+ ```
+ 
+ ## 日常使用
+ 沒叫 skill 時，dkbo 不會啟動 —— 在專案裡開一個 session 就是一個普通的 session。要用才叫：斜線指令只有 claude 有，領導若是 codex 或 agy（`DK_LEADER_KIND`），沒有斜線指令可打，改指名對應的 SKILL.md：`.dkbo/skills/plan/SKILL.md`、`.dkbo/skills/run/SKILL.md`、`.dkbo/skills/brain/SKILL.md`。
+ - 開任務：`/dkbo-plan`，然後說「開任務 login，顯示名『使用者登入』，需求是…」。它會寫 `request.md`、`brief.md`，`dk-brief-check` 過了才進入審查；接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief，領導改完 brief 就請**同一位** reviewer 續看（`dk-brief-review --recheck`），必改為 0 才放行、上限 4 輪、到上限由你決定，才把三份（需求原文、brief、裁定摘要）給你確認（關卡①）後停下來；你確認完叫 `/dkbo-run` 開始分波派工，開跑後不再停下來問你（員工升報由領導自己裁定，記 `ruling: [自主]`），結案時給你 report 拍板（關卡③），裡面列出這些自主裁定供你複核。
+-- 計畫審查收斂迴圈：第 1 輪派人後記 process `brief-review round 1 <別名…>`，每一輪各記一條 round 行、每位 reviewer 各寫一份該輪報告（第 1 輪 `state/reviewer-<別名>.report.md`，第 N 輪 `state/reviewer-<別名>.r<N>.report.md`，不覆寫上一輪）。必改數以報告 `## 結論` 為準（`可以開工` 是 0、`要改 N 處` 是 N），**0 只能來自報告**：沒有報告時才看 verdict 的 `要改 N 處` 回退值，verdict 只能讓數字變多、不能變少，寫 `ok` 或 `可以開工` 但沒有報告的那一輪算略過。領導改完 brief 跑 `dk-brief-review --recheck`：pane 還在就送 `[TASK] 第 N 輪複看` 請**同一位**續看（不重開、不關 pane；續看的 reviewer 每輪整份 request 與 brief 重讀，不只看改過的段落），pane 不在才派同 kind 的人替補（kind 熔斷時用 `--recheck --kinds <k>`）。`dk-task-new <short> --gate1` 用機械方式擋：該輪還沒裁定、沒收斂、結案方式不合法都過不了關卡，領導不能提前喊停；`brief-review skipped:` 蓋不過最後一個有效輪的必改，一個有效輪都沒有（kind 全熔斷）時才等同不審放行——此時等額度回來，或 `dk-task-close --abandon`。收斂後再開的輪照樣要收斂。上限 4 個有效輪，到上限仍有必改，領導停下來把走勢（如 `必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2`）給你看，你三選一：照現狀開工（`dk-task-new <short> --gate1 --over-cap "<你的原話>"`）、再審一輪（`dk-brief-review --recheck --over-cap "<原話>"`）、放棄（`dk-task-close --abandon`）；兩種 `--over-cap` 都記 `brief-review over-cap: <原話>`，原話不得含換行、`"`、`$`、反引號、反斜線。走勢是各輪每位 reviewer 必改數的總和：兩位抓到同一件事會算兩次，收斂只看是不是 0。別名池 p1–p12，用完時用 `--kinds` 少派幾個 kind，或 `--abandon`／交人決定。計畫審查迴圈裡 `DK_REVIEW_MIN` 要等該輪全員交，不適用達人數就走。`--recheck` 有人送不出（pane 在 `.panes` 但 agent 已不在）時，已送出者的 round 行仍會記，再報錯；要先 `dk-wave-close --agent <agent>` 關掉它，並**盡快**用不帶 `--recheck` 的 `dk-brief-review` 補派——這段時間差裡已送出的人若先交完報告，補派會被「先記 verdict」擋下。
++- 計畫審查收斂迴圈：第 1 輪派人後記 process `brief-review round 1 <別名…>`，每一輪各記一條 round 行、每位 reviewer 各寫一份該輪報告（第 1 輪 `state/reviewer-<別名>.report.md`，第 N 輪 `state/reviewer-<別名>.r<N>.report.md`，不覆寫上一輪）。必改數以報告 `## 結論` 為準（`可以開工` 是 0、`要改 N 處` 是 N），**0 只能來自報告**：沒有報告時才看 verdict 的 `要改 N 處` 回退值，verdict 只能讓數字變多、不能變少，寫 `ok` 或 `可以開工` 但沒有報告的那一輪算略過。領導改完 brief 跑 `dk-brief-review --recheck`：pane 還在就送 `[TASK] 第 N 輪複看` 請**同一位**續看（不重開、不關 pane；續看的 reviewer 每輪整份 request 與 brief 重讀，不只看改過的段落），pane 不在才派同 kind 的人替補（kind 熔斷時用 `--recheck --kinds <k>`）。`dk-task-new <short> --gate1` 用機械方式擋：該輪還沒裁定、沒收斂、結案方式不合法都過不了關卡，領導不能提前喊停；`brief-review skipped:` 蓋不過最後一個有效輪的必改，一個有效輪都沒有（kind 全熔斷）時才等同不審放行——此時等額度回來，或 `dk-task-close --abandon`。收斂後動到必改等級的內容，照樣 `--recheck` 再審一輪（腳本在已收斂時也放行，輸出提示「已收斂，這一輪是收斂後的再審」），新開的那一輪照樣要收斂。上限 4 個有效輪，到上限仍有必改，領導停下來把走勢（如 `必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2`）給你看，你三選一：照現狀開工（`dk-task-new <short> --gate1 --over-cap "<你的原話>"`）、再審一輪（`dk-brief-review --recheck --over-cap "<原話>"`）、放棄（`dk-task-close --abandon`）；兩種 `--over-cap` 都記 `brief-review over-cap: <原話>`，原話不得含換行、`"`、`$`、反引號、反斜線。走勢是各輪每位 reviewer 必改數的總和：兩位抓到同一件事會算兩次，收斂只看是不是 0。別名池 p1–p12，用完時用 `--kinds` 少派幾個 kind，或 `--abandon`／交人決定。計畫審查迴圈裡 `DK_REVIEW_MIN` 要等該輪全員交，不適用達人數就走。`--recheck` 有人送不出（pane 在 `.panes` 但 agent 已不在）時，已送出者的 round 行仍會記，再報錯；要先 `dk-wave-close --agent <agent>` 關掉它，並**盡快**用不帶 `--recheck` 的 `dk-brief-review` 補派——這段時間差裡已送出的人若先交完報告，補派會被「先記 verdict」擋下。
+ - 交棒（0.11.0 起）：`dk-task-new` 只建任務資料夾，不切 worktree、不開 tab——計畫完可能不做，不先付那些成本。你叫 `/dkbo-run` 的那一刻，`dk-leader <short> --run` 才把任務「實體化」：對 `settings.env` 的 `DK_REPOS` 每個 repo 各切一個 `dk/<short>` 的 worktree、跑一次 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它並記 process）開一個 label `dk/<short>` 的任務根 tab，並在它的根 pane 起一位執行領導交棒——你這個 session 的任務就結束了，員工格子從此填在那個 tab，你的 session 可以空出來開下一個 `/dkbo-plan`。單 repo 專案（`DK_REPOS` 是空字串）一樣走開 tab 與交棒，只是只切一個 worktree。任何一步在 agent 起來之前失敗都會整組 rollback（worktree、分支、tab、`.task.env`），重跑 `--run` 是幂等的。
+ - 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它評估後派一位員工或給你三選一，不自己動手。
+ - 領導失憶：在領導 pane `/clear`，然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）。
+ - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
+ - 想知道時間花在哪：`.dkbo/bin/dk-timeline [<任務>]` 從 process.md 算出每波開了多久、dev 多久、審查多久，印一張 markdown 表。只讀、零 token；結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段。
+ - 給 dashboard 讀：`.dkbo/bin/dk-status --json [<任務>]` 唯讀輸出任務記憶的 JSON，schema 見 `.dkbo/status-schema.md`；細節見下方「給 dashboard 讀的 JSON」。
+ - 新角色：`/dkbo-add-role`。
+ - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
+ - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
+ - 波中改 brief：`dk-wave-open <N> --refresh` 依當下 brief 重產第 N 波所有成員的切片並重算整波逾時，不動 base、不重派；改完再 `dk-msg <員工> "[TASK] 重讀切片"`。
+diff --git a/.dkbo/bin/dk-brief-review b/.dkbo/bin/dk-brief-review
+index a0cea2a..3b764f8 100755
+--- a/.dkbo/bin/dk-brief-review
++++ b/.dkbo/bin/dk-brief-review
+@@ -106,39 +106,43 @@ if [ "$recheck" = 0 ]; then
+   new=$(spawn_new "$use" "$aliases" "$n")
+   [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+   dk_process "brief-review round $n${members}$new"
+   exit 0
+ fi
+ 
+ # --recheck：開第 N+1 輪
+ [ -n "$rounds" ] || dk_die "還沒有第 1 輪：先不帶 --recheck 跑 dk-brief-review"
+ lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=${lr#* * }
+ dec=$(dk_brief_decisions "$dir" "$n")
+-printf '%s\n' "$dec" | grep -q '^\(verdict\|skipped\)' \
++printf '%s\n' "$dec" | grep -Eq '^(verdict|skipped)' \
+   || dk_die "第 $n 輪還沒裁定：等該輪全員交報告或確定失敗，先記一條只交代第 $n 輪 reviewer 的 dk-process \"brief-review verdict …\"，再 --recheck"
+ trend=$(dk_brief_trend "$dir")
+-[ "$converged" = 0 ] || dk_die "已收斂，不用複看（${trend:-沒有有效輪}）—— 逐個 dk-wave-close --agent 關掉 reviewer pane，走關卡①"
+-if [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
++# 已收斂也放行：收斂後動到必改等級的內容要再審一輪（不用雜湊判 brief 改過沒，靠領導自律）；上限只對未收斂生效
++if [ "$converged" = 1 ]; then
++  [ "$overcap" = 0 ] || dk_die "已收斂（${trend:-沒有有效輪}），不用 --over-cap；收斂後要再審直接 --recheck"
++  echo "dk-brief-review: 已收斂，這一輪是收斂後的再審（${trend:-沒有有效輪}）" >&2
++elif [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
+   [ "$overcap" = 1 ] || dk_die "第 $n 輪仍未收斂。$(dk_brief_cap_msg "$trend")"
+ else
+   [ "$overcap" = 0 ] || dk_die "只有 $nvalid 個有效輪，未到上限，不用 --over-cap，直接 --recheck"
+ fi
+ m=$((n + 1))
+ [ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 送派全失敗也保留：人的決定已經做了
+ 
+ sent=""; failed=""; need=""; errf=$(mktemp); trap 'rm -f "$errf"' EXIT
+ for a in $members; do
+   agent="$DK_SHORT-reviewer-$a"
+   if awk -v n="$agent" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then
+     slice=$(render_recheck "$a" "$m")
+     # 前景送才拿得到回傳碼（領導對 .panes 成員的 [TASK] 預設背景送、恆回 0）。dk-msg 送達時重新武裝守望的逾時。
+-    if DK_MSG_BG=1 "$DK_ROOT/bin/dk-msg" "$agent" "[TASK] 第 $m 輪複看，見 $slice" 2>"$errf"; then sent="$sent $a"
++    # 內文寫任務目錄內的相對路徑：絕對路徑在深的專案裡會撞 dk-msg 的 200 字上限，被誤判成送不出
++    if DK_MSG_BG=1 "$DK_ROOT/bin/dk-msg" "$agent" "[TASK] 第 $m 輪複看，見 ${slice#"$dir"/}" 2>"$errf"; then sent="$sent $a"
+     else failed="$failed $a"; fi
+     # dk-msg 的「brief.md 比切片新、先 dk-wave-open --refresh」在續看時必然出現且指錯路：濾掉、換一句對的
+     if grep -q '員工讀的是舊切片' "$errf"; then echo "dk-brief-review: brief 已改過，續看切片是 r$m 檔（$slice）" >&2; fi
+     grep -v '員工讀的是舊切片' "$errf" >&2 || true
+   else
+     k=""
+     for tok in $(dk_review_prev brief-review); do
+       [ "${tok%%(*}" = "$agent" ] || continue
+       k=${tok#*\(}; k=${k%)}; k=${k%%,*}
+     done
+diff --git a/.dkbo/lib/review.sh b/.dkbo/lib/review.sh
+index 48874c2..9c03814 100644
+--- a/.dkbo/lib/review.sh
++++ b/.dkbo/lib/review.sh
+@@ -103,34 +103,44 @@ dk_brief_events() { # DIR → 每條 brief-review 行一列 "<輪> <類型> <bri
+     else if (t == "skipped:") t = "skipped"
+     else if (t == "over-cap:") t = "over-cap"
+     else t = "other"
+     print (cur ? cur : 1), t, rest
+   }' "$p"
+ }
+ 
+ dk_brief_members() { # DIR → 每輪一列 "<N> <別名…>"，N 遞增；一輪都沒有就不印
+   # 第 1 輪沒有 round 1 行（舊制）時，成員取第一條 round 行之前最後一條 spawned 名單。例外：舊制任務
+   # --recheck 派替補時，替補的 spawned 行緊接在 round 2 行之前、名單已含替補 —— 那一條屬於第 2 輪，
+-  # 改取它前一條 spawned。
++  # 改取它前一條 spawned。只有三件事都成立才算替補：那條 spawned 比前一條多出的別名全在 round 行裡、
++  # 都不在前一條 spawned 裡，而且前一條 spawned 裡沒出現在 round 行的人（被替補者）不少於新增的人數。
++  # 舊制 verdict 後補派、還沒裁定就 --recheck（全員續看、沒人被替補）不符合第三條，補派的人仍算第 1 輪。
+   dk_brief_events "$1" | awk '
+     function aliases(s,   out, i, n, tok, a) {
+       n = split(s, tok, " "); out = ""
+       for (i = 1; i <= n; i++) if (match(tok[i], /reviewer-p[0-9]+/)) {
+         a = substr(tok[i], RSTART + 9, RLENGTH - 9); out = out " " a
+       }
+       return out
+     }
++    function has(list, a) { return index(list " ", " " a " ") > 0 }
++    function replaced(prev, cur, rl,   tok, i, n, add, gone) { # cur 比 prev 多出的人是替補嗎
++      n = split(cur, tok, " "); add = 0
++      for (i = 1; i <= n; i++) if (!has(prev, tok[i])) { if (!has(rl, tok[i])) return 0; add++ }
++      n = split(prev, tok, " "); gone = 0
++      for (i = 1; i <= n; i++) if (!has(rl, tok[i])) gone++
++      return add > 0 && gone >= add
++    }
+     $2 == "round" {
+       n = $4 + 0; m = ""; for (i = 5; i <= NF; i++) m = m " " $i
+       if (!(n in mem)) ord[++k] = n
+       mem[n] = m
+-      if (!first) { first = n; if (n >= 2 && lastsp) sp = prevsp }
++      if (!first) { first = n; if (n >= 2 && lastsp && replaced(prevsp, sp, m)) sp = prevsp }
+       lastsp = 0; next
+     }
+     $2 == "spawned" && !first { prevsp = sp; sp = aliases($0); lastsp = 1; next }
+     { lastsp = 0 }
+     END {
+       if (!(1 in mem) && sp != "") { mem[1] = sp; ord[++k] = 1 }
+       for (i = 1; i <= k; i++) for (j = i + 1; j <= k; j++) if (ord[j] < ord[i]) { t = ord[i]; ord[i] = ord[j]; ord[j] = t }
+       for (i = 1; i <= k; i++) if (mem[ord[i]] != "") print ord[i] mem[ord[i]]
+     }'
+ }
+diff --git a/.dkbo/skills/plan/SKILL.md b/.dkbo/skills/plan/SKILL.md
+index 48e16b1..8b86deb 100644
+--- a/.dkbo/skills/plan/SKILL.md
++++ b/.dkbo/skills/plan/SKILL.md
+@@ -5,16 +5,16 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指
+ # dkbo 計畫
+ 
+ 先讀 `.dkbo/LEADER.md`，再照本篇。
+ 
+ ## 開任務
+ 1. `dk-task-new <short> "<顯示名>" [--from <檔>]`。它**只建任務資料夾**：不切 worktree、不開 tab（`.task.env` 的 `DK_WORKTREE`／`DK_BASE`／`DK_TASK_TAB` 是空的，brief 標頭寫「交棒時建立」），那些延到 `/dkbo-run` 的 `dk-leader <short> --run` 才做 —— 計畫完可能不做，不先付成本。計畫階段你就是領導，reviewer 填在你的 workspace 右側。
+ 2. 寫 `request.md`：把人講的原話**逐字**抄進去，不摘要、不改寫。有外部文件就把相關段落整段貼進來（連結會死）。`--from` 指到真的檔案時它已經幫你複製好了。
+ 3. 寫 `brief.md`：目標 ≤3 行、驗收標準、檔案所有權（成員範圍不得重疊）、共用契約擁有者、波次表。波次表一列一位成員（標難度 S/M/L；**S 只給純機械的工作**：i18n key、改數字或字串、照指定內容貼上，碰到邏輯、閘或規則文件至少 M），審查欄只填在該波第一列，三種寫法：`預設`（用 settings.env 的 kind）、`skip: <理由>`（純文件波）、`kinds: <k1> [k2] [k3]`（指定 1–3 個 kind 當第二、三意見）。成員欄填 `<角色>[-<別名>]`（即 state 檔名，不含任務短名），可改欄以逗號分隔 glob，`dir/**` 代表整棵子樹。qa 沒有要改的檔就在可改欄寫 `—`（腳本與截圖放 scratchpad），不要劃一個「占位、不得寫入」的 glob：所有權閘只看 glob，擋不住照它寫進 worktree 的人，`dk-brief-check` 會 FAIL。型態欄寫 `待命` 給「只修 qa 回報的 BUG」的成員：它要等 qa 驗完才交得了件，不算進 dev 聚合。**排波看最重的那位**：一波的長度由它決定。同波 dev 的檔位與 AC 數差很多時，檔案切得開、接口能寫進共用契約就拆人（同角色拆出的兩位之間要有契約）；主題這類全站打底、其他工作疊在上面的改成分兩波。有 plan 檔時不重寫內容，只對應驗收、劃所有權、把 task 分組成波。
+ 4. `dk-brief-check`（機械閘，零 token）。FAIL 就修 brief 重跑；WARN（一波 dev 超過 tab 1 格數、同波 dev 工作量不均、同角色拆人卻沒有彼此的契約）照上一步的原則決定拆人、分波，或記 ruling 說明為什麼照舊。
+ 5. `dk-brief-review`（AI 閘，收斂迴圈）：派 2–3 個 kind 讀 request 與 brief。它自己會先跑一次 `dk-brief-check`，沒過就不派人。派完結束這個 turn，等 reviewer 的 `[DONE]`。**每一輪等該輪全員**交報告或確定失敗才記 verdict（迴圈裡 `DK_REVIEW_MIN` 不是「達人數就走」，早記省不了時間）；有人沒交就失敗（撞額度、逾時）先在同一輪補派 `dk-brief-review --kinds <k>`（拿下一個別名、名單累加、不關已在的 reviewer），不要先記 skipped 的 verdict。收齊後記一條只交代該輪 reviewer 的 verdict，結論逐字照抄報告：`dk-process "brief-review verdict p1: 可以開工 / p2: 要改 2 處"`（`可以開工`／`要改 N 處`）。晚到的 reviewer 算在它被派的那一輪，它的報告有必改就是那一輪沒收斂，不得只併進 brief 補一行 verdict 就過。
+-6. 必改不為 0：採納的意見改進 brief（有爭議或意見矛盾時以需求原文為準並記 `ruling:`，格式見 `.dkbo/LEADER.md`），**重跑 `dk-brief-check`**（改所有權很容易改出重疊），**不關 reviewer 的 pane**（收斂前也不要試跑 `--gate1`），跑 `dk-brief-review --recheck` 請同一位整份重讀（pane 不在了它會派同 kind 的人替補），回第 5 步收下一輪。某一輪必改為 0 才逐個關掉 reviewer：`dk-wave-close --agent <任務短名>-reviewer-p1`，走第 7 步；收斂之後只准併 Minor 與寫入結案方式，動到必改等級的內容要再 `--recheck` 一輪。第 4 輪仍有必改就停下來把每輪必改數的走勢給人看，由人決定：照現狀開工 → 把原話給人看過後關 pane、`--gate1 --over-cap "<原話>"`；再審一輪 → `dk-brief-review --recheck --over-cap "<原話>"`；不做 → `dk-task-close --abandon`。你不得自己判斷「夠了」，`--gate1` 會擋。
+-7. 關卡①：把 `request.md`、`brief.md` 與裁定摘要三份給人確認。只給 brief 的話，人看不出你有沒有從一開始就聽錯 —— 而那正是 reviewer 結構上抓不到的那一類錯。同時請人決定**結案方式**：`等人`（預設，做完停在關卡③）、`自動合併`、`自動合併並關 tab`；選自動的話，自主裁定是事後複核，且只有乾淨跑完的任務才會自動合併（每波審查全 ok、沒有跳過、測試一次就綠、結波後沒有手動 commit、開工後主分支沒動），其餘一律退回等人。把人的決定寫進 brief 標頭的 `結案方式：` 那一行，人點頭後執行 `dk-task-new <short> --gate1`（它會檢查計畫審查的結果、裁定有沒有交代每一位 reviewer、reviewer pane 有沒有關乾淨，然後記 process、INDEX 改 running）。
++6. 必改不為 0：採納的意見改進 brief（有爭議或意見矛盾時以需求原文為準並記 `ruling:`，格式見 `.dkbo/LEADER.md`），**重跑 `dk-brief-check`**（改所有權很容易改出重疊），**不關 reviewer 的 pane**（收斂前也不要試跑 `--gate1`），跑 `dk-brief-review --recheck` 請同一位整份重讀（pane 不在了它會派同 kind 的人替補），回第 5 步收下一輪。某一輪必改為 0 才逐個關掉 reviewer：`dk-wave-close --agent <任務短名>-reviewer-p1`，走第 7 步；收斂之後只准併 Minor 與寫入結案方式，動到必改等級的內容要再 `--recheck` 一輪（已收斂也放行，新的一輪照樣要收斂）。第 4 輪仍有必改就停下來把每輪必改數的走勢給人看，由人決定：照現狀開工 → 把原話給人看過後關 pane、`--gate1 --over-cap "<原話>"`；再審一輪 → `dk-brief-review --recheck --over-cap "<原話>"`；不做 → `dk-task-close --abandon`。你不得自己判斷「夠了」，`--gate1` 會擋。
++7. 關卡①：把 `request.md`、`brief.md` 與裁定摘要三份給人確認。只給 brief 的話，人看不出你有沒有從一開始就聽錯 —— 而那正是 reviewer 結構上抓不到的那一類錯。同時請人決定**結案方式**：`等人`（預設，做完停在關卡③）、`自動合併`、`自動合併並關 tab`；選自動的話，自主裁定是事後複核，且只有乾淨跑完的任務才會自動合併（每波審查全 ok、沒有跳過、測試一次就綠、結波後沒有手動 commit、開工後主分支沒動），其餘一律退回等人。把人的決定寫進 brief 標頭的 `結案方式：` 那一行，人點頭後執行 `dk-task-new <short> --gate1`（它會檢查計畫審查的結果（未結束的一輪、未收斂都擋）、裁定有沒有交代每一位 reviewer、reviewer pane 有沒有關乾淨，然後記 process、INDEX 改 running）。
+ 
+ ## 做完就停
+ 計畫完決定不做：`dk-task-close --abandon "<原因>"`。這時什麼都還沒切，它只標 INDEX、commit 記憶、清掉綁定。
+ 關卡①過了、`--gate1` 記完，這個階段就結束。告訴人「brief 已定案，要開始跑波叫 `/dkbo-run`（`.dkbo/skills/run/SKILL.md`）」，然後結束這個 turn。不要自己接著 `dk-wave-open`。
+diff --git a/.dkbo/templates/brief-reviewer-recheck.md b/.dkbo/templates/brief-reviewer-recheck.md
+index 69d738a..d29c722 100644
+--- a/.dkbo/templates/brief-reviewer-recheck.md
++++ b/.dkbo/templates/brief-reviewer-recheck.md
+@@ -1,17 +1,17 @@
+ # {{DISPLAY}} — 計畫審查第 {{ROUND}} 輪（複看切片）
+ 這是計畫審查的**第 {{ROUND}} 輪**。前幾輪的 reviewer 提了必改，領導已依那些意見改過 brief，
+ 現在請你再審一次。你審的仍是**還沒開工的計畫**，不是程式碼。只讀、不改任何檔（包含 brief）、
+ 不派工、不寫程式。意見只給領導（dk-msg leader），不要直接對任何人說。
+ 
+ ## 怎麼讀（順序是刻意的）
+-1. **整份 request 與 brief 從頭讀**，不只看改過的段落，也不只核對你上一輪的清單 ——
++1. **整份 request 與 brief 從頭讀**，不只看改過的段落，也不只核對上一輪的清單（你是替補的話是前一位的）——
+    修一處常在別處引出新問題，只看 diff 的人抓不到
+    - 需求原文 {{REQUEST}}
+    - brief {{BRIEF}}
+ 2. 照下面的格式把前四段寫完，**寫完之後**才讀前幾輪的報告，逐條核對每條必改的修法
+    有沒有在別處引出新問題（新問題照樣算進必改）：
+ {{PREV}}
+ 
+ ## 全域約束（全文）
+ {{CONSTRAINTS}}
+ 
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f3c117c..c317b07 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -3,27 +3,27 @@
+ ## Unreleased
+ 
+ - feat(kinds): Haiku 5.5（2026-10-07 發布，第一個有 effort 的 Haiku）進 S 檔：frontend、backend 的 S 由 `sonnet/medium` 改 `haiku/medium`，it 的 S 由 `sonnet/medium` 改 `haiku/high`（多步驟終端操作）。`kinds/claude.sh` 的 `KIND_MODEL_EFFORTS` 加上 `haiku:low,medium,high,xhigh,max`；`KIND_DEFAULT_TIERS` 不動。qa、pm、reviewer 是抓錯的關卡，不換；M 檔不用 haiku。依據（註解在 `kinds/claude.sh`）：AA 的 haiku/medium 34 分 $0.05、haiku/high 38 分 $0.08，對 sonnet/medium 41 分 $0.48；FrontierCode medium ≈ high；但 TTFT 13–28s，牆鐘不比 sonnet/medium 快。**沒有實跑數據**，品質出問題退回 `sonnet/medium` 並記 `trial:` 行。
+ - test: `03_kinds` 的「未知 model」改用 `fable/low`（haiku 現在是合法 model）；`11_chore` 的 frontend S 檔期望值改成 `--model haiku --effort medium`。
+ - feat(guard): 新增員工 guard。`hooks/dk-guard` 是 PreToolUse hook，讀 stdin 的 JSON、取 `.tool_input.command`，把已知會讓 claude 員工停在權限審批的指令當場拒絕（exit 2，訊息一行、以 `dkbo guard: 已擋下` 開頭並附替代做法）：`git push`、`git reset --hard`、`git clean`、刪分支、`git stash` 與還原整批檔案、`rm -rf`、帶萬用字元或 `$(…)` 的 `rm`、`pnpm deploy`／`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段、去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 shell 保留字（`if`、`then`、`else`、`elif`、`do`、`while`、`until`、`!`）前綴，只看指令字與參數，引號內的字樣不誤擋；`bash -c`／`sh -c` 遞迴判一層；`$( … )` 與 heredoc 內文（如 `git commit -m "$(cat <<'EOF' … EOF)"`）照 shell 規則走，內文裡不成對的括號與引號不會誤擋。失敗放行（stdin 不是 JSON、沒有 jq 時整個放行；讀不到 `DK_ROOT`／`settings.env` 或 `DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂樣式）。它是省停頓用的，不是安全邊界，邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對；已知不處理 `xargs rm`、`find -delete`、`eval`、子殼、`{ …; }`。
+   - `settings.env` 新鍵 `DK_GUARD_DENY_RE`（預設空字串；一條 ERE，對每一段比對，命中就拒絕）。`hooks/claude-employee.settings.json` 只含一個 matcher `Bash` 的 hook，command 是 `"$DK_ROOT"/hooks/dk-guard`。三個 kinds 檔新增 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串；`kind_args` 的輸出一字不變）；`dk-spawn`、`dk-chore` 接上它，`dk-leader` 不接；`dk-chore` 另在 `.sessions/chores/<agent>` 多寫一行 `kind=<kind>`。`install.sh` 的 chmod 涵蓋 `hooks/dk-guard`。
+   - 做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`；改了切段比對、擴充清單、拒絕訊息附替代做法、失敗放行。
+ - feat(watch): `kinds/claude.sh` 新變數 `KIND_BLOCK_GRACE_SEC=150`（codex、agy 不設，視為 0，行為不變）。依據：實跑 5 次審批都在 30 秒到 2 分鐘內自動拒絕，領導 5 次都裁定不重派。`dk-watch` 對寬限 > 0 的 kind，畫面命中審批字樣或 herdr 回 `blocked` 時，第一次只記 `.blocked/<agent>` 標記，不送 `[BLOCKED]`、不跳通知、不記 `blocked`；仍卡著且距第一次 ≥ 寬限秒數才照舊通知一次（herdr 狀態那條路取 `DK_BLOCK_SEC` 與寬限的較大值）。寬限內恢復就刪標記並記 `block self-cleared <agent> <N>s`（任務寫 process，雜務寫 `tasks/_chores/messages.log`）。輪詢、`--events`、`--chores` 三條路一致；雜務的 kind 取自 `.sessions/chores/<agent>` 的 `kind=` 行，舊記錄檔沒有這一行就視為寬限 0。
+ - docs(protocol): `PROTOCOL.md` 停止條件第二段刪掉過期的 acceptEdits 敘述，改成正面指示：claude 員工的危險指令會被 guard 當場拒絕，收到就照替代做法做、做不到就 ESCALATE、不要換寫法繞過；scratchpad 不用清，worktree 內刪檔用 `rm -r <一個寫明的路徑>`。`skills/run/SKILL.md` 的員工 `[BLOCKED]` 條改寫（推來代表沒自解；`block self-cleared` 不用處理；被 guard 擋下的指令不產生 `[BLOCKED]`）；`.dkbo/README.md` 新增「員工 guard」一節並補 `DK_GUARD_DENY_RE`、`kind_guard_args`、`KIND_BLOCK_GRACE_SEC`；兩份頂層 README 的目錄樹同步。
+ - test: 新檔 `40_guard`（guard 的放行／拒絕／失敗放行／自訂樣式）；`23_leader_kind` 的 settings 鍵數隨 `DK_GUARD_DENY_RE` 改期望值；`34_kind_down` 把過期的寫死日期（2026-11-11）改成 2030；`03_kinds`、`07_spawn`、`11_chore`、`14_install` 各補 `kind_guard_args`、`--settings`、`kind=`、chmod 的斷言；`09_watch`、`26_watch_events` 補寬限的各條路徑；`25_docs_policy` 補 PROTOCOL、run SKILL、README、CHANGELOG 的斷言。
+-- 測試：968 bats（+162，相對上一版 806；含 noprompt 的 +55：`40_guard` 26、`09_watch` 12、`26_watch_events` 7、`03_kinds` 4、`25_docs_policy` 3、`07_spawn` 1、`11_chore` 1、`14_install` 1；以及結案方式的 +55：`12_task_close` 46、`05_task_new` 4、`25_docs_policy` 3、`13_leader` 1、`16_brief_check` 1）；以及計畫審查迴圈的 +52：`28_brief_review` 30、`05_task_new` 20、`25_docs_policy` 2）；shellcheck 零警告，並由 `37_shellcheck` 守（檔案集合加進 `hooks/dk-guard`）。
++- 測試：973 bats（+167，相對上一版 806；含 noprompt 的 +55：`40_guard` 26、`09_watch` 12、`26_watch_events` 7、`03_kinds` 4、`25_docs_policy` 3、`07_spawn` 1、`11_chore` 1、`14_install` 1；以及結案方式的 +55：`12_task_close` 46、`05_task_new` 4、`25_docs_policy` 3、`13_leader` 1、`16_brief_check` 1；以及計畫審查迴圈的 +57：`28_brief_review` 34、`05_task_new` 20、`25_docs_policy` 3）；shellcheck 零警告，並由 `37_shellcheck` 守（檔案集合加進 `hooks/dk-guard`）。
+ - 升級：frontend、backend、it 三份角色檔的 S 檔改了，`kinds/claude.sh` 也改了；用 rsync 升級的專案若改過這些角色的 kind 或 tiers，升完要重改回去。**Claude Code 2.1.293 的 `haiku` 別名仍指 Haiku 4.5**：要在使用者層 `settings.json` 的 `env` 設 `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5`，否則 S 檔跑的是 4.5；別名更新後即可刪掉。沒有新的 settings 鍵、`.task.env` 鍵、依賴、lib、skill。
+ - 升級（hooks 與寬限）：新增 settings 鍵 `DK_GUARD_DENY_RE`、新目錄 `hooks/`、新的 kinds 變數 `KIND_BLOCK_GRACE_SEC` 與函式 `kind_guard_args`。用 rsync 升級的專案要確認 `.dkbo/hooks/dk-guard` 有執行權限（`chmod +x`，或重跑 `install.sh`）；改過 `kinds/claude.sh` 的專案升完要重改；舊的 `settings.env` 沒有 `DK_GUARD_DENY_RE` 就當空字串。**hook 與寬限尚未實跑驗證**（本任務內都不會生效）。150 秒只比觀察到的最長倒數多 30 秒，接近上限的倒數仍可能先送出 `[BLOCKED]`。`DK_ROOT` 路徑含空白時 `--settings` 會被切斷，與既有的 `--add-dir` 同一個限制。
+ - feat(finish): 結案方式在關卡①由人決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`。人的決定寫在 brief 標頭 `結案方式：` 那一行（`dk-brief-check` 驗三個合法值，舊 brief 沒有這一行視為等人），`dk-task-new <short> --gate1` 凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`）並另記 process `finish <值>`（`gate1 approved` 那一行不變）；執行領導不得改 `DK_FINISH`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`：十個條件（結案方式、非 in-tree 與多 repo、每波審查全 ok、有通過的整枝評議、審查後沒有改動、測試沒紅過也沒被跳過、沒有 `【未達成】`、開工後主分支沒動、無合併衝突、HEAD 是最後一次結波的 commit）全部成立才合併，`merge-close` 另在 `DK_TAB_CLOSE_DELAY` 秒（預設 5）後關任務 tab；不成立的全部列出，stdout 與 process 記 `auto-declined: <原因>`、report 第 2 行寫 `⚠ 未自動合併：<原因>`、exit 6（帶 `--auto` 不回 3），什麼都不合併；自主裁定不擋合併。每一次合併成功（含 in-tree）在 report.md 的 `結果：` 行下加一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。`skills/run/SKILL.md`、`skills/plan/SKILL.md`、`.dkbo/README.md`、兩份頂層 README 同步；未達成標記統一為 AC 行尾的 `【未達成】`，整枝評議被取代的 skipped 理由只認 `單波`、`修復波` 兩個開頭。**`--auto` 尚未實跑驗證**，本任務自己的結案方式是等人。
+ - test: `16_brief_check`、`05_task_new`、`13_leader`、`12_task_close` 補結案方式與 `--auto` 的各條判定、退回、摘要與關 tab；`25_docs_policy` 新增 3 條（run SKILL、plan SKILL、README 與 CHANGELOG 的結案方式字串）。
+ - 升級（結案方式）：舊 brief 沒有 `結案方式：` 那一行，視為等人，行為與先前相同。`--auto` 刻意從嚴，開工後主分支有別的任務或雜務合併進來就會退回等人；整枝評議的 Important 被判不修時會退回等人；專案沒設 `DK_TEST_CMD`、有純文件波跳過審查、測試曾經紅過、審查後有人改過檔、結波後在 worktree 手動補過 commit 時，一律退回等人，不是功能壞了；`--auto` 尚未實跑驗證。用 rsync 升級的專案沒有新的 settings 鍵、依賴、bin；`.task.env` 新鍵只有 `DK_FINISH`，新環境變數 `DK_TAB_CLOSE_DELAY` 選用。
+-- feat(brief-review): 計畫審查改成收斂迴圈。審查結論要改、領導改完 brief，就請**同一位** reviewer 續看（`dk-brief-review --recheck`，整份 request 與 brief 重讀），某一輪必改為 0 才放行關卡①；上限 4 個有效輪，到上限仍有必改就停下來把走勢（`必改數走勢：第1輪 4 → 第2輪 0`）給人看，由人三選一：`dk-task-new <short> --gate1 --over-cap "<原話>"` 照現狀開工、`dk-brief-review --recheck --over-cap "<原話>"` 再審一輪、`dk-task-close --abandon`。領導不能提前喊停：`--gate1` 的閘順序是既有三道 → 未結束的一輪 → 收斂 → 結案方式，沒過就擋。新增 process 行 `brief-review round <N> <別名…>`（每輪一條，輪內補派記同 N）與 `brief-review over-cap: <人的原話>`，既有的 `spawned`／`verdict`／`skipped` 與 `gate1 approved` 行格式不變；每位 reviewer 每輪各寫一份報告（第 N 輪 `state/reviewer-<別名>.r<N>.report.md`），必改數以報告結論為準、0 只能來自報告、`skipped` 蓋不過最後一個有效輪的必改。`--recheck` 對 pane 還在的 reviewer 送 `[TASK] 第 N 輪複看`，pane 不在才派同 kind 的替補（`--kinds <k>` 只用在替補）；新範本 `templates/brief-reviewer-recheck.md`；別名池由 p1–p6 擴到 p1–p12。`skills/plan/SKILL.md` 第 5、6 步改寫成迴圈（每輪等該輪全員、晚到者算在它的那一輪、收斂前不關 pane），`.dkbo/README.md` 新增迴圈說明，兩份頂層 README 同步。依據：一次的任務領導改完沒複看就過了關卡①；另一次四輪必改 4 → 4 → 3 → 2，第二輪起抓的是前一輪修法引出的新問題，到上限時第 4 輪的修改沒人看過、只能交人決定；改成續看是為了不必每輪重開 pane、重讀全部材料。
++- feat(brief-review): 計畫審查改成收斂迴圈。審查結論要改、領導改完 brief，就請**同一位** reviewer 續看（`dk-brief-review --recheck`，整份 request 與 brief 重讀），某一輪必改為 0 才放行關卡①；上限 4 個有效輪，到上限仍有必改就停下來把走勢（`必改數走勢：第1輪 4 → 第2輪 0`）給人看，由人三選一：`dk-task-new <short> --gate1 --over-cap "<原話>"` 照現狀開工、`dk-brief-review --recheck --over-cap "<原話>"` 再審一輪、`dk-task-close --abandon`。收斂後仍可 `--recheck` 再審（動到必改等級的內容時，腳本放行）。領導不能提前喊停：`--gate1` 的閘順序是既有三道 → 未結束的一輪 → 收斂 → 結案方式，沒過就擋。新增 process 行 `brief-review round <N> <別名…>`（每輪一條，輪內補派記同 N）與 `brief-review over-cap: <人的原話>`，既有的 `spawned`／`verdict`／`skipped` 與 `gate1 approved` 行格式不變；每位 reviewer 每輪各寫一份報告（第 N 輪 `state/reviewer-<別名>.r<N>.report.md`），必改數以報告結論為準、0 只能來自報告、`skipped` 蓋不過最後一個有效輪的必改。`--recheck` 對 pane 還在的 reviewer 送 `[TASK] 第 N 輪複看`，pane 不在才派同 kind 的替補（`--kinds <k>` 只用在替補）；新範本 `templates/brief-reviewer-recheck.md`；別名池由 p1–p6 擴到 p1–p12。`skills/plan/SKILL.md` 第 5、6 步改寫成迴圈（每輪等該輪全員、晚到者算在它的那一輪、收斂前不關 pane），`.dkbo/README.md` 新增迴圈說明，兩份頂層 README 同步。依據：一次的任務領導改完沒複看就過了關卡①；另一次四輪必改 4 → 4 → 3 → 2，第二輪起抓的是前一輪修法引出的新問題，到上限時第 4 輪的修改沒人看過、只能交人決定；改成續看是為了不必每輪重開 pane、重讀全部材料。
+ - 升級（計畫審查迴圈）：進行中、已有 `要改` 的 verdict 卻還沒過關卡①的任務，升級後 `--gate1` 會被擋——要改完 brief 後 `dk-brief-review --recheck` 複看到必改為 0，或到上限（4 個有效輪）由人決定。舊制任務第一條 round 行之前都算第 1 輪。沒有新的 settings 鍵、`.task.env` 鍵、依賴、bin、skill；新增範本檔 `templates/brief-reviewer-recheck.md`。**新閘與續看尚未實跑驗證**（本任務自己的計畫審查是領導手動續看的，本任務內不會生效）。
+ 
+ ## 0.21.0 — 2026-10-24
+ 
+ - feat(layout): `settings.env` 新鍵 `DK_LAYOUT`，預設 `grid`（原本的切格版面，行為不變）；設成 `tabs` 就不切窗格，一人一個 herdr tab。dev／qa／reviewer 從 tab 2 起各開一個 tab（tab 名＝agent 名，照舊記 `DK_TABS`，`dk-task-close` 照舊收），tab 1 只留領導；pm（`worktree: false`）開在主樹的獨立 tab；`dk-chore` 在領導所在的 workspace 開 `chore-<角色>-N` tab；規劃領導（`dk-leader <short> "<名>"`）開 `plan/<short>` tab；`dk-leader --run` 本來就開 tab，不變。值打錯或留空一律當 `grid`。
+   - herdr 0.9.0 實測：tab 裡最後一個 pane 關掉時 tab 會自己消失，所以 `dk-wave-close`、`dk-chore-close`、`--resume` 照舊關 pane 即可，不另外關 tab。
+   - `lib/layout.sh`：tabs 模式下 `dk_layout_slot` 每次回 `NEWTAB`，`dk_layout_even` 不 resize（清空的 tab 照樣關）。`lib/common.sh` 新增 `dk_tabs_mode`，`dk_settings` 載入並 export `DK_LAYOUT`；`dk-chore` 改為也讀 settings。
+   - tabs 模式下 `dk-spawn --split`、角色檔的 `split:` 不起作用；`dk-brief-check` 不再發「超過 tab 1 格數」的 WARN。
+   - **尚未在真 herdr 上整波實跑**，只在 stub 上驗過。
+ - test: `17_layout` 新增 2 條（tabs 模式的槽位、不 resize 但收空 tab），`07_spawn` 2 條（員工開 tab、pm 開 tab 不記 `DK_TABS`），`11_chore` 1 條，`13_leader` 1 條；`16_brief_check` 格數那條加驗 tabs 模式不警告；`23_leader_kind` 的 settings 鍵數 10 → 11；`21_version` 首節清單換成 0.21.0 的條目。
+diff --git a/tests/unit/25_docs_policy.bats b/tests/unit/25_docs_policy.bats
+index c2ae4ca..b15276f 100644
+--- a/tests/unit/25_docs_policy.bats
++++ b/tests/unit/25_docs_policy.bats
+@@ -127,20 +127,25 @@ teardown() { teardown_project; }
+   for w in '晚到' '那一輪' '全員'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
+   refute_grep -F 'skipped (關卡①時未回)' "$f"
+   refute_grep -F '不等晚到的 reviewer' "$f"
+ }
+ @test "brloop AC5: plan SKILL 第 5、6 步是續看迴圈（必改、--recheck、--over-cap、4 輪），不再說告訴人改了什麼" {
+   f="$DK_ROOT/skills/plan/SKILL.md"
+   for w in '必改' '--recheck' '--over-cap' '4 輪' '--kinds <k>' '結案方式'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
+   refute_grep -F '告訴人改了什麼' "$f"
+   [ "$(wc -l < "$f")" -le 25 ]
+ }
++@test "brloop 修復: plan SKILL 收斂後動到必改等級內容就 --recheck（腳本放行），第 7 步括註提 --gate1 擋未結束的一輪與未收斂" {
++  f="$DK_ROOT/skills/plan/SKILL.md"
++  for w in '動到必改等級的內容要再 `--recheck`' '未結束的一輪' '未收斂'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
++  grep -qF -- '收斂後動到必改等級' "$REPO_ROOT/.dkbo/README.md"
++}
+ @test "員工的完整測試只在送 DONE／FIXED 前跑一次" {
+   grep -q -- '完整測試只在送 `\[DONE\]`／`\[FIXED\]` 前跑一次' "$DK_ROOT/PROTOCOL.md"
+ }
+ @test "run 開跑後不停車：自己裁定記 [自主]、熔斷器取代關卡②、審批卡住自己重派" {
+   f="$DK_ROOT/skills/run/SKILL.md"
+   grep -q -- '## 不停車' "$f"
+   grep -q -- 'ruling: \[自主\]' "$f"
+   grep -q -- '不用 AskUserQuestion' "$f"
+   grep -q -- '## 熔斷器' "$f"
+   grep -q -- '不開第二個修復波' "$f"
+@@ -247,11 +252,15 @@ teardown() { teardown_project; }
+   grep -qF -- '要等該輪全員交' "$f"
+   grep -qF -- '`--recheck` 請同一批續看' "$REPO_ROOT/README.md"
+   grep -qF -- '`--recheck` asks the same batch to look again' "$REPO_ROOT/README.en.md"
+   grep -qF -- '同一位 reviewer 續看' "$REPO_ROOT/README.md"
+   grep -qF -- 'the same reviewers to look again' "$REPO_ROOT/README.en.md"
+   sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+   for w in 'feat(brief-review)' '升級（計畫審查迴圈）' '尚未實跑' '--over-cap' '必改數走勢'; do
+     [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+   done
+   grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
++  [[ "$sec" == *'收斂後仍可 `--recheck` 再審'* ]] || { echo "CHANGELOG feat 條缺 收斂後仍可 --recheck 再審"; false; }
++  line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
++  o=${line//[^（]/}; c=${line//[^）]/}
++  [ "${#o}" -eq "${#c}" ] || { echo "CHANGELOG 測試那行全形括號不成對: ${#o} vs ${#c}"; false; }
+ }
+diff --git a/tests/unit/28_brief_review.bats b/tests/unit/28_brief_review.bats
+index 573e5f0..08d7aa4 100644
+--- a/tests/unit/28_brief_review.bats
++++ b/tests/unit/28_brief_review.bats
+@@ -157,20 +157,33 @@ trend() { ( . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/review.sh"; dk_brief_tre
+ @test "brloop AC1: 輪內補派仍是一輪，別名欄以最後一條同 N 的 round 行為準" {
+   bl "round 1 p1"; bl "round 1 p1 p2"
+   [ "$(rounds | grep -c '^1 ')" -eq 1 ]
+   [ "$(rounds | grep '^1 ' | cut -d' ' -f3-)" = "p1 p2" ]
+ }
+ @test "brloop AC1: 舊制要改 2（無 round 行）之後記 round 2 → 第 1 輪不消失" {
+   bl "spawned login-reviewer-p1(claude)"; bl "verdict p1: 要改 2"
+   bl "round 2 p1"
+   [ "$(rounds)" = "$(printf '1 2 p1\n2 skip p1')" ]
+ }
++@test "brloop AC1: 舊制 verdict 後補派、未裁定就 --recheck（全員續看）→ 第 1 輪仍是 p1 p2" {
++  bl "spawned login-reviewer-p1(claude)"; rep p1 1 '要改 2 處'; bl "verdict p1: 要改 2"
++  bl "spawned login-reviewer-p1(claude) login-reviewer-p2(claude)"; rep p2 1 '要改 3 處'
++  bl "round 2 p1 p2"
++  [ "$(rounds)" = "$(printf '1 5 p1 p2\n2 skip p1 p2')" ]
++}
++@test "brloop AC1: 舊制 --recheck 派替補（spawned 行緊接 round 2）→ 替補不算進第 1 輪" {
++  bl "spawned login-reviewer-p1(claude) login-reviewer-p2(codex)"; rep p1 1 '要改 2 處'; rep p2 1 '要改 1 處'
++  bl "verdict p1: 要改 2 / p2: 要改 1"
++  bl "spawned login-reviewer-p1(claude) login-reviewer-p2(codex) login-reviewer-p3(codex)"
++  bl "round 2 p1 p3"
++  [ "$(rounds)" = "$(printf '1 3 p1 p2\n2 skip p1 p3')" ]
++}
+ @test "brloop AC1: 舊制只有 spawned 行、沒有 round 行算一輪" {
+   bl "spawned login-reviewer-p1(claude)"; bl "spawned login-reviewer-p1(claude) login-reviewer-p2(codex,prompt-failed)"
+   [ "$(rounds)" = "1 skip p1 p2" ]
+ }
+ @test "brloop AC1: 報告有結論就以報告為準，verdict 只能讓必改數變多" {
+   bl "round 1 p1"; rep p1 1 '要改 2 處'; bl "verdict p1: ok"
+   [ "$(rounds)" = "1 2 p1" ]
+ }
+ @test "brloop AC1: 報告不存在時看 verdict 回退值：要改 N → N，ok／可以開工 → skip" {
+   bl "round 1 p1"; bl "verdict p1: 要改 3 處（…）"
+@@ -242,21 +255,22 @@ export DK_MSG_RETRY_SEC=0 DK_MSG_TRIES=1
+ }
+ @test "brloop AC4a: 未結束一輪全員都已有結論再補派 → 擋，叫人先記 verdict" {
+   have_request; dk-brief-review --kinds claude >/dev/null; rep p1 1 '要改 1 處'; : > "$HERDR_STUB_LOG"
+   run dk-brief-review --kinds claude; [ "$status" -eq 1 ]; [[ "$output" == *"verdict"* ]]
+   refute_grep '^agent start' "$HERDR_STUB_LOG"
+ }
+ @test "brloop AC4b: --recheck 對 pane 還在的 p1 送 [TASK] 續看，不開新 pane" {
+   round1 claude
+   run dk-brief-review --recheck; [ "$status" -eq 0 ]
+   refute_grep '^agent start' "$HERDR_STUB_LOG"
+-  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看，見 '"$d/briefs/reviewer-p1.r2.md" "$d/messages.log"
++  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看，見 briefs/reviewer-p1.r2.md$' "$d/messages.log"
++  refute_grep -F "$d/briefs" "$d/messages.log"
+   grep -qF "$d/state/reviewer-p1.r2.report.md" "$d/briefs/reviewer-p1.r2.md"
+   grep -qF "$d/state/reviewer-p1.report.md" "$d/briefs/reviewer-p1.r2.md"
+   grep -q '第 2 輪' "$d/briefs/reviewer-p1.r2.md"
+   [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 2 p1" ]
+   [[ "$output" == *"續看切片是 r2 檔"* ]]
+   refute_grep 'dk-wave-open' <<< "$output"
+ }
+ @test "brloop AC4b: pane 不在的 p1（claude）→ 派同 kind 替補 p2，round 2 p2" {
+   round1 claude; close_pane p1
+   run dk-brief-review --recheck; [ "$status" -eq 0 ]
+@@ -303,24 +317,47 @@ export DK_MSG_RETRY_SEC=0 DK_MSG_TRIES=1
+   grep -q '^agent start login-reviewer-p3 --kind claude ' "$HERDR_STUB_LOG"
+   grep -q '^agent start login-reviewer-p4 --kind claude ' "$HERDR_STUB_LOG"
+   [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 2 p3 p4" ]
+ }
+ @test "brloop AC4b: 全員 pane 都在時帶 --kinds → 照常送、印警告、不開 pane" {
+   round1 claude
+   run dk-brief-review --recheck --kinds codex; [ "$status" -eq 0 ]
+   [[ "$output" == *"--kinds"* ]]; refute_grep '^agent start' "$HERDR_STUB_LOG"
+   grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看' "$d/messages.log"
+ }
+-@test "brloop AC4b: 已收斂 --recheck → 擋" {
+-  have_request; dk-brief-review --kinds claude >/dev/null; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"; n=$(lines)
+-  run dk-brief-review --recheck; [ "$status" -eq 1 ]; [[ "$output" == *"已收斂，不用複看"* ]]
+-  [ "$(lines)" -eq "$n" ]
++@test "brloop AC4b: 已收斂 --recheck → 照常送出、記 round 2、提示這是收斂後的再審" {
++  have_request; dk-brief-review --kinds claude >/dev/null; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"; : > "$HERDR_STUB_LOG"
++  run dk-brief-review --recheck; [ "$status" -eq 0 ]; [[ "$output" == *"已收斂，這一輪是收斂後的再審"* ]]
++  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看' "$d/messages.log"; refute_grep '^agent start' "$HERDR_STUB_LOG"
++  [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 2 p1" ]
++}
++@test "brloop AC4b: 第 2 輪收斂後 --recheck 送出並記 round 3" {
++  round1 claude; bl "round 2 p1"; rep p1 2 '可以開工'; bl "verdict p1: 可以開工"
++  run dk-brief-review --recheck; [ "$status" -eq 0 ]; [[ "$output" == *"已收斂，這一輪是收斂後的再審"* ]]
++  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 3 輪複看，見 briefs/reviewer-p1.r3.md$' "$d/messages.log"
++  [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 3 p1" ]
++}
++@test "brloop AC4b: 第 4 輪收斂 → --recheck 不受上限擋，記 round 5；帶 --over-cap 仍擋且沒有新行" {
++  local i=1 m
++  have_request; dk-brief-review --kinds claude >/dev/null
++  for m in 4 4 3 0; do
++    [ "$i" = 1 ] || bl "round $i p1"
++    if [ "$m" = 0 ]; then rep p1 "$i" '可以開工'; bl "verdict p1: 可以開工"
++    else rep p1 "$i" "要改 $m 處"; bl "verdict p1: 要改 $m 處"; fi
++    i=$((i+1))
++  done
++  n=$(lines)
++  run dk-brief-review --recheck --over-cap "再審一輪"; [ "$status" -eq 1 ]
++  [ "$(lines)" -eq "$n" ]; refute_grep '\[TASK\]' "$d/messages.log"
++  run dk-brief-review --recheck; [ "$status" -eq 0 ]
++  [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 5 p1" ]
++  refute_grep ' brief-review over-cap' "$d/process.md"
+ }
+ four_rounds() { # 第 1 輪真的派 p1，之後三輪手寫：4 → 4 → 3 → 2
+   local i=1 m
+   have_request; dk-brief-review --kinds claude >/dev/null; : > "$HERDR_STUB_LOG"
+   for m in 4 4 3 2; do
+     [ "$i" = 1 ] || bl "round $i p1"
+     rep p1 "$i" "要改 $m 處"; bl "verdict p1: 要改 $m 處"; i=$((i+1))
+   done
+ }
+ @test "brloop AC4b: 4 輪未收斂 --recheck → 擋、不派不送、含走勢與三個選項" {
+@@ -347,11 +384,12 @@ four_rounds() { # 第 1 輪真的派 p1，之後三輪手寫：4 → 4 → 3 →
+   run dk-brief-review --recheck --over-cap 'a$b'; [ "$status" -eq 1 ]
+   run dk-brief-review --recheck --over-cap ""; [ "$status" -eq 1 ]
+   [ "$(lines)" -eq "$n" ]
+ }
+ @test "brloop AC4c: 複看範本逐字沿用第 1 輪的報告格式段，並要求整份重讀" {
+   t="$DK_ROOT/templates/brief-reviewer-recheck.md"
+   diff <(sed -n '/^## 需求覆蓋$/,/^一行，只能是/p' "$DK_ROOT/templates/brief-reviewer-plan.md") \
+        <(sed -n '/^## 需求覆蓋$/,/^一行，只能是/p' "$t")
+   grep -q '整份' "$t"; grep -q '從頭讀' "$t"; grep -q '{{ROUND}}' "$t"; grep -q '{{PREV}}' "$t"
+   grep -q 'status: working' "$t"; grep -qF '[DONE] brief-review r{{ROUND}}' "$t"
++  grep -q '替補' "$t"; refute_grep '也不只核對你上一輪的清單' "$t"
+ }
+

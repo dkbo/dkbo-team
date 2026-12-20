@@ -26,3 +26,4 @@
 - 2026-09-24 任務 tab 開在 `dk-leader <short> --run` **當下**所在的 workspace（`HERDR_WORKSPACE_ID` 優先、空才退回 `DK_WORKSPACE`，不同時回寫並記 process），取代 2026-09-22 那條「寫死計畫那一刻、--run 不刷新」：人在哪裡叫 run，tab 就該出現在眼前（人拍板，bklog AC11）。
 - 2026-09-24 共用契約的擁有者／消費者欄允許 `<成員>@波<N>`（dk-brief-check 驗成員存在、波號存在、成員在該波有列），不新增「波」欄：單一成員跨多波時契約跨的是波不是人（人拍板，bklog AC10）。
 - 2026-09-24 額度耗盡的專案層紀錄（`.sessions/kinds-down`）要有人工寫入端 `dk-kind down`：任何來源確認的耗盡當下登記，不能只寫在 ruling 裡——ops 已知 codex 到 10/11 耗盡卻只記 ruling，testtrust 又白派一次（人指出，bklog AC3、AC15）。
+- 2026-12-20 計畫審查收斂迴圈：`dk-brief-review --recheck` 在已收斂後也放行——收斂後動到必改等級的內容要再審一輪（brloop 波 1 整枝評議 Important 1；brief AC4(b) 原寫已收斂即擋，與 plan SKILL 第 6 步矛盾）

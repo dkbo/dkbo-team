@@ -13,3 +13,4 @@
 | 2026-12-19 | 消除審批停頓 | task | done | merged 2d4b3b5 |
 | 2026-12-19 | 結案方式在關卡①決定 | task | done | merged 6b6f73f |
 | 2026-12-20 | 計畫審查改成收斂迴圈 | task | running | — |
+| 2026-12-20 | dk-metrics 任務統計 | task | planning | — |

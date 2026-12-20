@@ -1,0 +1,29 @@
+2026-12-20T00:13 brloop-reviewer-p1 -> leader-brloop [DONE] brief-review: 要改 4 處，見 report
+2026-12-20T00:15 leader-brloop [ACK]
+2026-12-20T00:17 brloop-reviewer-p2 -> leader-brloop [DONE] brief-review: 要改 2 處，見 report
+2026-12-20T00:18 leader-brloop -> brloop-reviewer-p2 [TASK] 這是第 2 輪複看：brief 已依第 1 輪意見改過。先整份讀 request 與 brief 寫完四段，再讀 .dkbo/tasks/2026-12-20-brloop/state/reviewer-p1.report.md，核對每條必改的修法有沒有在別處引出新問題。結論計法不變。
+2026-12-20T00:18 leader-brloop [ACK]
+2026-12-20T00:22 brloop-reviewer-p3 -> leader-brloop [DONE] brief-review: 要改 2 處，見 report
+2026-12-20T00:22 leader-brloop -> brloop-reviewer-p3 [TASK] 這是第 3 輪複看：brief 已依前兩輪意見改過。先整份讀 request 與 brief 寫完四段，再讀 state/reviewer-p1.report.md 與 state/reviewer-p2.report.md（任務目錄 .dkbo/tasks/2026-12-20-brloop/），核對每條必改的修法有沒有在別處引出新問題。結論計法不變。
+2026-12-20T00:23 leader-brloop [ACK]
+2026-12-20T00:27 leader-brloop -> brloop-reviewer-p4 [UNDELIVERED] [TASK] 這是第 4 輪複看（上限輪）：brief 已依前三輪意見改過。先整份讀 request 與 brief 寫完四段，再讀 state/reviewer-p1、p2、p3 的 .report.md（任務目錄 .dkbo/tasks/2026-12-20-brloop/），核對每條必改的修法有沒有在別處引出新問題。結論計法不變。
+2026-12-20T00:32 brloop-reviewer-p5 -> leader-brloop [DONE] brief-review: 要改 3 處，見 report
+2026-12-20T00:32 leader-brloop [ACK]
+2026-12-20T00:32 leader-brloop -> brloop-reviewer-p5 [TASK] 第 2 輪複看，見 .dkbo/tasks/2026-12-20-brloop/briefs/reviewer-p5.r2.md
+2026-12-20T00:34 brloop-reviewer-p5 -> leader-brloop [DONE] brief-review r2: 要改 2 處，見 report
+2026-12-20T00:35 leader-brloop [ACK]
+2026-12-20T00:35 leader-brloop -> brloop-reviewer-p5 [TASK] 第 3 輪複看，見 .dkbo/tasks/2026-12-20-brloop/briefs/reviewer-p5.r3.md
+2026-12-20T00:35 brloop-reviewer-p5 -> leader-brloop [DONE] brief-review r3: 可以開工，見 report
+2026-12-20T00:36 leader-brloop [ACK]
+2026-12-20T18:12 brloop-backend-loop -> leader-brloop [DONE] backend-loop AC1–AC4 完成：05/28 全過、shellcheck 零警告、完整 tests/run.sh 968 全綠（新增 49 條），見 state/backend-loop.report.md
+2026-12-20T18:12 brloop-backend-loop -> brloop-backend-docs [DONE] backend-loop AC1–AC4 完成：05/28 全過、shellcheck 零警告、完整 tests/run.sh 968 全綠（新增 49 條），見 state/backend-loop.report.md
+2026-12-20T18:27 brloop-backend-docs -> leader-brloop [DONE] backend-docs AC5–AC6 完成：plan SKILL 迴圈、三份 README、CHANGELOG（968 bats +162）；全套 1..968 綠，見 state/backend-docs.report.md
+2026-12-20T18:27 leader-brloop [ACK]
+2026-12-20T18:35 brloop-reviewer-a -> leader-brloop [DONE] review 波 1: Important 1 條（收斂後 SKILL 叫 --recheck 但腳本收斂即擋，brief AC4b 與 AC5 互斥），見 report
+2026-12-20T18:36 leader-brloop [ACK]
+2026-12-20T18:55 brloop-backend-loop -> leader-brloop [DONE] 波 2：Important 1 與 Minor 1/3/4/7 修完，28 全過、全套 973 綠；Minor 1 比 brief 多加一個條件，見 report 疑慮
+2026-12-20T19:10 brloop-backend-docs -> leader-brloop [DONE] backend-docs 波 2 完成：plan SKILL／README 措辭對齊、Minor 5/6、CHANGELOG 填 973（+167）；全套 1..973 綠，見 state/backend-docs.report.md
+2026-12-20T19:10 brloop-backend-loop -> brloop-backend-docs [DONE] 波 2：Important 1 與 Minor 1/3/4/7 修完，28 全過、全套 973 綠；Minor 1 比 brief 多加一個條件，見 report 疑慮
+2026-12-20T19:10 leader-brloop [ACK]
+2026-12-20T19:15 brloop-reviewer-a -> leader-brloop [DONE] review 波 2: Important 0 條，見 report（Minor 3：舊制推斷殘餘誤判、25 括號斷言在 LC_ALL=C 下紅、report 筆誤）
+2026-12-20T19:15 leader-brloop [ACK]
