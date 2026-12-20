@@ -134,6 +134,11 @@ teardown() { teardown_project; }
   refute_grep -F '告訴人改了什麼' "$f"
   [ "$(wc -l < "$f")" -le 25 ]
 }
+@test "brloop 修復: plan SKILL 收斂後動到必改等級內容就 --recheck（腳本放行），第 7 步括註提 --gate1 擋未結束的一輪與未收斂" {
+  f="$DK_ROOT/skills/plan/SKILL.md"
+  for w in '動到必改等級的內容要再 `--recheck`' '未結束的一輪' '未收斂'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
+  grep -qF -- '收斂後動到必改等級' "$REPO_ROOT/.dkbo/README.md"
+}
 @test "員工的完整測試只在送 DONE／FIXED 前跑一次" {
   grep -q -- '完整測試只在送 `\[DONE\]`／`\[FIXED\]` 前跑一次' "$DK_ROOT/PROTOCOL.md"
 }
@@ -254,4 +259,8 @@ teardown() { teardown_project; }
     [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
   done
   grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
+  [[ "$sec" == *'收斂後仍可 `--recheck` 再審'* ]] || { echo "CHANGELOG feat 條缺 收斂後仍可 --recheck 再審"; false; }
+  line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
+  o=${line//[^（]/}; c=${line//[^）]/}
+  [ "${#o}" -eq "${#c}" ] || { echo "CHANGELOG 測試那行全形括號不成對: ${#o} vs ${#c}"; false; }
 }

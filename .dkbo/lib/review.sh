@@ -110,7 +110,9 @@ dk_brief_events() { # DIR → 每條 brief-review 行一列 "<輪> <類型> <bri
 dk_brief_members() { # DIR → 每輪一列 "<N> <別名…>"，N 遞增；一輪都沒有就不印
   # 第 1 輪沒有 round 1 行（舊制）時，成員取第一條 round 行之前最後一條 spawned 名單。例外：舊制任務
   # --recheck 派替補時，替補的 spawned 行緊接在 round 2 行之前、名單已含替補 —— 那一條屬於第 2 輪，
-  # 改取它前一條 spawned。
+  # 改取它前一條 spawned。只有三件事都成立才算替補：那條 spawned 比前一條多出的別名全在 round 行裡、
+  # 都不在前一條 spawned 裡，而且前一條 spawned 裡沒出現在 round 行的人（被替補者）不少於新增的人數。
+  # 舊制 verdict 後補派、還沒裁定就 --recheck（全員續看、沒人被替補）不符合第三條，補派的人仍算第 1 輪。
   dk_brief_events "$1" | awk '
     function aliases(s,   out, i, n, tok, a) {
       n = split(s, tok, " "); out = ""
@@ -119,11 +121,19 @@ dk_brief_members() { # DIR → 每輪一列 "<N> <別名…>"，N 遞增；一�
       }
       return out
     }
+    function has(list, a) { return index(list " ", " " a " ") > 0 }
+    function replaced(prev, cur, rl,   tok, i, n, add, gone) { # cur 比 prev 多出的人是替補嗎
+      n = split(cur, tok, " "); add = 0
+      for (i = 1; i <= n; i++) if (!has(prev, tok[i])) { if (!has(rl, tok[i])) return 0; add++ }
+      n = split(prev, tok, " "); gone = 0
+      for (i = 1; i <= n; i++) if (!has(rl, tok[i])) gone++
+      return add > 0 && gone >= add
+    }
     $2 == "round" {
       n = $4 + 0; m = ""; for (i = 5; i <= NF; i++) m = m " " $i
       if (!(n in mem)) ord[++k] = n
       mem[n] = m
-      if (!first) { first = n; if (n >= 2 && lastsp) sp = prevsp }
+      if (!first) { first = n; if (n >= 2 && lastsp && replaced(prevsp, sp, m)) sp = prevsp }
       lastsp = 0; next
     }
     $2 == "spawned" && !first { prevsp = sp; sp = aliases($0); lastsp = 1; next }

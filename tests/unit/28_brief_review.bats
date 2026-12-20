@@ -164,6 +164,19 @@ trend() { ( . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/review.sh"; dk_brief_tre
   bl "round 2 p1"
   [ "$(rounds)" = "$(printf '1 2 p1\n2 skip p1')" ]
 }
+@test "brloop AC1: 舊制 verdict 後補派、未裁定就 --recheck（全員續看）→ 第 1 輪仍是 p1 p2" {
+  bl "spawned login-reviewer-p1(claude)"; rep p1 1 '要改 2 處'; bl "verdict p1: 要改 2"
+  bl "spawned login-reviewer-p1(claude) login-reviewer-p2(claude)"; rep p2 1 '要改 3 處'
+  bl "round 2 p1 p2"
+  [ "$(rounds)" = "$(printf '1 5 p1 p2\n2 skip p1 p2')" ]
+}
+@test "brloop AC1: 舊制 --recheck 派替補（spawned 行緊接 round 2）→ 替補不算進第 1 輪" {
+  bl "spawned login-reviewer-p1(claude) login-reviewer-p2(codex)"; rep p1 1 '要改 2 處'; rep p2 1 '要改 1 處'
+  bl "verdict p1: 要改 2 / p2: 要改 1"
+  bl "spawned login-reviewer-p1(claude) login-reviewer-p2(codex) login-reviewer-p3(codex)"
+  bl "round 2 p1 p3"
+  [ "$(rounds)" = "$(printf '1 3 p1 p2\n2 skip p1 p3')" ]
+}
 @test "brloop AC1: 舊制只有 spawned 行、沒有 round 行算一輪" {
   bl "spawned login-reviewer-p1(claude)"; bl "spawned login-reviewer-p1(claude) login-reviewer-p2(codex,prompt-failed)"
   [ "$(rounds)" = "1 skip p1 p2" ]
@@ -249,7 +262,8 @@ export DK_MSG_RETRY_SEC=0 DK_MSG_TRIES=1
   round1 claude
   run dk-brief-review --recheck; [ "$status" -eq 0 ]
   refute_grep '^agent start' "$HERDR_STUB_LOG"
-  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看，見 '"$d/briefs/reviewer-p1.r2.md" "$d/messages.log"
+  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看，見 briefs/reviewer-p1.r2.md$' "$d/messages.log"
+  refute_grep -F "$d/briefs" "$d/messages.log"
   grep -qF "$d/state/reviewer-p1.r2.report.md" "$d/briefs/reviewer-p1.r2.md"
   grep -qF "$d/state/reviewer-p1.report.md" "$d/briefs/reviewer-p1.r2.md"
   grep -q '第 2 輪' "$d/briefs/reviewer-p1.r2.md"
@@ -310,10 +324,33 @@ export DK_MSG_RETRY_SEC=0 DK_MSG_TRIES=1
   [[ "$output" == *"--kinds"* ]]; refute_grep '^agent start' "$HERDR_STUB_LOG"
   grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看' "$d/messages.log"
 }
-@test "brloop AC4b: 已收斂 --recheck → 擋" {
-  have_request; dk-brief-review --kinds claude >/dev/null; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"; n=$(lines)
-  run dk-brief-review --recheck; [ "$status" -eq 1 ]; [[ "$output" == *"已收斂，不用複看"* ]]
-  [ "$(lines)" -eq "$n" ]
+@test "brloop AC4b: 已收斂 --recheck → 照常送出、記 round 2、提示這是收斂後的再審" {
+  have_request; dk-brief-review --kinds claude >/dev/null; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"; : > "$HERDR_STUB_LOG"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; [[ "$output" == *"已收斂，這一輪是收斂後的再審"* ]]
+  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 2 輪複看' "$d/messages.log"; refute_grep '^agent start' "$HERDR_STUB_LOG"
+  [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 2 p1" ]
+}
+@test "brloop AC4b: 第 2 輪收斂後 --recheck 送出並記 round 3" {
+  round1 claude; bl "round 2 p1"; rep p1 2 '可以開工'; bl "verdict p1: 可以開工"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; [[ "$output" == *"已收斂，這一輪是收斂後的再審"* ]]
+  grep -q -- '-> login-reviewer-p1 \[TASK\] 第 3 輪複看，見 briefs/reviewer-p1.r3.md$' "$d/messages.log"
+  [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 3 p1" ]
+}
+@test "brloop AC4b: 第 4 輪收斂 → --recheck 不受上限擋，記 round 5；帶 --over-cap 仍擋且沒有新行" {
+  local i=1 m
+  have_request; dk-brief-review --kinds claude >/dev/null
+  for m in 4 4 3 0; do
+    [ "$i" = 1 ] || bl "round $i p1"
+    if [ "$m" = 0 ]; then rep p1 "$i" '可以開工'; bl "verdict p1: 可以開工"
+    else rep p1 "$i" "要改 $m 處"; bl "verdict p1: 要改 $m 處"; fi
+    i=$((i+1))
+  done
+  n=$(lines)
+  run dk-brief-review --recheck --over-cap "再審一輪"; [ "$status" -eq 1 ]
+  [ "$(lines)" -eq "$n" ]; refute_grep '\[TASK\]' "$d/messages.log"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]
+  [ "$(grep ' brief-review round ' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "brief-review round 5 p1" ]
+  refute_grep ' brief-review over-cap' "$d/process.md"
 }
 four_rounds() { # 第 1 輪真的派 p1，之後三輪手寫：4 → 4 → 3 → 2
   local i=1 m
@@ -354,4 +391,5 @@ four_rounds() { # 第 1 輪真的派 p1，之後三輪手寫：4 → 4 → 3 →
        <(sed -n '/^## 需求覆蓋$/,/^一行，只能是/p' "$t")
   grep -q '整份' "$t"; grep -q '從頭讀' "$t"; grep -q '{{ROUND}}' "$t"; grep -q '{{PREV}}' "$t"
   grep -q 'status: working' "$t"; grep -qF '[DONE] brief-review r{{ROUND}}' "$t"
+  grep -q '替補' "$t"; refute_grep '也不只核對你上一輪的清單' "$t"
 }

@@ -113,11 +113,14 @@ fi
 [ -n "$rounds" ] || dk_die "還沒有第 1 輪：先不帶 --recheck 跑 dk-brief-review"
 lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=${lr#* * }
 dec=$(dk_brief_decisions "$dir" "$n")
-printf '%s\n' "$dec" | grep -q '^\(verdict\|skipped\)' \
+printf '%s\n' "$dec" | grep -Eq '^(verdict|skipped)' \
   || dk_die "第 $n 輪還沒裁定：等該輪全員交報告或確定失敗，先記一條只交代第 $n 輪 reviewer 的 dk-process \"brief-review verdict …\"，再 --recheck"
 trend=$(dk_brief_trend "$dir")
-[ "$converged" = 0 ] || dk_die "已收斂，不用複看（${trend:-沒有有效輪}）—— 逐個 dk-wave-close --agent 關掉 reviewer pane，走關卡①"
-if [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
+# 已收斂也放行：收斂後動到必改等級的內容要再審一輪（不用雜湊判 brief 改過沒，靠領導自律）；上限只對未收斂生效
+if [ "$converged" = 1 ]; then
+  [ "$overcap" = 0 ] || dk_die "已收斂（${trend:-沒有有效輪}），不用 --over-cap；收斂後要再審直接 --recheck"
+  echo "dk-brief-review: 已收斂，這一輪是收斂後的再審（${trend:-沒有有效輪}）" >&2
+elif [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
   [ "$overcap" = 1 ] || dk_die "第 $n 輪仍未收斂。$(dk_brief_cap_msg "$trend")"
 else
   [ "$overcap" = 0 ] || dk_die "只有 $nvalid 個有效輪，未到上限，不用 --over-cap，直接 --recheck"
@@ -131,7 +134,8 @@ for a in $members; do
   if awk -v n="$agent" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then
     slice=$(render_recheck "$a" "$m")
     # 前景送才拿得到回傳碼（領導對 .panes 成員的 [TASK] 預設背景送、恆回 0）。dk-msg 送達時重新武裝守望的逾時。
-    if DK_MSG_BG=1 "$DK_ROOT/bin/dk-msg" "$agent" "[TASK] 第 $m 輪複看，見 $slice" 2>"$errf"; then sent="$sent $a"
+    # 內文寫任務目錄內的相對路徑：絕對路徑在深的專案裡會撞 dk-msg 的 200 字上限，被誤判成送不出
+    if DK_MSG_BG=1 "$DK_ROOT/bin/dk-msg" "$agent" "[TASK] 第 $m 輪複看，見 ${slice#"$dir"/}" 2>"$errf"; then sent="$sent $a"
     else failed="$failed $a"; fi
     # dk-msg 的「brief.md 比切片新、先 dk-wave-open --refresh」在續看時必然出現且指錯路：濾掉、換一句對的
     if grep -q '員工讀的是舊切片' "$errf"; then echo "dk-brief-review: brief 已改過，續看切片是 r$m 檔（$slice）" >&2; fi
