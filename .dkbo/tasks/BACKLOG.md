@@ -9,3 +9,6 @@
 已修好的條目在修掉它的同一個 commit 裡整列刪掉，不留「已修」標記；表頭固定佔前兩行（`dk-resume` 讀 `head -n 2`），說明只能寫在表格之後。
 | 2026-12-20 | autofinish 整枝評議 Minor 3 | `dk-task-close --auto` 依 `/` 切 verdict 段，附註含 `/`（如 `a: ok (複看：全套 772/772)`）的乾淨任務會被退回（實測）；修 Minor 1 後附註含 ASCII 冒號（`README.md:109`、`10:21`）也會被當成第二個別名而退回（Minor 8，實測） | 依實跑數據放寬時一起看：改成只在 ` / ` 切段、別名限制成 `^[a-z][0-9]*:`，或 run SKILL 規定 verdict 附註不寫 `/` 與 `file:line` |
 | 2026-12-20 | autofinish 整枝評議 Minor 5 | 結案方式的取值邏輯在 `dk-task-new` 與 `dk-brief-check` 各寫一份（兩處註解已互相提醒） | 收進 `lib/brief.sh` 共用 |
+| 2026-12-20 | brloop 整枝評議 Minor 2 | `dk-brief-review --recheck` 派的替補，`dk-spawn` 首段提示寫死第 1 輪報告路徑 `state/reviewer-<別名>.report.md`，與複看切片的 `.r<N>.report.md` 不一致；目前只靠複看範本括註「以切片為準」 | 讓 `dk-spawn` 接受報告路徑參數，或由切片覆寫首段提示 |
+| 2026-12-20 | brloop 整枝評議第 2 輪 Minor 1 | 舊制任務（無 round 行）verdict 後補派、未裁定就 `--recheck` 且原成員 dk-msg 送不出時，`dk_brief_members` 的條件 (3) 把補派者當成替補踢出第 1 輪（實測重現：應 `1 5 p1 p2` 印成 `1 2 p1`）；四條件同時成立才會發生 | 舊制任務第一次 `--recheck` 時先補記 `round 1 <舊成員>`，就不必再推斷 |
+| 2026-12-20 | brloop 整枝評議第 2 輪 Minor 2 | `25_docs_policy` 的 CHANGELOG 全形括號配對斷言用 `${line//[^（]/}`，`LC_ALL=C` 下逐位元組比對會紅（實測 38 vs 32），C.UTF-8 為綠 | 改成 `grep -o '（' <<< "$line" \| wc -l`，或該條測試設 `LC_ALL=C.UTF-8` |
