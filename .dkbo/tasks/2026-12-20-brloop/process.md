@@ -92,3 +92,4 @@
 2026-12-20T19:21 wave 2 耗時 38m（dev 27m、審查 4m）
 2026-12-20T19:21 commit 50e1752 wave 2
 2026-12-20T19:21 review task skipped: 修復波 2 的 L 檔審查即第 2 輪整枝評議
+2026-12-20T21:03 task-close merged 2bdf7fc
