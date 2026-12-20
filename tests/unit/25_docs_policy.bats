@@ -194,3 +194,39 @@ teardown() { teardown_project; }
   refute_grep -F '`23_leader_kind`、`34_kind_down` 的 settings 鍵數' "$REPO_ROOT/CHANGELOG.md"
   [[ "$sec" == *'`34_kind_down` 把過期的寫死日期'* ]] || { echo "CHANGELOG 沒寫 34_kind_down 是日期過期"; false; }
 }
+
+@test "autofinish AC7: run SKILL 講 --auto 的結案分支、DK_FINISH、退回原因、未達成標記與前綴，且仍 ≤60 行" {
+  f="$DK_ROOT/skills/run/SKILL.md"
+  for w in 'dk-task-close --auto' 'DK_FINISH' 'auto-declined' '【未達成】' 'merge-close' '`單波`' '`修復波`' '不得自己改 `DK_FINISH`' '不得自己記新的 `ok` verdict'; do
+    grep -qF -- "$w" "$f" || { echo "run SKILL 缺 $w"; false; }
+  done
+  # 不停車段的例外句改成結案方式；舊說法不留
+  refute_grep -F '關卡③（合併）' "$f"
+  grep -qF '關卡③（結案方式是等人，或 `dk-task-close --auto` 退回時）' "$f"
+  refute_grep -F '對應驗收項在 brief 標未達成' "$f"
+  refute_grep -F 'park 成未達成' "$f"
+  [ "$(wc -l < "$f")" -le 60 ]
+}
+
+@test "autofinish AC8: plan SKILL 第 7 步請人決定結案方式、列三個合法值，不留舊說法" {
+  f="$DK_ROOT/skills/plan/SKILL.md"
+  for w in '結案方式' '等人' '自動合併' '自動合併並關 tab'; do
+    grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }
+  done
+  refute_grep -F '四種硬條件' "$f"
+  [ "$(wc -l < "$f")" -le 25 ]
+}
+
+@test "autofinish AC9: .dkbo/README.md 有結案方式一節，頂層 README 與 CHANGELOG Unreleased 同步" {
+  f="$REPO_ROOT/.dkbo/README.md"
+  for w in '結案方式' 'DK_FINISH' 'dk-task-close --auto' 'git revert -m 1' '退出碼 6' '摘要：' 'auto-declined' '.task.env'; do
+    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+  done
+  for f in README.md README.en.md; do
+    grep -qF -- 'dk-task-close --auto' "$REPO_ROOT/$f" || { echo "$f 缺 dk-task-close --auto"; false; }
+  done
+  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  for w in 'feat(finish)' 'DK_FINISH' 'auto-declined' '尚未實跑' 'DK_TEST_CMD' '升級（結案方式）'; do
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+  done
+}

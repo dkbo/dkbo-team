@@ -385,3 +385,13 @@ S
   refute_grep -q '^pane split' "$HERDR_STUB_LOG"
   grep -q "^tab create --workspace wB --cwd $PROJECT --label plan/pay --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
 }
+
+@test "--run 不洗掉 --gate1 凍結的 DK_FINISH" {
+  dk-task-new login "使用者登入" >/dev/null; d="$DK_ROOT/tasks/$(date +%F)-login"
+  dk-process "brief-review skipped: 單元測試"
+  sed -i 's/^結案方式：.*/結案方式：自動合併/' "$d/brief.md"
+  dk-task-new login --gate1 >/dev/null
+  grep -q '^DK_FINISH="merge"$' "$d/.task.env"
+  run dk-leader login --run; [ "$status" -eq 0 ]
+  grep -q '^DK_FINISH="merge"$' "$d/.task.env"
+}

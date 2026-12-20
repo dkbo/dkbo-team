@@ -1,5 +1,6 @@
 # {{DISPLAY}} 結案
 結果：merged | abandoned   分支：{{BRANCH}}   波數：
+摘要：（由 dk-task-close 填入，不要手填）
 ## 完成
 ## 未完成 / 遺留
 （未經審查的波；整枝評議 triage 後決定不修的 Minor，一條一行）

@@ -241,3 +241,39 @@ teardown() { teardown_project; }
   [ "$ok" = 1 ] || { cat "$wl" >&2; false; }
   pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true
 }
+
+# --- 結案方式：關卡①凍結成 DK_FINISH ----------------------------------------
+gate1_with() { # 結案方式那一行的內容（空字串＝刪掉那一行）；建任務、改 brief、跑 --gate1，留下 $d 與 $status
+  dk-task-new login "使用者登入" >/dev/null; d="$DK_ROOT/tasks/$(date +%F)-login"
+  dk-process "brief-review skipped: 單元測試"
+  if [ -n "$1" ]; then sed -i "s/^結案方式：.*/結案方式：$1/" "$d/brief.md"; else sed -i '/^結案方式：/d' "$d/brief.md"; fi
+  run dk-task-new login --gate1
+}
+@test "gate1 結案方式：三個合法值各自凍結成 DK_FINISH 並記 finish 行，gate1 approved 行仍整行相等" {
+  for pair in "等人:wait" "自動合併:merge" "自動合併並關 tab:merge-close"; do
+    teardown_project; setup_project
+    gate1_with "${pair%%:*}"; [ "$status" -eq 0 ]
+    grep -q "^DK_FINISH=\"${pair##*:}\"\$" "$d/.task.env"
+    grep -Eq "^[^ ]+ finish ${pair##*:}\$" "$d/process.md"
+    grep -Eq '^[^ ]+ gate1 approved$' "$d/process.md"
+    [ "$(grep -c 'gate1 approved' "$d/process.md")" -eq 1 ]
+    # 緊接著：finish 行就在 gate1 approved 的下一行
+    [ "$(grep -A1 'gate1 approved' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "finish ${pair##*:}" ]
+  done
+}
+@test "gate1 結案方式：值不合法就擋下，沒有 gate1 approved、沒有 DK_FINISH" {
+  gate1_with "全自動"; [ "$status" -eq 1 ]
+  [[ "$output" == *"結案方式"* ]]; [[ "$output" == *"等人"* && "$output" == *"自動合併並關 tab"* ]]
+  refute_grep 'gate1 approved' "$d/process.md"; refute_grep 'finish ' "$d/process.md"; refute_grep '^DK_FINISH=' "$d/.task.env"
+  grep -q '| 使用者登入 | task | planning |' "$DK_ROOT/tasks/INDEX.md"
+}
+@test "gate1 結案方式：brief 沒有這一行（舊 brief）得 wait" {
+  gate1_with ""; [ "$status" -eq 0 ]
+  grep -q '^DK_FINISH="wait"$' "$d/.task.env"; grep -Eq '^[^ ]+ finish wait$' "$d/process.md"
+}
+@test "gate1 結案方式：凍結後改 brief 不影響 DK_FINISH，也不會被改寫" {
+  # 執行領導會改 brief，不能讓它自己把等人改成自動合併
+  gate1_with "等人"; [ "$status" -eq 0 ]
+  sed -i "s/^結案方式：.*/結案方式：自動合併並關 tab/" "$d/brief.md"
+  grep -q '^DK_FINISH="wait"$' "$d/.task.env"
+}
