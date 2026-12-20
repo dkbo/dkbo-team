@@ -77,3 +77,4 @@
 2026-12-20T11:49 wave-close 1 tests ok (tests/run.sh) 4 agents closed
 2026-12-20T11:49 wave 1 耗時 54m（dev 46m、審查 26m）
 2026-12-20T11:49 commit fed8938 wave 1
+2026-12-20T17:48 task-close merged 6b6f73f
