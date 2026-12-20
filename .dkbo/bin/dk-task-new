@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # dk-task-new <short> "<display>" [--from <plan>] [--no-worktree]
-# dk-task-new <short> --gate1
+# dk-task-new <short> --gate1 [--over-cap "<人的原話>"]
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"
 dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars: '$short'"
-display=""; from="人的口頭需求"; worktree=1; gate1=0
+display=""; from="人的口頭需求"; worktree=1; gate1=0; overcap=0; overcap_text=""
 while [ $# -gt 0 ]; do case "$1" in
   --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;;
+  --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) display="$1"; shift;; esac; done
+if [ "$overcap" = 1 ]; then
+  [ "$gate1" = 1 ] || dk_die "--over-cap 只能跟 --gate1 一起用（到上限時人決定照現狀開工）"
+  dk_brief_overcap_check "$overcap_text"
+fi
 
 if [ "$gate1" = 1 ]; then
   existing=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$short" | tail -1 || true); [ -n "$existing" ] || dk_die "no task $short"
@@ -18,7 +23,7 @@ if [ "$gate1" = 1 ]; then
   # 「改完 brief 有沒有重跑 dk-brief-check」到了這裡已經分辨不出來，那條只寫在 SKILL 裡。
   p="$existing/process.md"
   grep -Eq '^[^ ]+ brief-review (verdict|skipped:)' "$p" \
-    || dk_die "關卡①：process.md 沒有計畫審查的結果。跑 dk-brief-review 並在收齊後記 dk-process \"brief-review verdict p1: … / p2: …\"；真的不審就記 dk-process \"brief-review skipped: <理由>\""
+    || dk_die "關卡①：process.md 沒有計畫審查的結果。跑 dk-brief-review，每一輪收齊後記一條只交代該輪 reviewer 的 dk-process \"brief-review verdict p1: 要改 N 處（…）\"；真的不審就記 dk-process \"brief-review skipped: <理由>\""
   # process.md 是 append-only：verdict 之後可能又補了一行 skipped（例如派完才熔斷），
   # 這時最新的決定是「跳過」而不是那份陳舊的 verdict，逐別名檢查要看最後一行決定，
   # 不能看最後一行 verdict——否則閘 1 放行、閘 2 卻拿舊 verdict 去挑錯，兩道閘互相矛盾。
@@ -29,13 +34,54 @@ if [ "$gate1" = 1 ]; then
   # verdict，逐別名檢查對 skipped 的自由文字當然找不到 token，等於把兩道閘互相
   # 矛盾的死結用另一種觸發條件裝回去。
   if printf '%s\n' "$last" | grep -Eq '^[^ ]+ brief-review verdict'; then   # 派了三個 kind 卻只讀一個的意見，等於第二意見白花（同 dk-wave-close 的 gate a2）
-    for al in $(grep -E '^[^ ]+ brief-review spawned ' "$p" | tail -1 | grep -oE 'reviewer-p[0-9]+' | sed 's/reviewer-//' | sort -u); do
-      case "$last" in *"$al:"*) ;;
-        *) dk_die "brief-review verdict 沒有交代 reviewer $al（寫它的結果，或 '$al: skipped (<理由>)'）";; esac
+    # 收斂迴圈：看最後一條 verdict 所屬那一輪的成員，每位都要在屬於該輪的某一條 verdict 裡被錨定提到
+    # （`verdict <別名>:` 或 `/ <別名>:`）。後補一條不提它的 verdict 解不了套；舊制累積寫法照樣通過。
+    vr=$(dk_brief_events "$existing" | awk '$2 == "verdict" { r = $1 } END { print r }')
+    vlines=$(dk_brief_decisions "$existing" "$vr" | grep '^verdict' || true)
+    for al in $(dk_brief_members "$existing" | awk -v n="$vr" '$1 == n { $1 = ""; print }'); do
+      [ -n "$(printf '%s\n' "$vlines" | dk_brief_mentions "$al")" ] \
+        || dk_die "brief-review verdict 沒有交代 reviewer $al（第 $vr 輪；寫它的結果，或 '$al: skipped (<理由>)'）"
     done
   fi
   live=$(grep -oE "^$DK_SHORT-reviewer-p[0-9]+" "$existing/.panes" 2>/dev/null | sort -u | tr '\n' ' ' || true)
-  [ -z "${live// /}" ] || dk_die "計畫審查的 pane 還開著：${live% } —— 先 dk-wave-close --agent <agent> 逐個關掉。留著它們會佔版面格子、被守望當活人算逾時，而且第一波的 dk-wave-close 會因為它們沒 done 而永遠關不掉。"
+  [ -z "${live// /}" ] || dk_die "計畫審查的 pane 還開著：${live% } —— 先 dk-wave-close --agent <agent> 逐個關掉。留著它們會佔版面格子、被守望當活人算逾時，而且第一波的 dk-wave-close 會因為它們沒 done 而永遠關不掉。還沒收斂的話不要關，先 dk-brief-review --recheck（關了就只能派替補）。"
+  # (a) 未結束的一輪：最後一輪沒有屬於它的 verdict。沒有 skipped → 一律擋；有 skipped 但有人已交出結論 → 仍擋
+  # （那份結論還沒人裁定）；全員都沒結論又有 skipped（派完就全熔斷）→ 放行給 (b) 用前面的有效輪判。
+  rounds=$(dk_brief_rounds "$existing")
+  if [ -n "$rounds" ]; then
+    lr=$(printf '%s\n' "$rounds" | tail -1); ln=${lr%% *}; lals=${lr#* * }
+    ldec=$(dk_brief_decisions "$existing" "$ln")
+    if ! printf '%s\n' "$ldec" | grep -q '^verdict'; then
+      done_als=""; todo_als=""
+      for al in $lals; do
+        if [ -n "$(dk_brief_conclusion "$(dk_brief_report "$existing" "$ln" "$al")")" ]; then done_als="$done_als $al"
+        else todo_als="$todo_als $al"; fi
+      done
+      if ! printf '%s\n' "$ldec" | grep -q '^skipped' || [ -n "$done_als" ]; then
+        dk_die "關卡①：第 $ln 輪還沒裁定（還沒報告：${todo_als:- 無}；已有結論：${done_als:- 無}）—— 等該輪全員交報告或確定失敗，記一條只交代第 $ln 輪 reviewer 的 dk-process \"brief-review verdict …\""
+      fi
+    fi
+  fi
+  # (b) 收斂：最後一個有效輪的必改數是 0（一個有效輪都沒有＝沒審，沿用 skipped 的放行）。
+  # 最後一條決定是 skipped 也照樣用最後一個有效輪判：skipped 蓋不過一輪有必改的審查。
+  read -r nvalid lmust lnum <<< "$(printf '%s\n' "$rounds" | dk_brief_tally)"
+  if [ "$nvalid" -gt 0 ] && [ "$lmust" != 0 ]; then
+    trend=$(dk_brief_trend "$existing")
+    if [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
+      [ "$overcap" = 1 ] || dk_die "關卡①：計畫審查沒收斂。$(dk_brief_cap_msg "$trend")"
+    else
+      [ "$overcap" = 0 ] || dk_die "關卡①：只有 $nvalid 個有效輪，未到上限不能提前喊停，dk-brief-review --recheck 再開一輪（$trend）"
+      paths=""
+      while read -r rn rm rals; do
+        [ "$rm" != skip ] || continue
+        for al in $rals; do f=$(dk_brief_report "$existing" "$rn" "$al"); [ ! -f "$f" ] || paths="$paths"$'\n'"  $f"; done
+      done <<< "$rounds"
+      dk_die "關卡①：計畫審查沒收斂。$trend（最後一個有效輪必改 $lmust 處）。各有效輪的報告：$paths
+改完 brief、重跑 dk-brief-check、dk-brief-review --recheck 開第 $((lnum + 1)) 輪，請同一批 reviewer 整份重讀"
+    fi
+  elif [ "$overcap" = 1 ]; then
+    dk_die "關卡①：計畫審查已收斂（或沒審），不用 --over-cap，直接 dk-task-new $short --gate1"
+  fi
   # 結案方式：在關卡①由人決定、凍結成 .task.env 的 DK_FINISH。凍結的理由：執行領導會改 brief，
   # 不能讓它自己把「等人」改成「自動合併」；之後 dk-task-close --auto 只認 DK_FINISH，不再讀 brief。
   # 值的取法同 dk-brief-check（`結案方式：` 之後到三個連續空白或行尾、去頭尾空白）；沒有這一行（舊 brief）＝等人。
@@ -50,6 +96,7 @@ if [ "$gate1" = 1 ]; then
     *) dk_die "關卡①：brief 的「結案方式：」值不合法（'$fin'）。只能是 等人、自動合併、自動合併並關 tab 三者之一";;
   esac
   dk_env_set DK_FINISH "$fin_val"
+  [ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 所有閘都過了才寫，緊接在 gate1 approved 之前
   dk_process "gate1 approved"
   dk_process "finish $fin_val"
   dk_index_set "$DK_DISPLAY" running "—" || echo "dk-task-new: INDEX 沒有名稱為「$DK_DISPLAY」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2

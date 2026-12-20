@@ -84,3 +84,126 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] — ALIASES 與 KIND
   dk_process "$label spawned$spawned"
   echo "$label:$spawned"
 }
+
+# ---- 計畫審查收斂迴圈（輪、必改數、走勢）--------------------------------------------
+# 名詞照任務 brief 的「名詞」一節：每開一輪或輪內補派記一條 `brief-review round <N> <別名…>`，
+# 同一個 N 以最後一條為準；verdict／skipped 行屬於它之前最後一條 round 行的那一輪；第一條
+# round 行之前的一切（舊制）算第 1 輪。dk-task-new --gate1 與 dk-brief-review 都只用這幾支，
+# 不各寫一份解析。上面的 dk_review_prev／dk_review_aliases 是波審查也在用的，這裡一個字都不碰。
+DK_BRIEF_CAP=4   # 有效輪上限：到了還沒收斂就停下來交人決定
+
+dk_brief_events() { # DIR → 每條 brief-review 行一列 "<輪> <類型> <brief-review 之後的原文>"
+  # 類型：round｜spawned｜verdict｜skipped｜over-cap｜other（走勢之類的自由註記）
+  local p="$1/process.md"
+  [ -f "$p" ] || return 0
+  awk '$2 == "brief-review" {
+    rest = $0; sub(/^[^ ]+ brief-review /, "", rest); t = $3
+    if (t == "round" && $4 ~ /^[0-9]+$/) cur = $4 + 0
+    else if (t == "spawned" || t == "verdict") { }
+    else if (t == "skipped:") t = "skipped"
+    else if (t == "over-cap:") t = "over-cap"
+    else t = "other"
+    print (cur ? cur : 1), t, rest
+  }' "$p"
+}
+
+dk_brief_members() { # DIR → 每輪一列 "<N> <別名…>"，N 遞增；一輪都沒有就不印
+  # 第 1 輪沒有 round 1 行（舊制）時，成員取第一條 round 行之前最後一條 spawned 名單。例外：舊制任務
+  # --recheck 派替補時，替補的 spawned 行緊接在 round 2 行之前、名單已含替補 —— 那一條屬於第 2 輪，
+  # 改取它前一條 spawned。
+  dk_brief_events "$1" | awk '
+    function aliases(s,   out, i, n, tok, a) {
+      n = split(s, tok, " "); out = ""
+      for (i = 1; i <= n; i++) if (match(tok[i], /reviewer-p[0-9]+/)) {
+        a = substr(tok[i], RSTART + 9, RLENGTH - 9); out = out " " a
+      }
+      return out
+    }
+    $2 == "round" {
+      n = $4 + 0; m = ""; for (i = 5; i <= NF; i++) m = m " " $i
+      if (!(n in mem)) ord[++k] = n
+      mem[n] = m
+      if (!first) { first = n; if (n >= 2 && lastsp) sp = prevsp }
+      lastsp = 0; next
+    }
+    $2 == "spawned" && !first { prevsp = sp; sp = aliases($0); lastsp = 1; next }
+    { lastsp = 0 }
+    END {
+      if (!(1 in mem) && sp != "") { mem[1] = sp; ord[++k] = 1 }
+      for (i = 1; i <= k; i++) for (j = i + 1; j <= k; j++) if (ord[j] < ord[i]) { t = ord[i]; ord[i] = ord[j]; ord[j] = t }
+      for (i = 1; i <= k; i++) if (mem[ord[i]] != "") print ord[i] mem[ord[i]]
+    }'
+}
+
+dk_brief_decisions() { # DIR N → 屬於第 N 輪的 verdict／skipped 行（brief-review 之後的原文），照記錄順序
+  dk_brief_events "$1" | awk -v n="$2" '$1 == n && ($2 == "verdict" || $2 == "skipped") { sub(/^[^ ]+ [^ ]+ /, ""); print }'
+}
+
+dk_brief_report() { # DIR N ALIAS → 第 N 輪報告路徑（第 1 輪沿用舊路徑）
+  if [ "$2" = 1 ]; then printf '%s' "$1/state/reviewer-$3.report.md"
+  else printf '%s' "$1/state/reviewer-$3.r$2.report.md"; fi
+}
+
+dk_brief_conclusion() { # REPORT → 必改數（可以開工＝0）；檔不在、沒有 ## 結論、或比對不上印空
+  local line re='^(可以開工|要改 *([0-9]+) *處)'
+  [ -f "$1" ] || return 0
+  line=$(awk 'f && NF { print; exit } /^## *結論/ { f = 1 }' "$1")
+  line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
+  line="${line#\`}"   # 成對反引號的前一半；後一半落在前綴之後，比對本來就不看
+  [[ "$line" =~ $re ]] || return 0
+  if [ -n "${BASH_REMATCH[2]}" ]; then printf '%s' "$((10#${BASH_REMATCH[2]}))"; else printf 0; fi
+}
+
+dk_brief_mentions() { # ALIAS → 讀 stdin 的 verdict 行，印錨定提到 <別名>: 的那幾行
+  # 錨定：緊接在開頭的 `verdict ` 之後，或在 `/` 之後（前後可有任意空白）。自由文字裡的 p2: 不算。
+  grep -E "(^verdict[[:space:]]+|/[[:space:]]*)$1:" || true
+}
+
+dk_brief_alias_must() { # DIR N ALIAS → 數字｜skip｜none（沒交代）
+  # 0 只能來自報告：報告有結論就以它為準；沒有才看該輪 verdict 的回退值，而回退值只認「要改 N」。
+  local c v rest re='^[[:space:]]*要改[[:space:]]*([0-9]+)'
+  c=$(dk_brief_conclusion "$(dk_brief_report "$1" "$2" "$3")")
+  [ -z "$c" ] || { printf '%s' "$c"; return 0; }
+  v=$(dk_brief_decisions "$1" "$2" | { grep '^verdict' || true; } | dk_brief_mentions "$3" | tail -1)
+  [ -n "$v" ] || { printf none; return 0; }
+  rest=$(printf '%s\n' "$v" | sed -E "s#^verdict[[:space:]]+$3:#/$3:#; s#^.*/[[:space:]]*$3:##")
+  if [[ "$rest" =~ $re ]]; then printf '%s' "$((10#${BASH_REMATCH[1]}))"; else printf skip; fi
+}
+
+dk_brief_rounds() { # DIR → 每輪一列 "<N> <必改數|skip> <該輪別名…>"；非有效輪（全員略過）印 skip
+  local n als a m sum valid
+  while read -r n als; do
+    [ -n "$n" ] || continue
+    sum=0; valid=0
+    for a in $als; do
+      m=$(dk_brief_alias_must "$1" "$n" "$a")
+      case "$m" in skip|none) ;; *) sum=$((sum + m)); valid=1;; esac
+    done
+    if [ "$valid" = 1 ]; then echo "$n $sum $als"; else echo "$n skip $als"; fi
+  done <<< "$(dk_brief_members "$1")"
+}
+
+dk_brief_trend() { # DIR → 「必改數走勢：第1輪 4 → 第2輪 0」；沒有有效輪印空
+  dk_brief_rounds "$1" | awk '$2 != "skip" { s = s (s == "" ? "" : " → ") "第" $1 "輪 " $2 }
+    END { if (s != "") print "必改數走勢：" s }'
+}
+
+dk_brief_tally() { # stdin＝dk_brief_rounds 的輸出 → "<有效輪數> <最後有效輪必改數|-> <最後一輪 N|0>"
+  # 收斂＝有效輪數 0 或最後有效輪必改數 0
+  awk '{ last = $1 } $2 != "skip" { v++; m = $2 } END { print v + 0, (v ? m : "-"), last + 0 }'
+}
+
+dk_brief_overcap_check() { # TEXT — 人的原話：不得為空、不得含換行或 " $ ` \（它要原樣落進 process.md 的一行）
+  [ -n "$1" ] || dk_die "--over-cap 要帶人的原話（不能是空的）"
+  case "$1" in
+    *$'\n'*|*\"*|*\$*|*\`*|*\\*) dk_die "--over-cap 的原話不得含換行、\"、\$、反引號或反斜線：改寫成一行再帶";;
+  esac
+}
+
+dk_brief_cap_msg() { # TREND → 到上限時的整段訊息（dk-task-new --gate1 與 dk-brief-review --recheck 共用）
+  printf '%s\n%s\n%s\n%s\n%s' "$1" \
+    "已到上限 $DK_BRIEF_CAP 輪，停下來把走勢給人看，由人決定（領導不得自己判斷「夠了」）：" \
+    "  照現狀開工 → 把人的原話給人看過、關掉 reviewer pane 後 dk-task-new $DK_SHORT --gate1 --over-cap \"<人的原話>\"" \
+    "  再審一輪 → dk-brief-review --recheck --over-cap \"<人的原話>\"" \
+    "  不做了 → dk-task-close --abandon"
+}
