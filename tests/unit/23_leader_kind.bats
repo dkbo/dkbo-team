@@ -38,7 +38,7 @@ teardown() { teardown_project; }
 
 @test "settings.env 有整波逾時這個鍵" {
   grep -q '^DK_WAVE_TIMEOUT_MIN=' "$DK_ROOT/settings.env"
-  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 12 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE
+  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 13 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS
 }
 @test "dk_settings provides and exports DK_REVIEW_TIER, defaulting to L" {
   rm -f "$DK_ROOT/settings.env"
@@ -47,4 +47,13 @@ teardown() { teardown_project; }
 }
 @test "settings.env ships DK_REVIEW_TIER as the eighth key" {
   grep -q '^DK_REVIEW_TIER=' "$DK_ROOT/settings.env"
+}
+
+@test "並跑 AC2: DK_HOTSPOTS —— 本倉 settings.env 設熱點清單，seed 是空字串加一句註解" {
+  grep -q '^DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats"' "$REPO_ROOT/.dkbo/settings.env"
+  seed="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
+  grep -q '^DK_HOTSPOTS=""' "$seed"
+  line=$(grep '^DK_HOTSPOTS=' "$seed")
+  [[ "$line" == *"#"* ]]; [[ "$line" == *"空白分隔"* ]]; [[ "$line" == *"CHANGELOG.md locales/*.json"* ]]; [[ "$line" == *"WARN"* && "$line" == *"INFO"* ]]
+  [ "$(grep -c '^DK_HOTSPOTS=' "$seed")" -eq 1 ]
 }

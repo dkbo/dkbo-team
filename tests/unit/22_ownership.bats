@@ -111,3 +111,78 @@ teardown() { teardown_project; }
   run dk_owned "$b" backend 'bait/x'; [ "$status" -eq 1 ]
   run dk_owned "$b" backend 'src/api/login.ts'; [ "$status" -eq 0 ]
 }
+
+# ── dk_glob_overlap G1 G2（並跑 AC1）：任務內與跨任務共用的重疊判定，0＝重疊 ──────────
+@test "並跑 AC1: dk_glob_overlap 字面相等 → 重疊" {
+  run dk_glob_overlap src/a.ts src/a.ts; [ "$status" -eq 0 ]
+  run dk_glob_overlap 'src/api/**' 'src/api/**'; [ "$status" -eq 0 ]
+}
+@test "並跑 AC1: dk_glob_overlap dir/** 包住另一條（兩個方向都算，含目錄本身）" {
+  run dk_glob_overlap 'src/**' src/api/login.ts; [ "$status" -eq 0 ]
+  run dk_glob_overlap src/api/login.ts 'src/**'; [ "$status" -eq 0 ]
+  run dk_glob_overlap 'src/**' 'src/api/**'; [ "$status" -eq 0 ]
+  run dk_glob_overlap 'src/api/**' 'src/**'; [ "$status" -eq 0 ]
+  run dk_glob_overlap 'src/api/**' src/api; [ "$status" -eq 0 ]
+}
+@test "並跑 AC1: dk_glob_overlap 不重疊 → 非零（兄弟目錄、同前綴不同目錄名、不同檔）" {
+  run dk_glob_overlap 'src/api/**' 'src/web/**'; [ "$status" -eq 1 ]
+  run dk_glob_overlap 'src/api/**' 'src/api2/x.ts'; [ "$status" -eq 1 ]
+  run dk_glob_overlap src/a.ts src/b.ts; [ "$status" -eq 1 ]
+}
+@test "並跑 AC1: dk_glob_overlap 多 repo 前綴不同不算重疊，前綴相同照常比" {
+  run dk_glob_overlap 'api:src/**' 'web:src/**'; [ "$status" -eq 1 ]
+  run dk_glob_overlap 'api:src/x.ts' 'web:src/x.ts'; [ "$status" -eq 1 ]
+  run dk_glob_overlap 'api:src/**' 'api:src/x.ts'; [ "$status" -eq 0 ]
+  run dk_glob_overlap 'api:src/x.ts' 'src/x.ts'; [ "$status" -eq 1 ]
+}
+
+# ── changes_text <任務資料夾名> <錨字>（tests/helpers.bash；共用契約「測試 helper changes_text」）──────
+changes_fake_root() { # 在暫存目錄造一個假 REPO_ROOT，帶一份有三個版本節的 CHANGELOG.md
+  REPO_ROOT=$(mktemp -d); mkdir -p "$REPO_ROOT/changes"
+  cat > "$REPO_ROOT/CHANGELOG.md" <<'C'
+# Changelog
+
+## Unreleased
+- feat(anchor): 還沒出版的條目，不算版本節
+
+## 0.3.0 — 2026-12-03
+- feat(anchor): 第三版
+- 測試：30 bats（+10；x）
+
+## 0.2.0 — 2026-12-02
+- fix(other): 沒有錨字
+- 測試：20 bats（+10；x）
+
+## 0.1.0 — 2026-12-01
+- feat(anchor): 第一版（最舊）
+- 測試：10 bats（+10；x）
+C
+}
+@test "並跑 AC1: changes_text 小檔存在 → 印它的全文（優先於 CHANGELOG）" {
+  changes_fake_root
+  printf -- '- feat(anchor): 小檔條目\n  - 子條目\n- 測試：+3（a 3）\n' > "$REPO_ROOT/changes/2026-12-20-x.md"
+  run changes_text 2026-12-20-x 'feat(anchor)'; [ "$status" -eq 0 ]
+  [ "$output" = "$(cat "$REPO_ROOT/changes/2026-12-20-x.md")" ]
+  rm -rf "$REPO_ROOT"
+}
+@test "並跑 AC1: changes_text 沒有小檔 → 印 CHANGELOG 裡含錨字的版本節中最舊（最下面）的那一節，不含 Unreleased" {
+  changes_fake_root
+  run changes_text 2026-12-20-x 'feat(anchor)'; [ "$status" -eq 0 ]
+  [[ "$output" == "## 0.1.0 — 2026-12-01"* ]]; [[ "$output" == *"第一版（最舊）"* ]]
+  [[ "$output" != *"第三版"* ]]; [[ "$output" != *"還沒出版"* ]]; [[ "$output" != *"## 0.2.0"* ]]
+  rm -rf "$REPO_ROOT"
+}
+@test "並跑 AC1: changes_text 錨字只在一個版本節裡 → 印那一節；都沒有 → 非零、不印" {
+  changes_fake_root
+  run changes_text 2026-12-20-x 'fix(other)'; [ "$status" -eq 0 ]; [[ "$output" == "## 0.2.0"* ]]; [[ "$output" != *"0.1.0"* ]]
+  run changes_text 2026-12-20-x '不存在的錨字'; [ "$status" -ne 0 ]; [ -z "$output" ]
+  run changes_text 2026-12-20-x 'Unreleased 才有'; [ "$status" -ne 0 ]; [ -z "$output" ]
+  rm -rf "$REPO_ROOT"
+}
+@test "並跑 AC1: changes_text 錨字照字面比（含括號與點），CHANGELOG.md 不存在也非零" {
+  changes_fake_root
+  run changes_text 2026-12-20-x 'feat(anchor).'; [ "$status" -ne 0 ]
+  run changes_text 2026-12-20-x 'fea.(anchor)'; [ "$status" -ne 0 ]
+  rm "$REPO_ROOT/CHANGELOG.md"; run changes_text 2026-12-20-x 'feat(anchor)'; [ "$status" -ne 0 ]; [ -z "$output" ]
+  rm -rf "$REPO_ROOT"
+}
