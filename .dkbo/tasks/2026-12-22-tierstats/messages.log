@@ -1,0 +1,15 @@
+2026-12-23T00:04 tierstats-reviewer-p1 -> leader-tierstats [DONE] brief-review: 要改 4 處，見 report
+2026-12-23T00:04 leader-tierstats [ACK]
+2026-12-23T00:04 leader-tierstats -> tierstats-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-23T00:05 tierstats-reviewer-p1 -> leader-tierstats [DONE] brief-review r2: 可以開工，見 report
+2026-12-23T00:05 leader-tierstats [ACK]
+2026-12-23T00:26 leader-tierstats [ACK]
+2026-12-23T00:41 tierstats-backend-metrics -> leader-tierstats [DONE] 席次表與通過率表完成，AC3–AC6 過；完整測試只紅 25_docs_tierstats 的測試條數行（待 backend-docs 填），shellcheck 未裝跳過 3 條。見 state/backend-metrics.report.md
+2026-12-23T00:41 tierstats-backend-metrics -> tierstats-backend-docs [DONE] 席次表與通過率表完成，AC3–AC6 過；完整測試只紅 25_docs_tierstats 的測試條數行（待 backend-docs 填），shellcheck 未裝跳過 3 條。見 state/backend-metrics.report.md
+2026-12-23T00:51 tierstats-backend-record -> leader-tierstats [DONE] AC1/AC2/AC7 完成，新增 24 條；完整測試只紅 25_docs_tierstats 測試行 1 條（待填條數），shellcheck 未裝 skip。見 state/backend-record.report.md
+2026-12-23T00:51 tierstats-backend-record -> tierstats-backend-docs [DONE] AC1/AC2/AC7 完成，新增 24 條；完整測試只紅 25_docs_tierstats 測試行 1 條（待填條數），shellcheck 未裝 skip。見 state/backend-record.report.md
+2026-12-23T01:06 leader-tierstats [ACK]
+2026-12-23T01:09 tierstats-backend-docs -> leader-tierstats [DONE] AC8/AC9 完成，端到端 3 條過、記錄端與統計端對得上；完整測試 1139 全過，shellcheck 未裝 skip 3 條。見 state/backend-docs.report.md
+2026-12-23T01:10 leader-tierstats [ACK]
+2026-12-23T01:16 tierstats-reviewer-a -> leader-tierstats [DONE] review 波 1: Important 0 條，見 report（Minor 5 條都不擋 merge；shellcheck 本機沒裝，零警告沒驗過，要看 CI）
+2026-12-23T01:16 leader-tierstats [ACK]

@@ -15,3 +15,4 @@
 | 2026-12-20 | 計畫審查改成收斂迴圈 | task | done | merged 2bdf7fc |
 | 2026-12-20 | dk-metrics 任務統計 | task | done | merged d45592c |
 | 2026-12-20 | 多任務並跑：重疊檢查與合併佇列 | task | done | merged a6cb99b |
+| 2026-12-22 | 檔位首次通過率統計 | task | running | — |

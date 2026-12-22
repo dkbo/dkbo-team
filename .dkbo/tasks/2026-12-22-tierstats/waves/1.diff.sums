@@ -1,0 +1,17 @@
+main	.dkbo/PROTOCOL.md	28955217562984
+main	.dkbo/README.md	291282953214216
+main	.dkbo/bin/dk-metrics	321640383718295
+main	.dkbo/bin/dk-msg	13347951843524
+main	.dkbo/bin/dk-process	14795244562251
+main	.dkbo/bin/dk-spawn	34368888682422
+main	.dkbo/kinds/claude.sh	41191354354224
+main	.dkbo/skills/run/SKILL.md	299677168025314
+main	README.en.md	39454568744720
+main	README.md	41214582934175
+main	changes/2026-12-22-tierstats.md	34927510331834
+main	tests/fixtures/README.md	1464216502663
+main	tests/unit/06_msg.bats	9068476124057
+main	tests/unit/07_spawn.bats	3334495615014
+main	tests/unit/25_docs_tierstats.bats	38505822477679
+main	tests/unit/36_process.bats	6767812163063
+main	tests/unit/41_metrics.bats	424133815418690
