@@ -15,3 +15,6 @@
 | 2026-12-20 | metrics 整枝評議 Minor 2／3／5 | 41 的錨定測試沒斷言逾時熔斷 0 與大類額度 0；guard 擋下用 `grep -c .`、逐樣式表濾 <3 欄的行（guard 寫不出壞行，讀碼確認）；`timeline()` 用 `2>&1`，dk-timeline 的警告會混進時間節 | 下次動 dk-metrics 時順手補斷言、時間節改 `2>/dev/null` 並另印錯誤摘要 |
 | 2026-12-20 | metrics 整枝評議 Minor 4／6 | `dk-metrics` 設 `DK_KIND_LOADED=1` 依賴 `lib/review.sh` 的內部守門變數名（改名不壞功能，只會多 source 一次 kinds.sh）；錯誤訊息是英文（與 dk-timeline 一致） | 改 review.sh 守門變數時一起改；錯誤訊息中英統一另案處理 |
 | 2026-12-20 | metrics 修復波 2 Minor 1／2 | `41_metrics.bats:253` 彙總斷言的 `\|\|` 退路多餘、`總數：N` 子字串未錨行尾；`:246`／`:252` Important 期望值取自單一任務表加總而非寫死（reviewer 實測舊碼 3、新碼 1，目前分得開） | 下次動 41 時錨行尾、寫死 flowgap 的逐波 Important |
+| 2026-12-22 | parallel 執行中發現 | 重開機或 herdr 重啟後，herdr 還原的員工 pane 沒有 `DK_*` 環境變數：`dk-whoami` 認成 leader、`dk-msg` 送不出、guard 沒掛，員工停住不動（實測兩次） | `dk-resume` 偵測在線員工的 pane 是否還有 `DK_AGENT`，沒有就提示 `dk-spawn <角色> <別名> --resume` |
+| 2026-12-22 | parallel 整枝評議 Minor 5 | `.github/workflows/ci.yml:31` 的 shellcheck 清單沒有 `tools/changelog-release` 與 `hooks/dk-guard`（`37_shellcheck.bats` 有涵蓋） | 下次動 CI 時補上，或讓 CI 與 37 共用同一份清單 |
+| 2026-12-22 | parallel 整枝評議第 3 輪 Minor 1 | `dk-task-close` 的 `sync_state`：最後一條結波 sha 在 repo 裡找不到時停在 exit 1，訊息沒說是哪個 sha（讀碼推論，未實測） | 下次動 dk-task-close 時把 sha 印進訊息 |
