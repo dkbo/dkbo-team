@@ -382,3 +382,95 @@ hold_panes_lock() {
   start=$(grep '^agent start login-backend ' "$HERDR_STUB_LOG")
   [[ "$start" != *"--settings"* ]]
 }
+
+# ── tierstats AC1：spawn 之後緊接記一行實際模型 ─────────────────────────────
+# 去掉時間欄的整行，逐字比對
+model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
+
+@test "tierstats AC1: 預設檔位記 model 行，緊接在 spawn 行之後；stdout 不變、沒開波寫 -" {
+  run dk-spawn backend; [ "$status" -eq 0 ]
+  [ "$output" = "login-backend wC:p2" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/high" ]
+  [ "$(grep -A1 ' spawn login-backend (claude M)$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-backend dev claude M sonnet/high" ]
+}
+
+@test "tierstats AC1: 開著波時記波號" {
+  fixture_brief "$d"; dk-wave-open 1 >/dev/null
+  dk-spawn backend >/dev/null
+  [ "$(model_lines)" = "model 1 login-backend dev claude M sonnet/high" ]
+}
+
+@test "tierstats AC1: reviewer 與 qa 也記，group 取角色檔" {
+  dk-spawn reviewer p1 --tier L >/dev/null
+  [ "$(model_lines)" = "model - login-reviewer-p1 review claude L opus/medium" ]
+}
+
+@test "tierstats AC1: --kind 換 kind 記該 kind 的預設檔位" {
+  dk-spawn qa --kind codex >/dev/null
+  [ "$(model_lines)" = "model - login-qa review codex M gpt-5.5/medium" ]
+}
+
+@test "tierstats AC1: --model 單獨覆寫記實際值" {
+  dk-spawn backend --model opus >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M opus/high" ]
+}
+
+@test "tierstats AC1: --effort 單獨覆寫記實際值" {
+  dk-spawn backend --effort low >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/low" ]
+}
+
+@test "tierstats AC1: --model 與 --effort 同時覆寫" {
+  dk-spawn backend --tier S --model opus --effort xhigh >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude S opus/xhigh" ]
+}
+
+@test "tierstats AC1: --resume 行尾加 resume" {
+  dk-spawn backend --resume >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/high resume" ]
+}
+
+@test "tierstats AC1: --handoff 行尾只加 handoff，不再加 resume" {
+  fixture_brief "$d"; dk-wave-open 1 >/dev/null
+  dk-spawn backend --resume --handoff "修一次沒好" --kind codex >/dev/null
+  [ "$(model_lines)" = "model 1 login-backend dev codex M gpt-5.5/medium handoff" ]
+}
+
+@test "tierstats AC1: agent start 失敗不記 model 行" {
+  HERDR_STUB_FAIL="agent start" run dk-spawn qa
+  [ "$status" -eq 1 ]
+  refute_grep ' model ' "$d/process.md"
+}
+
+@test "tierstats AC1: prompt-failed 照記，順序是 spawn 在前" {
+  HERDR_STUB_FAIL="agent prompt" run dk-spawn qa
+  [ "$status" -eq 1 ]
+  [ "$(grep -A1 ' spawn login-qa (claude M) prompt-failed$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-qa review claude M sonnet/high" ]
+}
+
+# ── tierstats AC7：兩種新行不影響其他讀 process.md 的比對 ────────────────────
+@test "tierstats AC7: model／rework 行不改變 agent_kind 與 dk_ts_pick 的結果" {
+  fixture_brief "$d"; dk-wave-open 1 >/dev/null
+  dk-spawn backend >/dev/null
+  dk-process "review 1 verdict a: ok"
+  dk-process "wave-close 1 tests ok 1 agents closed"
+  dk-spawn qa --kind codex >/dev/null
+  dk-process "rework 1 backend qa"
+  grep -q '^[^ ]* model 1 login-backend ' "$d/process.md"
+  grep -q '^[^ ]* rework 1 backend qa$' "$d/process.md"
+  grep -Ev '^[^ ]+ (model|rework) ' "$d/process.md" > "$BATS_TEST_TMPDIR/old.md"
+  . "$DK_ROOT/lib/common.sh"
+  eval "$(sed -n '/^agent_kind()/,/^}/p' "$DK_ROOT/bin/dk-watch")"
+  snap() { # DIR
+    local dir="$1"
+    agent_kind login-backend; agent_kind login-qa
+    dk_ts_pick "$dir/process.md" wave-open 1
+    dk_ts_pick "$dir/process.md" review 1 verdict
+    dk_ts_pick "$dir/process.md" wave-close 1 tests
+  }
+  mkdir -p "$BATS_TEST_TMPDIR/without"; cp "$BATS_TEST_TMPDIR/old.md" "$BATS_TEST_TMPDIR/without/process.md"
+  with=$(snap "$d")
+  [ "$with" = "$(snap "$BATS_TEST_TMPDIR/without")" ]
+  [ "$(printf '%s\n' "$with" | head -2 | tr '\n' ' ')" = "claude codex " ]
+  [ "$(printf '%s\n' "$with" | grep -c .)" -eq 5 ]
+}

@@ -154,6 +154,21 @@ fi
 
 group_of() { awk -v n="$1" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null; }
 
+# 返工記到人（dk-metrics 的首次通過率）。領導轉的退回由領導自己用 dk-process 記（來源只有他知道），
+# 這裡只在前景提醒一句；背景那一份帶 DK_MSG_BG，不重印。
+if [ "$chore" = 0 ] && [ "$type" = BUG ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] \
+   && [ -z "${DK_MSG_BG:-}" ] && [ "$(group_of "$target")" = dev ]; then
+  echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2
+fi
+# qa 直接送 dev 的 [BUG] 不經過領導，送達後自動記。pm 不算席次。
+note_rework() {
+  [ "$chore" = 0 ] && [ "$type" = BUG ] && [ -n "${DK_WAVE:-}" ] || return 0
+  [ "$(group_of "$sender")" = review ] && [ "$(group_of "$target")" = dev ] || return 0
+  local m="${target#"$DK_SHORT"-}"
+  case "$m" in pm|pm-*) return 0;; esac
+  dk_process "rework $DK_WAVE $m qa"
+}
+
 # AC6：重派已交付的 dev 時提醒他這一輪也要改寫 state —— 不改寫的話 dk-watch 的聚合永遠等不到他。
 # 「送達當下」才判：背景那一份可能等了半小時，這期間他可能已經自己把 state 改回 working。
 delivered_note() { # → 尾註或空字串；只對 TASK／BUG 的 group=dev 收件者
@@ -265,7 +280,7 @@ while [ "$i" -le "$tries" ]; do
   # log 一律記解析後的名字，不記 pane id：那是人與 dk-wave-close 讀的那一欄。
   if deliver "$target" || { [ -n "$fallback" ] && deliver "$fallback"; }; then
     if [ "$chore" = 0 ] && { [ "$type" = TASK ] || [ "$type" = BUG ]; }; then redispatch "$target"; fi
-    echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; wake_watch; exit 0
+    echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; note_rework || true; wake_watch; exit 0
   fi
   [ "$i" -lt "$tries" ] && sleep "${DK_MSG_RETRY_SEC:-5}"
   i=$((i+1))
