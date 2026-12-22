@@ -18,3 +18,7 @@
 | 2026-12-22 | parallel 執行中發現 | 重開機或 herdr 重啟後，herdr 還原的員工 pane 沒有 `DK_*` 環境變數：`dk-whoami` 認成 leader、`dk-msg` 送不出、guard 沒掛，員工停住不動（實測兩次） | `dk-resume` 偵測在線員工的 pane 是否還有 `DK_AGENT`，沒有就提示 `dk-spawn <角色> <別名> --resume` |
 | 2026-12-22 | parallel 整枝評議 Minor 5 | `.github/workflows/ci.yml:31` 的 shellcheck 清單沒有 `tools/changelog-release` 與 `hooks/dk-guard`（`37_shellcheck.bats` 有涵蓋） | 下次動 CI 時補上，或讓 CI 與 37 共用同一份清單 |
 | 2026-12-22 | parallel 整枝評議第 3 輪 Minor 1 | `dk-task-close` 的 `sync_state`：最後一條結波 sha 在 repo 裡找不到時停在 exit 1，訊息沒說是哪個 sha（讀碼推論，未實測） | 下次動 dk-task-close 時把 sha 印進訊息 |
+| 2026-12-23 | tierstats 整枝評議 Minor 1 | 多 repo 專案第一次結波就 `--force` 且測試紅，`wave-close` 行第 4 欄是 repo 名，`dk-metrics` 不觸發待歸屬，該席印成「通過」（reviewer 實測） | 待歸屬條件 (b) 的比對也收 `wave-close <N> tests <repo> failed` 開頭的行，補一條多 repo 測試 |
+| 2026-12-23 | tierstats 整枝評議 Minor 2／3 | run SKILL 沒寫「先記 `rework` 再 `--handoff`」（順序反了返工數到接手席）；`dk-task-close` exit 7「照同樣處理」沒說 `rework … tests` 的波號填哪個 | 下次動 run SKILL 時各補半句（行數上限 60） |
+| 2026-12-23 | tierstats 整枝評議 Minor 4 | 領導送 `[BUG]` 給 pm 也印返工提醒，但 pm 不成席，照做只會多一條「對不上席次的返工行」 | 下次動 dk-msg 時提醒那段比照自動記的那段排除 pm |
+| 2026-12-23 | tierstats 整枝評議 Minor 5 | `dk-process`、`dk-metrics` 有變數名直接接全形字（`$hint；`、`$g_timp（`），bash 3.2 某些 locale 可能併進變數名（推測，未驗；倉內既有同樣寫法） | 有 bash 3.2 環境時實測，成立就全倉改 `${var}` |
