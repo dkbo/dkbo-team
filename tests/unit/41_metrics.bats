@@ -36,10 +36,10 @@ metrics() { DK_ROOT="$M1" run dk-metrics "$@"; }
   done
 }
 
-@test "AC1 五節標題逐字、依序；時間節原樣附上 dk-timeline" {
+@test "AC1 六節標題逐字、依序；時間節原樣附上 dk-timeline" {
   put highfix 2026-09-19-highfix
   metrics highfix; [ "$status" -eq 0 ]
-  [ "$(printf '%s\n' "$output" | grep '^## ' | tr '\n' ',')" = "## 中斷,## 計畫審查,## 波審查,## 結案,## 時間," ]
+  [ "$(printf '%s\n' "$output" | grep '^## ' | tr '\n' ',')" = "## 中斷,## 計畫審查,## 波審查,## 結案,## 時間,## 席次," ]
   [[ "$(section 時間)" == *"| 任務 | 2026-09-19T20:39 | 2026-09-19T21:45 | 66m | — | — |"* ]]
 }
 
@@ -270,8 +270,20 @@ EOF
   put highfix 2026-09-19-highfix
   put tasktab 2026-09-22-tasktab "$M2"
   mkdir -p "$M1/tasks/2026-09-01-bare"
+  mk 2026-09-01-ro <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:02 model 1 ro-x dev claude M sonnet/high
+2026-09-01T10:03 rework 1 x qa
+2026-09-01T10:04 wave-close 1 tests ok (x) 1 agents closed
+EOF
+  brief 2026-09-01-ro <<'EOF'
+| 1 | 實作 | x | a | M | x |  |
+EOF
   touch "$PROJECT/marker"; sleep 1
   metrics --all "$M2"; [ "$status" -eq 0 ]
+  [[ "$(section 首次通過率)" == *"| claude | M | sonnet | high | 1 | 0 | 0% |"* ]]
+  metrics ro; [ "$status" -eq 0 ]
+  [[ "$(section 席次)" == *"沒通過"* ]]
   metrics highfix; [ "$status" -eq 0 ]
   [ -z "$(find "$M1" "$M2" -newer "$PROJECT/marker")" ]
 }
@@ -292,4 +304,289 @@ EOF
   DK_ROOT="$M1" DK_TASK_DIR="$M1/tasks/2026-09-19-highfix" run dk-metrics
   [ "$status" -eq 0 ]
   [[ "$output" == *"| 額度 | 2 |"* ]]
+}
+
+# ---- 席次與首次通過率 ------------------------------------------------------------------------
+SEAT_HEAD='| 波 | 成員 | kind | 檔位 | 模型 | effort | Important | qa | 測試紅 | Minor | 結果 |'
+RATE_HEAD='| kind | 檔位 | 模型 | effort | 席次 | 首次通過 | 通過率 | 只改 Minor | 待歸屬 | 備註 |'
+seats() { section 席次 | grep '^| [0-9]' || true; }          # 席次表的資料列
+rates() { section 首次通過率 | grep -E '^\| [a-z]+ \| [SML] \|' || true; }   # 通過率表的資料列（表頭第二欄是「檔位」，不會中）
+eq() { [ "$1" = "$2" ] || { printf '期望：\n%s\n實得：\n%s\n' "$2" "$1"; false; }; }
+brief() { # 任務資料夾名 — stdin 是波次表的資料列，寫成該任務的 brief.md
+  { printf '# t\n\n## 波次表\n| 波 | 型態 | 成員 | 做什麼 | 難度 | 完成條件 | 審查 |\n|---|---|---|---|---|---|---|\n'; cat; } > "$M1/tasks/$1/brief.md"
+}
+
+@test "tierstats AC3 席次表：返工記到人、四種來源各自成欄數行數、只有 minor 算通過、resume 不增列" {
+  mk 2026-09-01-seat <<'EOF'
+2026-09-01T10:00 task-new seat
+2026-09-01T10:01 wave-open 1 base aaa members backend-b(M) backend-a(L) frontend(M) qa(M)
+2026-09-01T10:02 spawn seat-backend-b (claude M)
+2026-09-01T10:02 model 1 seat-backend-b dev claude M sonnet/high
+2026-09-01T10:02 spawn seat-backend-a (claude L)
+2026-09-01T10:02 model 1 seat-backend-a dev claude L opus/medium
+2026-09-01T10:02 spawn seat-frontend (codex M) override-kind
+2026-09-01T10:02 model 1 seat-frontend dev codex M gpt-5.5/medium
+2026-09-01T10:02 spawn seat-qa (claude M)
+2026-09-01T10:02 model 1 seat-qa review claude M sonnet/high
+2026-09-01T10:03 spawn seat-backend-a (claude L) resume
+2026-09-01T10:03 model 1 seat-backend-a dev claude L opus/medium resume
+2026-09-01T10:10 review 1 verdict a: important 1
+2026-09-01T10:11 rework 1 backend-b important
+2026-09-01T10:12 rework 1 backend-b qa
+2026-09-01T10:13 rework 1 backend-b qa
+2026-09-01T10:14 rework 1 backend-b tests
+2026-09-01T10:15 rework 1 backend-b minor
+2026-09-01T10:16 rework 1 frontend minor
+2026-09-01T10:17 ruling: rework 1 backend-a important 這行是自由文字
+2026-09-01T10:18 rework 1 backend-a important 多了字
+2026-09-01T10:20 wave-close 1 tests ok (tests/run.sh) 4 agents closed
+2026-09-01T10:30 review task verdict a: important 2 / b: important 1
+2026-09-01T10:31 review task verdict a: ok
+EOF
+  metrics seat; [ "$status" -eq 0 ]
+  [ "$(section 席次 | head -1)" = "$SEAT_HEAD" ]
+  eq "$(seats)" '| 1 | backend-b | claude | M | sonnet | high | 1 | 2 | 1 | 1 | 沒通過 |
+| 1 | backend-a | claude | L | opus | medium | 0 | 0 | 0 | 0 | 通過 |
+| 1 | frontend | codex | M | gpt-5.5 | medium | 0 | 0 | 0 | 1 | 通過 |'
+  section 席次 | grep -qxF '整枝評議 Important：3（不歸到席次）'
+  refute_grep '對不上席次的返工行' <(printf '%s\n' "$output")
+}
+
+@test "tierstats AC3 接手：原席沒通過、接手另列一席，返工行按 handoff 前後分；多次 handoff 只列一席、取最後一條" {
+  mk 2026-09-01-hand <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members backend(M)
+2026-09-01T10:02 spawn hand-backend (claude M)
+2026-09-01T10:02 model 1 hand-backend dev claude M sonnet/high
+2026-09-01T10:03 rework 1 backend important
+2026-09-01T10:04 model 1 hand-backend dev claude M sonnet/low resume
+2026-09-01T10:05 spawn hand-backend (codex M) handoff override-kind
+2026-09-01T10:05 model 1 hand-backend dev codex M gpt-5.5/medium handoff
+2026-09-01T10:06 rework 1 backend qa
+2026-09-01T10:07 spawn hand-backend (claude L) handoff
+2026-09-01T10:07 model 1 hand-backend dev claude L opus/high handoff
+2026-09-01T10:20 wave-close 1 tests ok (tests/run.sh) 1 agents closed
+2026-09-01T10:21 wave-open 2 base bbb members backend(M)
+2026-09-01T10:22 spawn hand-backend (claude M)
+2026-09-01T10:22 model 2 hand-backend dev claude M sonnet/high
+2026-09-01T10:23 spawn hand-backend (claude M) handoff
+2026-09-01T10:23 model 2 hand-backend dev claude M opus/high handoff
+2026-09-01T10:40 wave-close 2 tests ok (tests/run.sh) 1 agents closed
+EOF
+  metrics hand; [ "$status" -eq 0 ]
+  eq "$(seats)" '| 1 | backend | claude | M | sonnet | high | 1 | 0 | 0 | 0 | 沒通過 |
+| 1 | backend | claude | L | opus | high | 0 | 1 | 0 | 0 | 接手 |
+| 2 | backend | claude | M | sonnet | high | 0 | 0 | 0 | 0 | 沒通過 |
+| 2 | backend | claude | M | opus | high | 0 | 0 | 0 | 0 | 接手 |'
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(rates)" '| claude | M | sonnet | high | 2 | 0 | 0% | 0 | 0 | 樣本不足 |'
+}
+
+@test "tierstats 席次的模型：第一條退回之前的最後一條；minor 不是退回" {
+  mk 2026-09-01-pick <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members backend(M)
+2026-09-01T10:02 model 1 pick-backend dev claude M haiku/low
+2026-09-01T10:03 rework 1 backend minor
+2026-09-01T10:04 model 1 pick-backend dev claude M sonnet/medium resume
+2026-09-01T10:05 rework 1 backend tests
+2026-09-01T10:06 model 1 pick-backend dev claude M opus/high resume
+2026-09-01T10:20 wave-close 1 tests ok (x) 1 agents closed
+EOF
+  metrics pick; [ "$status" -eq 0 ]
+  eq "$(seats)" '| 1 | backend | claude | M | sonnet | medium | 0 | 0 | 1 | 1 | 沒通過 |'
+}
+
+@test "tierstats AC3 進行中與待歸屬：Important 沒記、tests failed 沒記；none 能解除；--force 關的波也算已結" {
+  mk 2026-09-01-pend <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members a(M) b(M)
+2026-09-01T10:02 model 1 pend-a dev claude M sonnet/high
+2026-09-01T10:02 model 1 pend-b dev claude M sonnet/high
+2026-09-01T10:03 review 1 verdict r: ok
+2026-09-01T10:03 review 1 verdict r: important 2
+2026-09-01T10:04 rework 1 b qa
+2026-09-01T10:05 wave-close 1 tests ok (x) 2 agents closed
+2026-09-01T11:01 wave-open 2 base aaa members a(M)
+2026-09-01T11:02 model 2 pend-a dev claude M sonnet/high
+2026-09-01T11:04 wave-close 2 tests failed (x)
+2026-09-01T11:05 wave-close 2 tests ok (x) 1 agents closed
+2026-09-01T12:01 wave-open 3 base aaa members a(M)
+2026-09-01T12:02 model 3 pend-a dev claude M sonnet/high
+2026-09-01T12:03 review 3 verdict r: important 1
+2026-09-01T12:04 wave-close 3 tests failed (x)
+2026-09-01T12:05 rework 3 none important
+2026-09-01T12:05 rework 3 none tests
+2026-09-01T12:06 wave-close 3 tests failed (x, forced) 1 agents closed
+2026-09-01T13:01 wave-open 4 base aaa members a(M) b(M)
+2026-09-01T13:02 model 4 pend-a dev claude M sonnet/high
+2026-09-01T13:02 model 4 pend-b dev claude M sonnet/high
+2026-09-01T13:03 rework 4 a qa
+2026-09-01T13:04 wave-close 4 tests failed (x)
+EOF
+  metrics pend; [ "$status" -eq 0 ]
+  eq "$(seats | awk -F' *[|] *' '{ print $2, $3, $12 }')" '1 a 待歸屬
+1 b 沒通過
+2 a 待歸屬
+3 a 通過
+4 a 進行中
+4 b 進行中'
+  refute_grep '對不上席次的返工行' <(printf '%s\n' "$output")
+  section 席次 | grep -qxF '整枝評議 Important：—（不歸到席次）'
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(rates)" '| claude | M | sonnet | high | 2 | 1 | 50% | 0 | 2 | 樣本不足 |'
+}
+
+@test "tierstats AC3 不成席：待命、pm、波號 -、review；對不上席次的返工行" {
+  mk 2026-09-01-excl <<'EOF'
+2026-09-01T10:00 model - excl-backend dev claude M sonnet/high
+2026-09-01T10:01 wave-open 1 base aaa members backend(M) x(M) pm(M)
+2026-09-01T10:02 spawn excl-backend (claude M)
+2026-09-01T10:02 model 1 excl-backend dev claude M sonnet/high
+2026-09-01T10:02 spawn excl-x (claude M)
+2026-09-01T10:02 model 1 excl-x dev claude M sonnet/high
+2026-09-01T10:02 spawn excl-pm (claude M)
+2026-09-01T10:02 model 1 excl-pm dev claude M sonnet/high
+2026-09-01T10:02 model 1 excl-pm-b dev claude M sonnet/high
+2026-09-01T10:03 rework 1 x qa
+2026-09-01T10:20 wave-close 1 tests ok (x) 3 agents closed
+2026-09-01T10:21 spawn excl-late (claude M)
+2026-09-01T10:21 model - excl-late dev claude M sonnet/high
+EOF
+  brief 2026-09-01-excl <<'EOF'
+| 1 | 實作 | backend | a \| b | M | x |  |
+| 1 | 待命 | x | c | M | x |  |
+EOF
+  metrics excl; [ "$status" -eq 0 ]
+  eq "$(seats)" '| 1 | backend | claude | M | sonnet | high | 0 | 0 | 0 | 0 | 通過 |'
+  section 席次 | grep -qxF '對不上席次的返工行：1'
+}
+
+@test "tierstats AC3 沒有 brief.md 照常印、stderr 空；沒有席次印一行 —" {
+  mk 2026-09-01-nob <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:02 model 1 nob-x dev claude M sonnet/high
+EOF
+  mk 2026-09-01-none <<'EOF'
+2026-09-01T10:00 task-new none
+2026-09-01T10:01 rework 1 ghost qa
+EOF
+  local rc=0
+  output=$(DK_ROOT="$M1" dk-metrics nob 2>"$PROJECT/err") || rc=$?
+  [ "$rc" -eq 0 ]; [ ! -s "$PROJECT/err" ]
+  eq "$(seats)" '| 1 | x | claude | M | sonnet | high | 0 | 0 | 0 | 0 | 進行中 |'
+  metrics none; [ "$status" -eq 0 ]
+  eq "$(section 席次)" '—
+整枝評議 Important：—（不歸到席次）
+對不上席次的返工行：1'
+}
+
+@test "tierstats AC4 通過率表：跨專案合計、四捨五入、列序、滿 20 席不標樣本不足、固定附註" {
+  local i
+  { echo "2026-09-01T10:01 wave-open 1 base aaa members x(M)"
+    for i in $(seq 20); do echo "2026-09-01T10:02 model 1 many-w$i dev claude M sonnet/high"; done
+    for i in $(seq 7); do echo "2026-09-01T10:03 rework 1 w$i qa"; done
+    echo "2026-09-01T10:03 rework 1 w20 minor"
+    echo "2026-09-01T10:04 wave-close 1 tests ok (x) 20 agents closed"
+    echo "2026-09-01T10:05 review task verdict a: important 2"; } | mk 2026-09-01-many
+  mk 2026-09-01-other "$M2" <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:02 model 1 other-a dev claude M sonnet/high
+2026-09-01T10:02 model 1 other-b dev codex S gpt-5.5/low
+2026-09-01T10:02 model 1 other-c dev claude L opus/medium
+2026-09-01T10:02 model 1 other-d dev claude S haiku/medium
+2026-09-01T10:02 model 1 other-e dev claude M opus/low
+2026-09-01T10:04 wave-close 1 tests ok (x) 5 agents closed
+2026-09-01T10:05 review task(2nd) verdict a: important 1
+2026-09-01T10:06 wave-open 2 base aaa members y(M)
+2026-09-01T10:07 model 2 other-y dev agy M gemini-3.1-pro/high
+2026-09-01T10:08 review 2 verdict a: important 1
+2026-09-01T10:09 wave-close 2 tests ok (x) 1 agents closed
+EOF
+  metrics --all "$M2"; [ "$status" -eq 0 ]
+  section 首次通過率 | grep -qxF "$RATE_HEAD"
+  eq "$(rates)" '| agy | M | gemini-3.1-pro | high | 0 | 0 | — | 0 | 1 | 樣本不足 |
+| claude | S | haiku | medium | 1 | 1 | 100% | 0 | 0 | 樣本不足 |
+| claude | M | opus | low | 1 | 1 | 100% | 0 | 0 | 樣本不足 |
+| claude | M | sonnet | high | 21 | 14 | 67% | 1 | 0 |  |
+| claude | L | opus | medium | 1 | 1 | 100% | 0 | 0 | 樣本不足 |
+| codex | S | gpt-5.5 | low | 1 | 1 | 100% | 0 | 0 | 樣本不足 |'
+  eq "$(section 首次通過率 | tail -2)" '各檔位派的工作難度不同，跨檔位不能直接比；要比模型，看同一檔位的不同模型
+整枝評議 Important 總數：3（不歸到席次）'
+  # 新節排在彙總全部內容之後
+  eq "$(printf '%s\n' "$output" | grep '^## ' | tr '\n' ,)" '## 彙總,## 首次通過率,'
+  section 彙總 | grep -q '^修復波總數：'
+}
+
+@test "tierstats AC4 沒有任何席次：通過率表印一行 —" {
+  mk 2026-09-01-zero <<'EOF'
+2026-09-01T10:00 task-new zero
+EOF
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(section 首次通過率)" '—
+各檔位派的工作難度不同，跨檔位不能直接比；要比模型，看同一檔位的不同模型
+整枝評議 Important 總數：0（不歸到席次）'
+}
+
+@test "tierstats AC5 舊格式：取最後一條 spawn、濾掉 reviewer／qa／pm 與清單外的人；--all 只數已結波" {
+  mk 2026-09-01-old <<'EOF'
+2026-09-01T10:00 spawn old-early (claude M)
+2026-09-01T10:01 wave-open 1 repo main base aaa
+2026-09-01T10:01 wave-open 1 base aaa members backend(M) qa(M)
+2026-09-01T10:02 spawn old-backend (claude M)
+2026-09-01T10:02 spawn old-typo (claude M)
+2026-09-01T10:02 spawn old-qa (claude M)
+2026-09-01T10:02 spawn old-pm (claude M)
+2026-09-01T10:02 spawn old-reviewer-a (claude M) isolated override-kind
+2026-09-01T10:03 wave-refresh 1 members backend(M) docs(M) qa(M)
+2026-09-01T10:04 spawn old-docs (claude S) prompt-failed
+2026-09-01T10:05 spawn old-backend (claude L) resume override-effort high
+2026-09-01T10:05 spawn old-backend failed: pane w:p1 kept for diagnosis
+2026-09-01T10:06 rework 1 backend minor
+2026-09-01T10:20 wave-close 1 tests ok (x) 4 agents closed
+2026-09-01T10:21 wave-open 2 base bbb members backend(M)
+2026-09-01T10:22 spawn old-backend (claude M)
+EOF
+  metrics old; [ "$status" -eq 0 ]
+  eq "$(seats)" '| 1 | backend | claude | L | 未記錄 | 未記錄 | 0 | 0 | 0 | 1 | — |
+| 1 | docs | claude | S | 未記錄 | 未記錄 | 0 | 0 | 0 | 0 | — |
+| 2 | backend | claude | M | 未記錄 | 未記錄 | 0 | 0 | 0 | 0 | — |'
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(rates)" '| claude | S | 未記錄 | 未記錄 | 1 | — | — | — | — | 未記錄模型 |
+| claude | L | 未記錄 | 未記錄 | 1 | — | — | — | — | 未記錄模型 |'
+}
+
+@test "tierstats AC5 升級到一半：有模型行的照新規則、舊的未記錄；舊原席＋handoff 模型行分兩列" {
+  mk 2026-09-01-half <<'EOF'
+2026-09-01T10:01 wave-open 1 base aaa members a(M) b(M)
+2026-09-01T10:02 spawn half-a (claude M)
+2026-09-01T10:02 spawn half-b (claude M)
+2026-09-01T10:03 spawn half-c (claude M)
+2026-09-01T10:03 model 1 half-c dev claude M zeta/high
+2026-09-01T10:04 rework 1 a qa
+2026-09-01T10:05 spawn half-a (claude L) handoff
+2026-09-01T10:05 model 1 half-a dev claude L opus/high handoff
+2026-09-01T10:06 spawn half-a (claude L) resume
+2026-09-01T10:06 model 1 half-a dev claude L opus/high resume
+2026-09-01T10:20 wave-close 1 tests ok (x) 3 agents closed
+EOF
+  metrics half; [ "$status" -eq 0 ]
+  eq "$(seats)" '| 1 | a | claude | M | 未記錄 | 未記錄 | 0 | 1 | 0 | 0 | — |
+| 1 | b | claude | M | 未記錄 | 未記錄 | 0 | 0 | 0 | 0 | — |
+| 1 | c | claude | M | zeta | high | 0 | 0 | 0 | 0 | 通過 |
+| 1 | a | claude | L | opus | high | 0 | 0 | 0 | 0 | 接手 |'
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(rates)" '| claude | M | zeta | high | 1 | 1 | 100% | 0 | 0 | 樣本不足 |
+| claude | M | 未記錄 | 未記錄 | 2 | — | — | — | — | 未記錄模型 |'
+}
+
+@test "tierstats AC6 四份夾具的席次人數＝人手算數，全是未記錄" {
+  local t want
+  put highfix 2026-09-19-highfix; put flowgap 2026-09-19-flowgap
+  put tasktab 2026-09-22-tasktab; put autofinish 2026-12-19-autofinish
+  for t in 'highfix claude/L=1,claude/M=1,' 'flowgap claude/L=1,claude/M=3,' 'tasktab claude/M=7,' 'autofinish claude/L=1,claude/M=2,'; do
+    want="${t#* }"; metrics "${t%% *}"; [ "$status" -eq 0 ]
+    eq "$(seats | awk -F' *[|] *' '{ print $4 "/" $5 }' | LC_ALL=C sort | uniq -c | awk '{ printf "%s=%s,", $2, $1 }')" "$want"
+    eq "$(seats | awk -F' *[|] *' '{ print $6 $7 $12 }' | sort -u)" '未記錄未記錄—'
+  done
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(rates)" '| claude | M | 未記錄 | 未記錄 | 13 | — | — | — | — | 未記錄模型 |
+| claude | L | 未記錄 | 未記錄 | 3 | — | — | — | — | 未記錄模型 |'
 }

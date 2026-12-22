@@ -10,10 +10,10 @@ KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,
 #        （舊的 sonnet/low 24 分已作廢，新 sonnet/low 尚無分數）
 #   M 段  opus/medium 51 $1.34 31s 仍優於 sonnet/high 47 $1.08、sonnet/xhigh 52 $2.74
 #   L 段  opus/high 54 $1.82 42s；opus/xhigh 56 $3.46 137s、opus/max 58 $5.98 691s 邊際太差
-# 2026-10-04 S 檔改 sonnet/medium、M 檔改 sonnet/high、L 檔降到 opus/medium（未等實跑的 trial: 數據，
-# 使用者直接拍板）。opus/high 不再是任何檔位的預設，只在兩處用 --effort high 拉上去：整枝評議
+# 2026-10-04 S 檔改 sonnet/medium、M 檔改 sonnet/high、L 檔降到 opus/medium（未等實跑數據，
+# 使用者直接拍板；之後看 dk-metrics --all 的首次通過率）。opus/high 不再是任何檔位的預設，只在兩處用 --effort high 拉上去：整枝評議
 # （dk-review --task --tier L --effort high）與已是 L 檔的第二輪換腦袋（dk-spawn --handoff --tier L --effort high）。
-# 品質出問題就退回 S=opus/low／M=opus/medium／L=opus/high，並照 run SKILL 記 trial: 行留證據。
+# 品質出問題就退回 S=opus/low／M=opus/medium／L=opus/high，依據看 dk-metrics --all 的首次通過率。
 # sonnet 留在 KIND_MODEL_EFFORTS 供 dk-spawn／dk-leader 的 --model 手動指定。
 # 2026-10-08 Haiku 5.5（10/7 發布，第一個有 effort 的 Haiku）進 frontend、backend、it 的 S 檔；KIND_DEFAULT_TIERS 不動。
 #   AA：haiku/medium 34 $0.05 TTFT 13.4s、haiku/high 38 $0.08 TTFT 28s（sonnet/medium 41 $0.48 TTFT 2s）。
@@ -21,7 +21,7 @@ KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,
 #   所以單點改動的 frontend、backend 用 medium；多步驟終端操作的 it 用 high；xhigh/max 成本逼近 sonnet、延遲到分鐘級，不用。
 #   qa、pm、reviewer 是抓錯的關卡，不換。M 檔不用 haiku/max：成本與 sonnet/high 同級、終端題約一半、TTFT 415s。
 #   Claude Code 2.1.293 的 haiku 別名仍指 4.5：使用者層 settings.json 設 env ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5，
-#   別名更新後刪掉即可；這裡只寫別名，不寫版本。品質出問題退回 sonnet/medium，記 trial: 行。
+#   別名更新後刪掉即可；這裡只寫別名，不寫版本。品質出問題（看 dk-metrics --all 的首次通過率）退回 sonnet/medium。
 KIND_DEFAULT_TIERS="S=sonnet/medium M=sonnet/high L=opus/medium"
 KIND_PROMPT_QUEUES=unknown   # layer-3 smoke updates this: does a prompt sent while working queue?
 # auto 而非 acceptEdits：員工的 cwd 是 worktree，但切片、state、report 都在主樹的 .dkbo/ 下，

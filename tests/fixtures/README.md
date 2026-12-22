@@ -26,3 +26,13 @@
 | `flowgap-messages.log` | `.dkbo/tasks/2026-09-19-flowgap/messages.log` 原樣複製 | `[UNDELIVERED]` 2 條 |
 | `tasktab-process.md` | `.dkbo/tasks/2026-09-22-tasktab/process.md` 原樣複製 | 額度 1、逾時熔斷（`timeout … → kind … down`）2（其中一條帶 ` (quota?)`）、三大類的「逾時」0（`ruling:` 裡寫的 `[TIMEOUT]` 不算）；波 4 個（每波兩條 `wave-open`，去重）；逐波 verdict 各 1；整枝評議 2 條（`review task verdict` 與 `review task(2nd) verdict`），首條 Important 4；修復波 2、3、4 |
 | `autofinish-process.md` | `.dkbo/tasks/2026-12-19-autofinish/process.md` 原樣複製 | 守望死 1 次（events 與 poll 兩行同一時間戳 10:07）；`ruling: [自主]` 5 條；波 1 個、審查 2 輪、首條 Important 1；`review task skipped:` 1 條；沒有 `finish ` 行（結案方式 `—`）；第 18 行 `ruling:` 裡提到的 `auto-declined` 不算（退回原因為空） |
+
+首次通過率的席次人數（人手數 `spawn` 行：依波號與成員去重，不含 reviewer）。這四份都早於 `model` 行，
+模型與 effort 一律「未記錄」：
+
+| 檔 | 席次人數 |
+|---|---|
+| `highfix-process.md` | claude L 1（波 1）、claude M 1（波 2） |
+| `flowgap-process.md` | claude L 1（波 1）、claude M 3（波 2–4） |
+| `tasktab-process.md` | claude M 7（波 1–3 各 2、波 4 一位；波 2 起 `wave-open` 名單寫 S，實際派的是 M，以 `spawn` 行為準） |
+| `autofinish-process.md` | claude L 1、claude M 2（都在波 1） |

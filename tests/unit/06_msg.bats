@@ -612,3 +612,64 @@ kill_watchers() { pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true; }
   refute_grep 'watch' "$d/process.md"
   refute pgrep -f "$PROJECT/.dkbo/bin/dk-watch"
 }
+
+# --- tierstats AC2：qa 直接送 dev 的 [BUG] 自動記返工；領導送 [BUG] 給 dev 的提醒 ---
+rw_setup() { # 開著第 1 波、五種席位
+  d="$DK_ROOT/tasks/$(date +%F)-login"
+  sed -i 's/^DK_WAVE=""/DK_WAVE="1"/' "$d/.task.env"
+  printf 'login-backend wC:p2 0 dev 1 1\nlogin-frontend wC:p4 0 dev 1 2\nlogin-qa wC:p3 0 review 1 3\nlogin-pm wC:p5 0 dev 0 0\nlogin-pm-b wC:p6 0 dev 0 0\nlogin-reviewer-a wC:p7 0 review 1 4\n' > "$d/.panes"
+}
+rework_lines() { sed -n 's/^[^ ]* \(rework .*\)$/\1/p' "$d/process.md"; }
+reminder='dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"'
+
+@test "tierstats AC2: qa 送兩次 BUG 記兩行（短名收件者也解析得到）" {
+  rw_setup
+  DK_AGENT=login-qa run dk-msg login-backend "[BUG] 空密碼未擋"; [ "$status" -eq 0 ]
+  DK_AGENT=login-qa run dk-msg backend "[BUG] 仍未擋"; [ "$status" -eq 0 ]
+  [ "$(rework_lines)" = "$(printf 'rework 1 backend qa\nrework 1 backend qa')" ]
+}
+
+@test "tierstats AC2: 送不到的 BUG 不記" {
+  rw_setup
+  HERDR_STUB_FAIL="agent wait" DK_AGENT=login-qa DK_MSG_RETRY_SEC=0 run dk-msg login-backend "[BUG] x"
+  [ "$status" -eq 1 ]
+  [ -z "$(rework_lines)" ]
+}
+
+@test "tierstats AC2: 沒有開著的波不記" {
+  rw_setup; sed -i 's/^DK_WAVE="1"/DK_WAVE=""/' "$d/.task.env"
+  DK_AGENT=login-qa run dk-msg login-backend "[BUG] x"; [ "$status" -eq 0 ]
+  [ -z "$(rework_lines)" ]
+}
+
+@test "tierstats AC2: dev→dev、其他型別、收件者 pm／pm-* 都不記" {
+  rw_setup
+  DK_AGENT=login-frontend run dk-msg login-backend "[BUG] x"; [ "$status" -eq 0 ]
+  DK_AGENT=login-qa run dk-msg login-backend "[FIXED] x"; [ "$status" -eq 0 ]
+  DK_AGENT=login-qa run dk-msg login-backend "[QUESTION] x"; [ "$status" -eq 0 ]
+  DK_AGENT=login-qa run dk-msg login-pm "[BUG] x"; [ "$status" -eq 0 ]
+  DK_AGENT=login-qa run dk-msg login-pm-b "[BUG] x"; [ "$status" -eq 0 ]
+  DK_AGENT=login-qa run dk-msg login-reviewer-a "[BUG] x"; [ "$status" -eq 0 ]
+  [ -z "$(rework_lines)" ]
+}
+
+@test "tierstats AC2: 領導送 [BUG] 給 dev 前景印一句提醒、不自動記、照送" {
+  rw_setup
+  run dk-msg backend "[BUG] 審查 Important"
+  [ "$status" -eq 0 ]
+  [ "$(grep -cF "$reminder" <<< "$output")" -eq 1 ]
+  wait_log 'leader-login -> login-backend \[BUG\] 審查 Important' "$d/messages.log"
+  [ -z "$(rework_lines)" ]
+}
+
+@test "tierstats AC2: 背景那一份不重印；TASK、非 dev 收件者、員工寄的 BUG 不提醒" {
+  rw_setup
+  DK_MSG_BG=1 run dk-msg login-backend "[BUG] x"; [ "$status" -eq 0 ]; refute_grep -F "$reminder" <<< "$output"
+  DK_MSG_BG=1 run dk-msg login-backend "[TASK] x"; refute_grep -F "$reminder" <<< "$output"
+  run dk-msg login-backend "[TASK] y"; refute_grep -F "$reminder" <<< "$output"
+  wait_log 'leader-login -> login-backend \[TASK\] y' "$d/messages.log"
+  DK_MSG_BG=1 run dk-msg login-reviewer-a "[BUG] x"; refute_grep -F "$reminder" <<< "$output"
+  run dk-msg login-reviewer-a "[BUG] z"; refute_grep -F "$reminder" <<< "$output"
+  wait_log 'leader-login -> login-reviewer-a \[BUG\] z' "$d/messages.log"
+  DK_AGENT=login-qa run dk-msg login-backend "[BUG] x"; refute_grep -F "$reminder" <<< "$output"
+}
