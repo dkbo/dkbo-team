@@ -2,6 +2,7 @@
 # dk-brief-check [<brief.md>] — mechanical pre-flight before gate ①. Read-only; exit 1 on any FAIL.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/ownership.sh"
+DK_HOTSPOTS=""   # 讀不到這個鍵（舊 settings.env）就是空：全部重疊都算 WARN
 dk_settings
 brief="${1:-}"; [ -n "$brief" ] || brief="$(dk_task_dir)/brief.md"
 [ -f "$brief" ] || dk_die "no brief at $brief"
@@ -72,22 +73,11 @@ while IFS=$'\t' read -r nc m; do
 done <<< "$(printf '%s\n' "$owners" | dk_brief_ncols 1)"
 # 可改欄同樣要跳脫感知地切：裸 -F'|' 會在 \| 處把可改欄切斷，後面的 glob 整段漏判重疊。
 all_globs=$(printf '%s\n' "$owners" | awk "$DK__BRIEF_SPLIT"'{n=split(c[2],g,","); for(i=1;i<=n;i++){x=g[i]; gsub(/^ +| +$/,"",x); if(x!="" && x!="—") print c[1] "\t" x}}')
-overlap() { # G1 G2 → 0 when the two 可改 globs can match the same path (literal equality, or a dir/** tree containing the other)
-  # 多 repo 時先按 repo 分組：兩個 repo 裡的同一條 glob 是兩組不同的檔，不算重疊。
-  local a b ra rb s
-  s=$(dk_glob_split "$1"); ra="${s%%$'\t'*}"; a="${s#*$'\t'}"
-  s=$(dk_glob_split "$2"); rb="${s%%$'\t'*}"; b="${s#*$'\t'}"
-  [ "$ra" = "$rb" ] || return 1
-  [ "$a" = "$b" ] && return 0
-  [[ "$a" == *'/**' ]] && { [[ "$b" == "${a%/**}"/* ]] || [ "$b" = "${a%/**}" ]; } && return 0
-  [[ "$b" == *'/**' ]] && { [[ "$a" == "${b%/**}"/* ]] || [ "$a" = "${b%/**}" ]; } && return 0
-  return 1
-}
 while IFS=$'\t' read -r m1 g1; do
   [ -n "$m1" ] || continue
   while IFS=$'\t' read -r m2 g2; do
     [ -n "$m2" ] && [ "$m1" \< "$m2" ] || continue
-    if overlap "$g1" "$g2"; then fail "所有權 $m1/$m2" "可改範圍重疊：$g1 與 $g2"; fi
+    if dk_glob_overlap "$g1" "$g2"; then fail "所有權 $m1/$m2" "可改範圍重疊：$g1 與 $g2"; fi
   done <<< "$all_globs"
 done <<< "$all_globs"
 
@@ -269,6 +259,61 @@ else
     for cs in $(printf '%s' "$consumers" | tr ',' ' '); do party 消費者 "$cs" "$cname"; done
   done <<< "$(dk_brief_interfaces "$brief" | sed "s/\\\\|/$esc/g")"
 fi
+
+# ── 並跑（跨任務重疊檢查，只 WARN 不 FAIL）：本 brief 的可改 glob 對上每個進行中任務的可改 glob。
+# 進行中任務＝tasks/ 底下有 .task.env、其 DK_DISPLAY（`|` 換成 `／`）在 INDEX.md 的狀態欄是 planning 或
+# running 的資料夾，自己除外。要不要排隊是人的決定（計畫可以永遠並行），所以這一段只印 WARN／INFO。
+# 讀別的任務一律不 source 它的 .task.env（那是別人的檔、不能跑），用 sed 取值；整段不寫任何檔。
+# 熱點（DK_HOTSPOTS）：一對重疊的兩條 glob 字面相等、且符合任一條熱點樣式，才算熱點重疊；
+# dir/** 包住熱點檔那種不算。只有熱點重疊的任務印 INFO，其餘印 WARN。
+tasks_dir="$DK_ROOT/tasks"
+read -r -a hot_pats <<< "${DK_HOTSPOTS:-}"   # read -a 不做 pathname expansion（樣式裡有 * ）
+is_hot() { # G1 G2 → 0 when literally equal and the path matches a DK_HOTSPOTS pattern
+  local sp p h
+  [ "$1" = "$2" ] || return 1
+  sp=$(dk_glob_split "$1"); p="${sp#*$'\t'}"
+  for h in ${hot_pats[@]+"${hot_pats[@]}"}; do
+    # shellcheck disable=SC2254  # $h IS a glob pattern (DK_HOTSPOTS)
+    case "$p" in $h) return 0;; esac
+    # shellcheck disable=SC2254
+    case "$1" in $h) return 0;; esac
+  done
+  return 1
+}
+my_dir=$(cd "$tdir" && pwd -P)
+my_globs=$(printf '%s\n' "$all_globs" | cut -f2 | awk 'NF && !seen[$0]++')
+par_ok=""; par_warn=0
+for od in "$tasks_dir"/*/; do
+  od="${od%/}"
+  [ -f "$od/.task.env" ] || continue
+  [ "$(cd "$od" && pwd -P)" != "$my_dir" ] || continue
+  o_disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$od/.task.env" | head -1)
+  o_short=$(sed -n 's/^DK_SHORT="\(.*\)"$/\1/p' "$od/.task.env" | head -1)
+  [ -n "$o_short" ] || o_short=$(basename "$od" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-//')
+  o_status=$(D="${o_disp//|/／}" awk -F'|' '{ n = $3; st = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", st); if (n == ENVIRON["D"]) r = st } END { print r }' \
+    "$tasks_dir/INDEX.md" 2>/dev/null || true)
+  case "$o_status" in planning) o_tag=計畫中;; running) o_tag=進行中;; *) continue;; esac
+  o_owners=""; [ ! -f "$od/brief.md" ] || o_owners=$(dk_brief_owners "$od/brief.md" 2>/dev/null || true)
+  o_globs=$(printf '%s\n' "$o_owners" | awk "$DK__BRIEF_SPLIT"'NF{n=split(c[2],g,","); for(i=1;i<=n;i++){x=g[i]; gsub(/^ +| +$/,"",x); if(x!="" && x!="—") print x}}' | awk '!seen[$0]++')
+  if [ -z "$o_globs" ]; then warn "並跑 $o_short" "讀不到所有權表，無法比對"; par_warn=$((par_warn+1)); continue; fi
+  pairs=""; nonhot=0; hots=""
+  while IFS= read -r g1; do
+    [ -n "$g1" ] || continue
+    while IFS= read -r g2; do
+      [ -n "$g2" ] || continue
+      dk_glob_overlap "$g1" "$g2" || continue
+      pairs="$pairs${pairs:+、}$g1↔$g2"
+      if is_hot "$g1" "$g2"; then hots="$hots${hots:+、}$g1"; else nonhot=1; fi
+    done <<< "$o_globs"
+  done <<< "$my_globs"
+  if [ "$nonhot" -eq 1 ]; then
+    warn "並跑 $o_short（$o_tag）" "與本任務重疊：$pairs"; par_warn=$((par_warn+1))
+  else
+    [ -z "$hots" ] || echo "INFO 並跑 $o_short（$o_tag）: 只重疊熱點 $hots（可並跑，合併時預期機械式衝突）"
+    par_ok="$par_ok${par_ok:+、}$o_short（$o_tag）"
+  fi
+done
+[ "$par_warn" -gt 0 ] || [ -z "$par_ok" ] || echo "並跑：可（$par_ok）"
 
 if [ "$fails" -gt 0 ]; then echo "$fails FAIL"; exit 1; fi
 [ "$warns" -gt 0 ] || echo OK

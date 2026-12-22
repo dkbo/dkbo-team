@@ -349,3 +349,148 @@ ac8_repo() {
   fixture_brief "$d"   # 舊 brief：沒有這一行，不 FAIL 也不 WARN
   run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
 }
+
+# ── 並跑（跨任務重疊檢查）：只 WARN 不 FAIL ───────────────────────────────────────
+# other_task SHORT DISPLAY STATUS GLOBS —— 造一個別的任務：資料夾（.task.env＋只有所有權表的 brief）與 INDEX 列。
+# 不用 fixture_task：它會把 pane 綁到新任務、還會切 worktree。GLOBS 是 backend 那一列的可改欄原文。
+other_task() {
+  local od="$DK_ROOT/tasks/2026-12-01-$1"
+  mkdir -p "$od"
+  printf 'DK_SHORT="%s"\nDK_DISPLAY="%s"\n' "$1" "$2" > "$od/.task.env"
+  printf '# %s\n\n## 檔案所有權\n| 成員 | 可改 | 只讀 |\n|---|---|---|\n| backend | %s | — |\n\n## 波次表\n' "$2" "$4" > "$od/brief.md"
+  printf '| 2026-12-01 | %s | task | %s | — |\n' "${2//|/／}" "$3" >> "$DK_ROOT/tasks/INDEX.md"
+}
+@test "並跑: 兩個任務同一個非熱點檔 → WARN 列出那一對，exit 0，不印 OK 也不印「並跑：可」" {
+  other_task rival 對手任務 running 'src/api/types.ts'
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | src/api/types.ts | src/web/** |#' "$b"
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：src/api/types.ts↔src/api/types.ts"* ]]
+  [ "$output" != OK ]; refute_grep -q '並跑：可' <<< "$output"; refute_grep -q FAIL <<< "$output"
+}
+@test "並跑: 我方 dir/** 包住對方的檔 → WARN；對方 dir/** 包住我方的檔也是；一對一行、多對用、串起" {
+  other_task rival 對手任務 running 'src/api/x.ts, src/web/**'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：src/api/**↔src/api/x.ts、src/web/**↔src/web/**"* ]]
+  [ "$(grep -c '^WARN 並跑 rival' <<< "$output")" -eq 1 ]
+  other_task wide 寬任務 running 'tests/**'
+  run dk-brief-check; [[ "$output" == *"WARN 並跑 wide（進行中）: 與本任務重疊：tests/**↔tests/**"* ]]
+}
+@test "並跑: 熱點字面相等 → INFO（不計 WARN）、仍以 OK 收尾、印「並跑：可」" {
+  echo 'DK_HOTSPOTS="CHANGELOG.md README.md"' >> "$DK_ROOT/settings.env"
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | src/api/**, CHANGELOG.md | src/web/** |#' "$b"
+  other_task rival 對手任務 running 'CHANGELOG.md'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"INFO 並跑 rival（進行中）: 只重疊熱點 CHANGELOG.md（可並跑，合併時預期機械式衝突）"* ]]
+  [[ "$output" == *"並跑：可（rival（進行中））"* ]]
+  refute_grep -q '^WARN' <<< "$output"
+  [ "${lines[$((${#lines[@]}-1))]}" = OK ]
+}
+@test "並跑: 熱點被 dir/** 包住不算熱點 → WARN" {
+  echo 'DK_HOTSPOTS="docs/CHANGELOG.md"' >> "$DK_ROOT/settings.env"
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | docs/**, src/api/** | src/web/** |#' "$b"
+  other_task rival 對手任務 running 'docs/CHANGELOG.md'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：docs/**↔docs/CHANGELOG.md"* ]]
+  refute_grep -q '^INFO' <<< "$output"
+}
+@test "並跑: 同一個對手一對是熱點、一對不是 → 只印 WARN（每一對都列，含熱點那對），不另印 INFO" {
+  echo 'DK_HOTSPOTS="CHANGELOG.md"' >> "$DK_ROOT/settings.env"
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | src/api/**, CHANGELOG.md | src/web/** |#' "$b"
+  other_task rival 對手任務 running 'CHANGELOG.md, src/api/x.ts'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：src/api/**↔src/api/x.ts、CHANGELOG.md↔CHANGELOG.md"* ]]
+  refute_grep -q '^INFO 並跑 rival' <<< "$output"
+}
+@test "並跑: 對方是 planning → 標「計畫中」" {
+  other_task later 之後的任務 planning 'src/web/**'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN 並跑 later（計畫中）: 與本任務重疊：src/web/**↔src/web/**"* ]]
+}
+@test "並跑: 沒有重疊 → 「並跑：可（…）」列出每個進行中任務與狀態，最後仍是 OK" {
+  other_task a 任務甲 running 'lib/a/**'; other_task b 任務乙 planning 'lib/b/**'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"並跑：可（a（進行中）、b（計畫中））"* ]]
+  [ "${lines[$((${#lines[@]}-1))]}" = OK ]
+}
+@test "並跑: 對方 INDEX 狀態是 done／abandoned 不比；INDEX 沒有那一列也不比" {
+  other_task old1 舊任務一 done 'src/api/**'; other_task old2 舊任務二 abandoned 'src/api/**'
+  mkdir -p "$DK_ROOT/tasks/2026-12-01-ghost"; printf 'DK_SHORT="ghost"\nDK_DISPLAY="沒列的任務"\n' > "$DK_ROOT/tasks/2026-12-01-ghost/.task.env"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+}
+@test "並跑: 資料夾沒有 .task.env 不算任務" {
+  other_task noenv 無環境檔 running 'src/api/**'; rm "$DK_ROOT/tasks/2026-12-01-noenv/.task.env"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+}
+@test "並跑: 自己不跟自己比（自己的 INDEX 列是 running 也一樣）" {
+  printf '| 2026-12-01 | 使用者登入 | task | running | — |\n' >> "$DK_ROOT/tasks/INDEX.md"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+  run dk-brief-check "$b"; [ "$output" = OK ]
+}
+@test "並跑: 對方 brief 缺檔或沒有所有權列 → 「讀不到所有權表」WARN（無短名括號）" {
+  other_task gone 不見的任務 running 'src/api/**'; rm "$DK_ROOT/tasks/2026-12-01-gone/brief.md"
+  other_task bare 空殼任務 planning 'src/api/**'; printf '# 空殼\n' > "$DK_ROOT/tasks/2026-12-01-bare/brief.md"
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN 並跑 gone: 讀不到所有權表，無法比對"* ]]
+  [[ "$output" == *"WARN 並跑 bare: 讀不到所有權表，無法比對"* ]]
+  refute_grep -q '並跑：可' <<< "$output"
+}
+@test "並跑: 不 source 對方的 .task.env（裡頭的指令不會被執行）、不寫任何檔" {
+  other_task rival 對手任務 running 'lib/z/**'
+  echo "touch $PROJECT/pwned" >> "$DK_ROOT/tasks/2026-12-01-rival/.task.env"
+  before=$(find "$DK_ROOT/tasks" -type f -exec md5sum {} + | sort | md5sum)
+  run dk-brief-check; [ "$status" -eq 0 ]
+  [ ! -e "$PROJECT/pwned" ]
+  [ "$(find "$DK_ROOT/tasks" -type f -exec md5sum {} + | sort | md5sum)" = "$before" ]
+}
+@test "並跑: DK_DISPLAY 含 | 時 INDEX 那一列寫成 ／ 也對得到" {
+  other_task pipe 'A|B任務' running 'src/api/**'
+  run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 並跑 pipe（進行中）"* ]]
+}
+@test "並跑: settings.env 沒有 DK_HOTSPOTS 這個鍵 → 視為空（全部算 WARN）" {
+  sed -i '/^DK_HOTSPOTS=/d' "$DK_ROOT/settings.env"
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | CHANGELOG.md | src/web/** |#' "$b"
+  other_task rival 對手任務 running 'CHANGELOG.md'
+  run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：CHANGELOG.md↔CHANGELOG.md"* ]]
+}
+@test "並跑: 多 repo 前綴不同不算重疊，前綴相同才算" {
+  setup_multirepo; rm "$d/.repos"   # 計畫階段（還沒有 .repos）：repo 名字取自 DK_REPOS
+  sed -i -e 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | api:src/x.ts | api:src/web/** |#' \
+         -e 's#^| frontend-cart | src/web/\*\* | src/api/types.ts |$#| frontend-cart | shared:lib/** | api:src/api/types.ts |#' \
+         -e 's#^| qa | tests/\*\* | — |$#| qa | shared:tests/** | — |#' "$b"
+  other_task rival 對手任務 running 'shared:src/x.ts, main:lib/a/**'
+  run dk-brief-check; [ "$status" -eq 0 ]
+  refute_grep -q '^WARN 並跑' <<< "$output"; [[ "$output" == *"並跑：可（rival（進行中））"* ]]
+  other_task rival2 對手二 running 'api:src/x.ts'
+  run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 並跑 rival2（進行中）: 與本任務重疊：api:src/x.ts↔api:src/x.ts"* ]]
+}
+@test "夾具: 來源 repo 的 HEAD 裡 commit 了一個 running 的任務，setup_project 之後 dk-brief-check 仍是 OK" {
+  src=$(mktemp -d)
+  cp -r "$REPO_ROOT/.dkbo" "$src/.dkbo"; rm -rf "$src"/.dkbo/tasks/2026-*; : > "$src/.dkbo/.sessions/.gitkeep"
+  mkdir -p "$src/tests"; cp -r "$REPO_ROOT/tests/stub" "$src/tests/stub"
+  printf '| 日期 | 名稱 | 型態 | 狀態 | 一句結論 |\n|---|---|---|---|---|\n| 2026-12-01 | 進行中的任務 | task | running | — |\n| 2026-12-02 | 規劃中的任務 | task | planning | — |\n| 2026-12-03 | 沒有資料夾的任務 | task | running | — |\n' > "$src/.dkbo/tasks/INDEX.md"
+  for t in 2026-12-01-live:進行中的任務 2026-12-02-plan:規劃中的任務; do
+    mkdir -p "$src/.dkbo/tasks/${t%%:*}"
+    printf 'DK_SHORT="x"\nDK_DISPLAY="%s"\n' "${t#*:}" > "$src/.dkbo/tasks/${t%%:*}/.task.env"
+    printf '## 檔案所有權\n| 成員 | 可改 | 只讀 |\n|---|---|---|\n| backend | src/api/** | — |\n' > "$src/.dkbo/tasks/${t%%:*}/brief.md"
+  done
+  git -C "$src" init -q; git -C "$src" add -A; git -C "$src" -c user.name=t -c user.email=t@t commit -q -m base
+  teardown_project
+  REPO_ROOT="$src" setup_project
+  [ ! -e "$DK_ROOT/tasks/2026-12-01-live" ]; [ ! -e "$DK_ROOT/tasks/2026-12-02-plan" ]
+  grep -q '進行中的任務' "$DK_ROOT/tasks/INDEX.md"      # INDEX 列不動：夾具的 INDEX 可能有沒有資料夾的 planning／running 列
+  d=$(fixture_task login 使用者登入); fixture_brief "$d"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+  rm -rf "$src"
+}
+@test "夾具: 已完成（done）的任務資料夾照樣帶進夾具" {
+  src=$(mktemp -d)
+  cp -r "$REPO_ROOT/.dkbo" "$src/.dkbo"; rm -rf "$src"/.dkbo/tasks/2026-*
+  mkdir -p "$src/tests"; cp -r "$REPO_ROOT/tests/stub" "$src/tests/stub"
+  printf '| 日期 | 名稱 | 型態 | 狀態 | 一句結論 |\n|---|---|---|---|---|\n| 2026-12-01 | 做完的任務 | task | done | merged abc |\n' > "$src/.dkbo/tasks/INDEX.md"
+  mkdir -p "$src/.dkbo/tasks/2026-12-01-fin"; printf 'DK_SHORT="fin"\nDK_DISPLAY="做完的任務"\n' > "$src/.dkbo/tasks/2026-12-01-fin/.task.env"
+  git -C "$src" init -q; git -C "$src" add -A; git -C "$src" -c user.name=t -c user.email=t@t commit -q -m base
+  teardown_project
+  REPO_ROOT="$src" setup_project
+  [ -f "$DK_ROOT/tasks/2026-12-01-fin/.task.env" ]
+  rm -rf "$src"
+}

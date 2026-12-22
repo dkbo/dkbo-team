@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# dk-task-close [--abandon "<reason>" | --auto]
-# 退出碼（共用契約）：0 合併成功／1 前置不過／3 預檢衝突（一個 repo 都沒合；只在不帶 --auto 時）／
-#   4 真合併中途失敗（印 merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更／
-#   6 --auto 退回等人（十個條件任一不成立，含合併衝突；印 auto-declined: <原因>）
+# dk-task-close [--abandon "<reason>" | --auto | --no-sync]
+# 退出碼（共用契約）：0 合併成功／1 前置不過（含等不到 merge.lock、主樹 detached HEAD、查不出要不要
+#   接主分支）／3 接主分支或預檢有衝突（一個 repo 都沒合；只在不帶 --auto 時）／4 真合併中途失敗（印
+#   merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更／6 --auto 退回等人（十個條件任一
+#   不成立，含合併衝突；印 auto-declined: <原因>）／
+#   7 接主分支後測試紅（或紅了之後還沒有修復波就重跑；只在不帶 --auto 時）
+# 合併佇列（parallel AC3）：持 $DK_ROOT/.sessions/merge.lock（等 DK_MERGE_LOCK_WAIT 秒，預設 1800）；
+#   單 repo、有 worktree、非 legacy 的任務，主分支有任務記憶以外的新變動就先 merge 進任務分支
+#   （不 rebase）、重跑 DK_TEST_CMD，綠了才合併。--no-sync（只給人手動用）跳過接主分支。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"
 dk_require_herdr
@@ -116,8 +121,8 @@ auto_check_scope() { # ①②；② 不成立時回 1（不再往下判）
   if [ "$multi" = 1 ]; then decline "多 repo 任務暫不支援自動合併"; return 1; fi
   return 0
 }
-auto_check_rest() { # ③–⑧、⑩（⑨ 在合併預檢裡判）
-  local p="$dir/process.md" waves n t nwaves rel sha head cnt
+auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ 在合併預檢裡判）
+  local p="$dir/process.md" waves n t nwaves
   waves=$(sed -nE 's/^[^ ]+ wave-open ([0-9]+) .*/\1/p' "$p" 2>/dev/null | sort -un)
   nwaves=$(printf '%s' "$waves" | grep -c . || true)
   for n in $waves; do   # ③ 每個開過的波：最後一條 verdict 的每一段都是 ok
@@ -148,21 +153,26 @@ auto_check_rest() { # ③–⑧、⑩（⑨ 在合併預檢裡判）
       decline "波 $n 測試紅過或沒有測試"
     fi
   done
+  # ⑥ 補（parallel AC4）：接主分支後紅過一次就等人，之後開修復波修好也一樣（與「紅過就退回」一致）
+  if grep -qE '^[^ ]+ main-sync tests failed' "$p" 2>/dev/null; then decline "接主分支後測試紅過"; fi
   # ⑦ brief 的驗收標準段沒有帶【未達成】標記的 AC 行
   if awk '/^## /{s=($0 ~ /^## 驗收標準/); next} s && /^- \[[ x]\] AC/ && index($0, "【未達成】"){f=1} END{exit !f}' "$dir/brief.md" 2>/dev/null; then
     decline "有驗收項未達成"
   fi
-  # ⑧ 主分支在 DK_BASE 之後，任務記憶（.dkbo/tasks/、decisions.md）以外沒有變動；legacy 任務不成立
-  rel="${DK_ROOT#"$DK_PROJECT_ROOT"/}"
-  if [ "$legacy" = 1 ] || [ -z "${DK_BASE:-}" ]; then cnt=x
-  elif [ "$rel" != "$DK_ROOT" ]; then
-    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..HEAD" -- . ":(exclude)$rel/tasks" ":(exclude)$rel/decisions.md" 2>/dev/null) || cnt=x
-  else
-    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..HEAD" 2>/dev/null) || cnt=x
-  fi
-  [ "$cnt" = 0 ] || decline "主分支在開工後有新 commit，合併結果沒被測過"
-  # ⑩ 任務分支的 HEAD 就是最後一次結波的 commit（結波後手動補的 commit 沒審過也沒測過）
-  sha=$(sed -nE 's/^[^ ]+ commit ([0-9a-f]+) wave .*/\1/p' "$p" 2>/dev/null | tail -1)
+  check_tip
+}
+# ⑩ 任務分支的 HEAD 就是最後一次結波的 commit（結波後手動補的 commit 沒審過也沒測過）。
+# parallel AC4：從最後一條 commit 行的 sha 起，依序走過它之後的每一條 `main-sync <前> <主> <後>`
+# （<前> 對得上目前的 sha 才前進到 <後>，對不上就停），走到的 sha 要是分支 HEAD 的前綴。短 sha
+# 長度不一，兩個方向都比前綴。接主分支之後要再驗一次（那時鏈上多了這次接入的那一條）。
+check_tip() {
+  local p="$dir/process.md" sha head cnt
+  sha=$(awk '
+    $2 == "commit" && $4 == "wave" && $3 ~ /^[0-9a-f]+$/ { cur = $3; stop = 0; next }
+    $2 == "main-sync" && NF == 5 && $3 ~ /^[0-9a-f]+$/ && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ {
+      if (cur != "" && !stop && (index(cur, $3) == 1 || index($3, cur) == 1)) cur = $5; else stop = 1
+    }
+    END { print cur }' "$p" 2>/dev/null || true)
   head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null || true)
   if [ -n "$sha" ]; then
     case "$head" in "$sha"*) ;; *) decline "最後一次結波之後還有 commit，沒審過也沒測過";; esac
@@ -187,22 +197,121 @@ auto_close_tab() {
   local delay="${DK_TAB_CLOSE_DELAY:-5}"
   # shellcheck disable=SC2016  # $1、$2 是給 sh -c 的位置參數，刻意不在這裡展開
   if command -v setsid >/dev/null 2>&1; then
-    setsid sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 &
+    setsid sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 7>&- &
   else
-    nohup sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 &
+    nohup sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 7>&- &
   fi
 }
-abandon=0; auto=0; reason=""; tab_scheduled=0
+# ── parallel AC3：合併佇列 ─────────────────────────────────────────────────────────
+# 鎖持有到行程結束（fd 7 不關）。背景關 tab 的行程與測試指令都以 7>&- 起，不得繼承它——
+# 否則結案早就返回了，鎖卻還被一個 sleep 拿著，下一個任務白等。
+take_lock() {
+  local w="${DK_MERGE_LOCK_WAIT:-1800}"
+  [[ "$w" =~ ^[0-9]+$ ]] || w=1800
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "dk-task-close: 系統沒有 flock，合併佇列不加鎖照舊往下走（同時結案的任務可能互相踩到）" >&2
+    dk_process "merge-lock unavailable"; return 0
+  fi
+  mkdir -p "$DK_ROOT/.sessions"
+  exec 7>"$DK_ROOT/.sessions/merge.lock"
+  if ! flock -w "$w" 7; then
+    dk_process "merge-lock timeout"
+    echo "dk-task-close: 另一個任務正在結案（merge.lock），稍後重跑"; exit 1
+  fi
+}
+# 會接主分支的任務：單 repo、有 worktree、非 legacy（多 repo、in-tree、legacy 照舊直接預檢）。
+sync_eligible() {
+  [ "$multi" = 0 ] && [ "$legacy" = 0 ] && [ -n "${DK_BASE:-}" ] && [ "$DK_WORKTREE" != "$DK_PROJECT_ROOT" ]
+}
+# 主分支有任務分支沒有的 commit，而且動到任務記憶（.dkbo/tasks/、decisions.md）以外的檔。
+# 合併前那一次記憶 commit 只動任務記憶，所以不會觸發接入；接過之後就是 0。
+# 0＝需要、1＝不需要、2＝git 查詢失敗（不能當成「不需要」放行，呼叫端走 sync_query_failed）。
+needs_sync() {
+  local rel cnt
+  rel="${DK_ROOT#"$DK_PROJECT_ROOT"/}"
+  if [ "$rel" != "$DK_ROOT" ]; then
+    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BRANCH..HEAD" -- . ":(exclude)$rel/tasks" ":(exclude)$rel/decisions.md" 2>/dev/null) || return 2
+  else
+    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BRANCH..HEAD" 2>/dev/null) || return 2
+  fi
+  [ "$cnt" != 0 ]
+}
+sync_query_failed() {
+  commit_memory
+  echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
+}
+# 上一次接入的測試結果：最後一條 commit 行之後的最後一條 `main-sync <前> <主> <後>`，<後> 仍是
+# 分支 HEAD 時印它後面最後一條 tests 行的結果（ok／failed／skipped），一條都沒有就印 pending
+# （三 sha 行在測試之前就記下，測試跑到一半被中斷就是這樣）。找不到適用的三 sha 行時再問 git：最後一次結波的
+# commit（沒有就 DK_BASE）到分支 HEAD 之間有 merge commit，就是有人手動解衝突、或 merge 完還沒記行
+# 就被中斷，一樣沒有測試結果 → 也印 pending。不補寫三 sha 行：⑩ 會因此放行手動解的 commit。都沒有 → none。
+sync_state() {
+  local r st post from head merges
+  r=$(awk '
+    BEGIN { st = "-"; post = "-"; from = "-" }
+    $2 == "commit" && $4 == "wave" { post = "-"; st = "-"; if ($3 ~ /^[0-9a-f]+$/) from = $3; next }
+    $2 == "main-sync" && NF == 5 && $3 ~ /^[0-9a-f]+$/ && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ { post = $5; st = "pending"; next }
+    $2 == "main-sync" && $3 == "tests" && post != "-" { st = $4 }
+    END { print st, post, from }' "$dir/process.md" 2>/dev/null) || return 1
+  read -r st post from <<< "$r"
+  head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null) || return 1
+  case "$head" in "$post"*) echo "$st"; return 0;; esac
+  [ "$from" != - ] || from="$DK_BASE"
+  merges=$(git -C "$DK_PROJECT_ROOT" rev-list --merges "$from..$DK_BRANCH" 2>/dev/null) || return 1
+  if [ -n "$merges" ]; then echo pending; else echo none; fi
+}
+# 接主分支（merge，不 rebase）並重跑測試。結果放 sync_result：none（不需要接）／conflict／
+# failed／skipped（沒有 DK_TEST_CMD）／ok；衝突檔放 sync_files，測試 log 放 sync_log。
+sync_result=none; sync_files=""; sync_log=""
+main_sync() {
+  local before mfull msha after out rc=0
+  needs_sync || rc=$?
+  case "$rc" in 0) ;; 1) return 0;; *) sync_query_failed;; esac
+  before=$(git -C "$DK_WORKTREE" rev-parse --short HEAD)
+  mfull=$(git -C "$DK_PROJECT_ROOT" rev-parse HEAD); msha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD)
+  if ! out=$(LC_ALL=C git -C "$DK_WORKTREE" merge --no-ff --no-edit -m "main-sync: 接入主分支 $msha（$DK_SHORT 結案前）" "$mfull" 2>&1); then
+    sync_files=$(git -C "$DK_WORKTREE" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
+    sync_files="${sync_files% }"
+    git -C "$DK_WORKTREE" merge --abort >/dev/null 2>&1 || true
+    [ -n "$sync_files" ] || sync_files="（git 沒列出衝突檔：$(printf '%s\n' "$out" | tail -n 1)）"
+    dk_process "main-sync conflict: $sync_files"; sync_result=conflict; return 0
+  fi
+  after=$(git -C "$DK_WORKTREE" rev-parse --short HEAD)
+  dk_process "main-sync $before $msha $after"
+  sync_test
+}
+# 在任務 worktree 跑接入後的測試並記行。接入之後、以及補跑上次被中斷的測試時共用。
+sync_test() {
+  local v
+  local -a clean=(env)
+  if [ -z "${DK_TEST_CMD:-}" ]; then
+    echo "dk-task-close: 接主分支後沒有測試（DK_TEST_CMD 是空的），合併結果沒被測過" >&2
+    dk_process "main-sync tests skipped (no DK_TEST_CMD)"; sync_result=skipped; return 0
+  fi
+  # 環境照 dk-wave-close 的 gate c：剝掉所有 DK_* 與 HERDR_*，測試才不會打到真 repo、真 herdr。
+  # shellcheck disable=SC2086  # ${!DK_@}／${!HERDR_@} 要斷詞，一個變數名一個元素
+  for v in ${!DK_@} ${!HERDR_@}; do clean+=(-u "$v"); done
+  mkdir -p "$dir/waves"; sync_log="$dir/waves/main-sync.test.log"
+  if (cd "$DK_WORKTREE" && "${clean[@]}" bash -c "$DK_TEST_CMD") > "$sync_log" 2>&1 </dev/null 7>&-; then
+    dk_process "main-sync tests ok ($DK_TEST_CMD)"; sync_result=ok
+  else
+    dk_process "main-sync tests failed ($DK_TEST_CMD)"; sync_result=failed
+  fi
+}
+abandon=0; auto=0; nosync=0; reason=""; tab_scheduled=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --auto) auto=1; shift;;
+    --no-sync) nosync=1; shift;;
     --abandon) abandon=1; shift
-      if [ $# -gt 0 ] && [ "$1" != --auto ]; then reason="$1"; shift; fi;;
-    *) dk_die "dk-task-close: 不認得的參數 $1（只接受 --auto 或 --abandon \"<原因>\"）";;
+      if [ $# -gt 0 ] && [ "$1" != --auto ] && [ "$1" != --no-sync ]; then reason="$1"; shift; fi;;
+    *) dk_die "dk-task-close: 不認得的參數 $1（只接受 --auto、--no-sync 或 --abandon \"<原因>\"）";;
   esac
 done
 [ -n "$reason" ] || reason="（未填原因）"
 [ "$abandon" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --auto 與 --abandon 不能同時給"
+[ "$nosync" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --no-sync 只給人手動用，不能與 --auto 同時給"
+[ "$nosync" = 1 ] && [ "$abandon" = 1 ] && dk_die "dk-task-close: --no-sync 與 --abandon 不能同時給"
 if [ "$abandon" = 0 ]; then [ -f "$dir/report.md" ] || { echo "dk-task-close: write $dir/report.md first (gate 3)"; exit 1; }; fi
 # 軟警告，不擋:一條風格意見不該卡住結案（同 dk-wave-close 的 unreported change）。
 if [ "$abandon" = 0 ] && [ -n "$(dk_minor_lines "$dir/process.md")" ]; then
@@ -268,15 +377,75 @@ done <<< "$(repo_rows)"
 if [ -n "$dirty" ]; then
   echo "dk-task-close: 這些 worktree 有 uncommitted changes，先在 worktree 裡 commit（或 --abandon 丟掉）：${dirty# }"; exit 1
 fi
+# 合併是合進主樹簽出的分支：detached HEAD 時會合到沒有分支指著的 commit，接著任務分支又被刪掉。
+if ! git -C "$DK_PROJECT_ROOT" symbolic-ref -q --short HEAD >/dev/null 2>&1; then
+  echo "dk-task-close: 主樹 $DK_PROJECT_ROOT 是 detached HEAD，沒有分支可以合進去；先 git switch 回主分支再重跑"; exit 1
+fi
 
 # 任務記憶在合併之前先 commit（AC13）。BACKLOG 2026-09-19「暫存中的改名擋住 merge」：
 # 任務目錄與 INDEX 還在未追蹤／已修改狀態時，merge 會因為「會被覆蓋的本地變更」而死。
 # 合併之後還會再 commit 一次，撿走 INDEX 的狀態與合併後才寫的 process 行。
+take_lock
 fill_timeline
 commit_memory
 
+presync=0
 if [ "$auto" = 1 ]; then
   if auto_check_scope; then auto_check_rest; else auto_decline; fi
+  # parallel AC4：③–⑦、⑩ 任一不成立就退回，不接主分支、不動任務分支。退回前照舊跑一次預檢
+  # （只動主樹、merge 完就 abort）：exit 5 優先於所有退回原因，⑨ 的衝突也一併列出。
+  [ -z "$declines" ] || presync=1
+fi
+# ── 接主分支（parallel AC3／AC4 的 ⑧）：放在合併前那一次記憶 commit 之後 ──────────────
+if [ "$presync" = 0 ] && sync_eligible; then
+  prev=$(sync_state) || sync_query_failed
+  # 紅了之後不准直接重跑過關：還沒有修復波就停
+  if [ "$auto" = 0 ] && [ "$prev" = failed ]; then   # --auto 由 ⑥ 先退回
+    dk_process "main-sync blocked: 接主分支後測試紅、還沒有修復波"; commit_memory
+    echo "dk-task-close: main-sync blocked: 接主分支後測試紅、還沒有修復波（開一波修復、結波後再重跑；--no-sync 也不能繞過）"; exit 7
+  fi
+  # 接入過卻沒有測試結果的組合不得合併（--no-sync 也一樣）：先補跑，紅了就照下面的 failed 處理。
+  # 上次沒有測試指令而跳過的，不帶 --auto 照常往下；--auto 每次都退回，補上 DK_TEST_CMD 才補跑。
+  case "$prev" in
+    pending) sync_test;;
+    skipped) if [ "$auto" = 1 ]; then
+        if [ -n "${DK_TEST_CMD:-}" ]; then sync_test; else sync_result=skipped; fi
+      fi;;
+  esac
+  case "$sync_result" in
+    failed) ;;
+    *) if [ "$nosync" = 1 ]; then dk_process "main-sync skipped: --no-sync"
+       elif [ "$auto" = 0 ] || [ "$sync_result" != skipped ]; then main_sync; fi;;
+  esac
+  case "$sync_result" in
+    conflict)
+      if [ "$auto" = 1 ]; then decline "接主分支有衝突"; auto_decline; fi
+      commit_memory
+      echo "dk-task-close: 接主分支有衝突：$sync_files"
+      echo "一個 repo 都沒有合併；worktree 與分支保留。找人或開一個 it 修復波解衝突後再重跑"; exit 3;;
+    failed)
+      if [ "$auto" = 1 ]; then decline "接主分支後測試紅"; auto_decline; fi
+      commit_memory
+      echo "dk-task-close: 接主分支後測試紅（$DK_TEST_CMD）；接入的 merge commit 留在 $DK_BRANCH 上，worktree、分支、tab 都保留。"
+      echo "開一波修復、結波後再重跑。log 最後 20 行（$sync_log）："; tail -n 20 "$sync_log"; exit 7;;
+    skipped)
+      if [ "$auto" = 1 ]; then decline "接主分支後沒有測試"; auto_decline; fi;;
+    ok)
+      if [ "$auto" = 1 ]; then check_tip; [ -z "$declines" ] || auto_decline; fi;;
+  esac
+  # 測試跑了一段時間，主分支可能又動了（雜務不進佇列）：合併前再查一次。不自動重接，免得沒有上限。
+  if [ "$sync_result" != none ] && [ "$nosync" = 0 ]; then
+    rc=0; needs_sync || rc=$?
+    case "$rc" in
+      0) if [ "$auto" = 1 ]; then decline "主分支在開工後有新 commit，合併結果沒被測過"; auto_decline; fi
+         echo "dk-task-close: 接主分支的測試期間主分支又有新 commit，這次合併的組合沒被測過；照常合併" >&2;;
+      1) ;;
+      *) sync_query_failed;;
+    esac
+  fi
+elif [ "$auto" = 1 ] && ! sync_eligible; then
+  # ⑧ legacy（沒有 DK_BASE）照舊不成立；照舊往下跑預檢，⑨ 的衝突一併列出
+  decline "主分支在開工後有新 commit，合併結果沒被測過"
 fi
 if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work already on the current branch, nothing to merge
   sha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD); cleanup

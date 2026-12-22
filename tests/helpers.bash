@@ -37,32 +37,52 @@ setup_project() {
   cd "$PROJECT"
 }
 # 把 SRC_REPO/.dkbo 複製成 DEST_DKBO。整份 cp -r：worktree 裡未 commit 的 .dkbo/ 改動（含未追蹤的
-# 新 bin）照樣進夾具，員工才測得到自己正在寫的東西。複製完再丟掉兩類主樹的執行期狀態：
+# 新 bin）照樣進夾具，員工才測得到自己正在寫的東西。複製完再丟掉三類主樹的執行期狀態：
 # - .sessions/（gitignore，只追蹤 .gitkeep）：原樣帶進來的話，開發機上一筆未過期的 kinds-down 就讓
 #   10_resume 兩條紅 —— 測試結果不能取決於誰的機器、哪一天跑。
 # - SRC_REPO 是 git 倉時，.dkbo/tasks/ 底下未追蹤的項目（領導正在跑的任務資料夾，帶 .panes、
 #   .task.env）刪掉，追蹤中但與 HEAD 不同（含被刪）的檔還原成 HEAD 版（INDEX.md 多出的那一列等）。
 #   例外：tasks/ 底下（含 BACKLOG.md）worktree 未 commit 的改動因此不會進夾具；目前沒有測試讀夾具裡
 #   的 BACKLOG 內容，要讀的話得改這裡。
+# - 最後一步（git 倉與否都做，在 INDEX 還原成 HEAD 版之後）：凡是夾具裡的進行中任務——tasks/ 底下有 .task.env、其 DK_DISPLAY
+#   （`|` 換成 `／`）在夾具 INDEX.md 的狀態欄是 planning 或 running——整個資料夾丟掉。任務資料夾（含
+#   .task.env、brief.md）會被記憶 commit 進版控，所以「只丟未追蹤的」擋不住：本倉每個夾具都會帶著
+#   一個進行中任務，dk-brief-check 的並跑段就會對它 WARN。INDEX 列不動：夾具的 INDEX 可能有沒有
+#   資料夾的 planning／running 列（那一列沒有資料夾，並跑檢查本來就讀不到它）。done／abandoned 的任務照帶。
 # git 只用不刷新 index 的 plumbing 加 --no-optional-locks：每條測試的 setup 都跑這裡、同波數人並跑，
-# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做前兩步、不報錯。
+# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做 cp、清 .sessions/ 與最後一步、不報錯。
 fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
   local src="$1" dest="$2" p
   local g=(git --no-optional-locks -C "$src")
   cp -r "$src/.dkbo" "$dest"
   find "$dest/.sessions" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +
-  "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
-  while IFS= read -r -d '' p; do
-    rm -rf "${dest:?}/${p#.dkbo/}"
-  done < <("${g[@]}" ls-files -z --others --exclude-standard --directory -- .dkbo/tasks)
-  while IFS= read -r -d '' p; do
-    if "${g[@]}" cat-file -e "HEAD:./$p" 2>/dev/null; then
-      mkdir -p "$(dirname "$dest/${p#.dkbo/}")"
-      "${g[@]}" show "HEAD:./$p" > "$dest/${p#.dkbo/}"
-    else
-      rm -f "$dest/${p#.dkbo/}"   # 只加進 index、HEAD 沒有的檔：跟未追蹤一樣丟掉
-    fi
-  done < <("${g[@]}" diff-index -z --name-only --relative HEAD -- .dkbo/tasks 2>/dev/null)
+  if "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    while IFS= read -r -d '' p; do
+      rm -rf "${dest:?}/${p#.dkbo/}"
+    done < <("${g[@]}" ls-files -z --others --exclude-standard --directory -- .dkbo/tasks)
+    while IFS= read -r -d '' p; do
+      if "${g[@]}" cat-file -e "HEAD:./$p" 2>/dev/null; then
+        mkdir -p "$(dirname "$dest/${p#.dkbo/}")"
+        "${g[@]}" show "HEAD:./$p" > "$dest/${p#.dkbo/}"
+      else
+        rm -f "$dest/${p#.dkbo/}"   # 只加進 index、HEAD 沒有的檔：跟未追蹤一樣丟掉
+      fi
+    done < <("${g[@]}" diff-index -z --name-only --relative HEAD -- .dkbo/tasks 2>/dev/null)
+  fi
+  fixture_drop_active_tasks "$dest"
+}
+# fixture_copy_dkbo 的最後一步：DEST_DKBO/tasks/ 底下有 .task.env、且 DK_DISPLAY（`|` 換成 `／`）在
+# DEST_DKBO/tasks/INDEX.md 的狀態欄是 planning 或 running 的資料夾，整個丟掉。判定與 dk-brief-check 的
+# 並跑段同一個定義（讀 .task.env 用 sed、不 source）。INDEX 列不動。
+fixture_drop_active_tasks() { # DEST_DKBO
+  local dest="$1" f disp st
+  [ -f "$dest/tasks/INDEX.md" ] || return 0
+  for f in "$dest"/tasks/*/.task.env; do
+    [ -f "$f" ] || continue
+    disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$f" | head -1)
+    st=$(D="${disp//|/／}" awk -F'|' '{ n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); if (n == ENVIRON["D"]) r = s } END { print r }' "$dest/tasks/INDEX.md")
+    case "$st" in planning|running) rm -rf "$(dirname "$f")";; esac
+  done
 }
 teardown_project() {
   # --ensure 起的是背景常駐行程（輪詢一條、訂閱一條）。留著的話它們會在後面的測試裡
@@ -218,4 +238,21 @@ refute_grep() { # 用法同 grep；命中即失敗
 # 不改用 run 再查 $status：run 會覆寫呼叫端的 $status 與 $output。
 refute() { # CMD [ARGS…]；指令成功即失敗
   if "$@"; then echo "refute: 不該成功卻成功了: $*" >&2; return 1; fi
+}
+
+# changes_text <任務資料夾名> <錨字> —— 取「這個任務的 CHANGELOG 條目」全文，給文件斷言用。
+# 小檔 $REPO_ROOT/changes/<任務資料夾名>.md 存在就印它的全文；不存在（出版之後小檔被合成進版本節、
+# 刪掉了）就印 CHANGELOG.md 裡含 <錨字> 的 `## <x.y.z>` 版本節中最舊（檔案裡最下面）的那一節 —— 之後
+# 的任務可能沿用同一個前綴，最舊的才是出版當時合成進去的那一節。`## Unreleased` 不算版本節。都沒有
+# 就回非零、不印。<錨字> 照字面比（不是 regex），由呼叫端挑本任務獨有的字串。
+changes_text() { # TASK_DIR_NAME ANCHOR
+  local f="$REPO_ROOT/changes/$1.md"
+  if [ -f "$f" ]; then cat "$f"; return 0; fi
+  [ -f "$REPO_ROOT/CHANGELOG.md" ] || return 1
+  A="$2" awk '
+    function flush() { if (sec != "" && index(sec, ENVIRON["A"]) > 0) { best = sec; found = 1 } sec = "" }
+    /^## / { flush(); ver = ($0 ~ /^## [0-9]+\.[0-9]+\.[0-9]+/); if (!ver) next }
+    ver { sec = sec $0 "\n" }
+    END { flush(); if (!found) exit 1; printf "%s", best }
+  ' "$REPO_ROOT/CHANGELOG.md"
 }

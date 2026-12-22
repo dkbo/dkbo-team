@@ -33,6 +33,19 @@ dk_owned() {
   done <<< "$globs"
   return 1
 }
+# dk_glob_overlap G1 G2 → 0 when the two 可改 globs can match the same path (literal equality, or a
+# dir/** tree containing the other). 任務內（dk-brief-check 的所有權段）與跨任務（並跑段）共用這一支。
+# 多 repo 時先按 repo 分組：兩個 repo 裡的同一條 glob 是兩組不同的檔，不算重疊。
+dk_glob_overlap() {
+  local a b ra rb s
+  s=$(dk_glob_split "$1"); ra="${s%%$'\t'*}"; a="${s#*$'\t'}"
+  s=$(dk_glob_split "$2"); rb="${s%%$'\t'*}"; b="${s#*$'\t'}"
+  [ "$ra" = "$rb" ] || return 1
+  [ "$a" = "$b" ] && return 0
+  [[ "$a" == *'/**' ]] && { [[ "$b" == "${a%/**}"/* ]] || [ "$b" = "${a%/**}" ]; } && return 0
+  [[ "$b" == *'/**' ]] && { [[ "$a" == "${b%/**}"/* ]] || [ "$a" = "${b%/**}" ]; } && return 0
+  return 1
+}
 dk_touched() { awk '/^touched:/{t=1;next} t && /^  - /{sub(/^  - /,""); print; next} t && /^[^ ]/{t=0}' "$1"; }
 
 # dk_changed_files WORKTREE BASE → one changed path per line since BASE: staged, unstaged and
