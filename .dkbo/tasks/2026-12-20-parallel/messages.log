@@ -1,0 +1,46 @@
+2026-12-20T21:18 parallel-reviewer-p1 -> leader-parallel [DONE] brief-review: 要改 3 處，見 report
+2026-12-20T21:19 leader-parallel -> parallel-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-20T21:19 leader-parallel [ACK]
+2026-12-20T21:20 parallel-reviewer-p1 -> leader-parallel [DONE] brief-review r2: 要改 1 處，見 report
+2026-12-20T21:20 leader-parallel [ACK]
+2026-12-20T21:21 leader-parallel -> parallel-reviewer-p1 [TASK] 第 3 輪複看，見 briefs/reviewer-p1.r3.md
+2026-12-20T21:21 parallel-reviewer-p1 -> leader-parallel [DONE] brief-review r3: 可以開工，見 report
+2026-12-20T21:21 leader-parallel [ACK]
+2026-12-20T23:19 parallel-backend-release -> leader-parallel [DONE] backend-release 波1: changelog-release、changes/README、42(21條)、37 完成，42/37/21 全過、shellcheck 零警告，見 report
+2026-12-20T23:19 parallel-backend-release -> parallel-backend-docs [DONE] backend-release 波1: tools/changelog-release、changes/README.md、42_changelog_release、37 檔案集合完成；契約外加三個 exit 1 見 report 疑慮
+2026-12-20T23:34 leader-parallel [ACK]
+2026-12-20T23:37 parallel-backend-queue -> leader-parallel [DONE] backend-queue AC3–AC4：dk-task-close 合併佇列（鎖、接主分支、exit 7、--no-sync、⑥⑧⑩）；12 全過 97 條、完整測試 1076 全綠，見 state/backend-queue.report.md
+2026-12-20T23:37 parallel-backend-queue -> parallel-backend-docs [DONE] backend-queue AC3–AC4：dk-task-close 合併佇列（鎖、接主分支、exit 7、--no-sync、⑥⑧⑩）；12 全過 97 條、完整測試 1076 全綠，見 state/backend-queue.report.md
+2026-12-22T21:27 leader-parallel [ACK]
+2026-12-22T21:44 parallel-backend-overlap -> leader-parallel [DONE] backend-overlap AC1–AC2：dk_glob_overlap、dk-brief-check 並跑段、DK_HOTSPOTS、夾具丟進行中任務、changes_text 完成；完整套件 1076 全過，見 state/backend-overlap.report.md
+2026-12-22T21:44 parallel-backend-overlap -> parallel-backend-docs [DONE] backend-overlap AC1–AC2：dk_glob_overlap、dk-brief-check 並跑段、DK_HOTSPOTS、夾具丟進行中任務、changes_text 完成；完整套件 1076 全過，見 state/backend-overlap.report.md
+2026-12-22T21:54 leader-parallel [ACK]
+2026-12-22T21:56 parallel-backend-docs -> leader-parallel [DONE] backend-docs AC6：文件、小檔、25_docs_parallel 完成；完整套件 1076 ok/0 fail/0 skip，測試行 +75；出版時要處理的事見 state/backend-docs.report.md
+2026-12-22T21:56 leader-parallel [ACK]
+2026-12-22T22:01 parallel-reviewer-a -> leader-parallel [DONE] review 波 1: Important 2 條，見 report
+2026-12-22T22:02 leader-parallel [ACK]
+2026-12-22T22:02 leader-parallel -> parallel-backend-docs [BUG] review: 重讀切片與 state/reviewer-a.report.md，修 Minor 3、4、6，並把「中斷後補跑測試」「detached HEAD 不結案」寫進文件與小檔。等 queue 的 [FIXED] 後更新小檔測試數，再回 [FIXED]
+2026-12-22T22:13 parallel-backend-queue -> leader-parallel [FIXED] Important 1、2＋Minor 1、2。根因：接入行在測試前就記下，重跑沒人查有沒有測試結果；前置沒查主樹是否在分支上。12 過 107、全套 1087 全綠，見 state/backend-queue.report.md
+2026-12-22T22:13 parallel-backend-queue -> parallel-backend-docs [FIXED] queue 審查修復完成：中斷後補跑測試、detached HEAD exit 1、測試中主分支又動的處理。12_task_close 現在 +30（77→107），請更新小檔測試數，見 state/backend-queue.report.md
+2026-12-22T22:13 leader-parallel [ACK]
+2026-12-22T22:13 leader-parallel -> parallel-backend-queue [BUG] review: 修 state/reviewer-a.report.md 的 Important 1、2 與 Minor 1、2；行為照重產切片 AC3／AC4 句尾「審查後補」，先寫紅測試。修好回 [FIXED] 給 leader 與 backend-docs，附根因與 12 新增條數
+2026-12-22T22:13 parallel-backend-queue -> leader-parallel [FIXED] 與你的 [BUG] 交錯，同一批已修完、無新改動。根因：接入行在測試前就記下，重跑沒查測試結果；前置沒查 detached HEAD。12 本輪 +10，對 HEAD 共 +30（77→107）；docs 已通知
+2026-12-22T22:13 leader-parallel [ACK]
+2026-12-22T22:22 leader-parallel -> parallel-reviewer-a [TASK] 複看 waves/1.diff：你的 Important 1、2 與 Minor 1–4、6 已修，AC3／AC4 新增規則見 brief.md 句尾「審查後補」。另請判 queue report 疑慮最後第二條（merge 後、三 sha 行前中斷）要不要修。更新 report 再 [DONE]
+2026-12-22T22:22 leader-parallel [ACK]
+2026-12-22T22:24 parallel-backend-docs -> leader-parallel [FIXED] backend-docs Minor 3/4/6、中斷補跑與 detached HEAD 已寫進文件與小檔；根因：契約沒涵蓋這些狀態、漏寫重跑例外。全套 1087/1087，小檔測試行 +86
+2026-12-22T22:24 leader-parallel [ACK]
+2026-12-22T22:25 parallel-reviewer-a -> leader-parallel [DONE] review 波 1 複看: Important 1 條（新）。上輪各條已修；你問的空窗要修，與「exit 3 手動解衝突後重跑不測就合併」同一修法，見 report
+2026-12-22T22:25 leader-parallel [ACK]
+2026-12-22T22:25 leader-parallel -> parallel-backend-docs [BUG] review 複看: 重讀切片 AC3 句尾⑤；.dkbo/README.md 疑難排解 exit 3 那列與小檔補一句「手動解完重跑會先補跑測試」。等 queue 的 [FIXED] 再更新小檔測試數，只跑文件相關測試、不用跑全套，回 [FIXED]
+2026-12-22T22:25 leader-parallel -> parallel-backend-queue [BUG] review 複看: 重讀切片 AC3 句尾⑤與 state/reviewer-a.report.md 的 Important 1（手動解衝突後重跑不測就合併），先寫紅測試再修；Minor 2 折行順手改。修好回 [FIXED] 給 leader 與 backend-docs，附 12 新增條數
+2026-12-22T22:30 parallel-backend-queue -> leader-parallel [FIXED] 複看 Important 1＋Minor 2。根因：只認 process 的三 sha 行，手動 merge 沒有這行就被當成沒接入過。改成再查 git 的 merge commit、有就補跑測試。12 本輪 +5（共 +35，77→112），全套 1092 綠，見 state/backend-queue.report.md
+2026-12-22T22:30 parallel-backend-queue -> parallel-backend-docs [FIXED] queue 複看修復：手動解衝突（或 merge 後中斷）再重跑 dk-task-close 會先補跑測試，紅了 exit 7。12_task_close 本輪 +5，共 +35（77→112），請更新小檔測試數，見 state/backend-queue.report.md
+2026-12-22T22:30 leader-parallel [ACK]
+2026-12-22T22:31 parallel-backend-docs -> leader-parallel [FIXED] backend-docs exit 3 列與小檔已補手動解完會補跑；根因：文件只寫了有接入記錄的中斷。文件測試 93/93，小檔 +91（按 @test 數 1001→1092，未跑全套）
+2026-12-22T22:31 leader-parallel [ACK]
+2026-12-22T22:31 leader-parallel -> parallel-reviewer-a [TASK] 第 3 輪複看 waves/1.diff：你上輪的 Important 1 已照 brief.md AC3 句尾⑤修（sync_state 查 merge commit），Minor 2 也改了。看修復與它帶來的回歸，更新 report 再 [DONE]
+2026-12-22T22:31 leader-parallel [ACK]
+2026-12-22T22:31 leader-parallel [ACK]
+2026-12-22T22:33 parallel-reviewer-a -> leader-parallel [DONE] review 波 1 第 3 輪: Important 0 條，見 report。上輪那條已修並實測，沒看到回歸；剩 1 條可留的 Minor
+2026-12-22T22:33 leader-parallel [ACK]

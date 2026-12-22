@@ -1,0 +1,2273 @@
+# 多任務並跑：重疊檢查與合併佇列 — wave 1 since 8adbf0e — 2026-12-22T22:31
+# files changed: 23 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/PROJECT.md                       |   2 +-
+ .dkbo/README.md                        |   9 +-
+ .dkbo/bin/dk-brief-check               |  69 +++++--
+ .dkbo/bin/dk-task-close                | 213 ++++++++++++++++++---
+ .dkbo/lib/ownership.sh                 |  13 ++
+ .dkbo/settings.env                     |   1 +
+ .dkbo/skills/plan/SKILL.md             |   4 +-
+ .dkbo/skills/run/SKILL.md              |   4 +-
+ .dkbo/templates/seed/settings.seed.env |   1 +
+ CHANGELOG.md                           |   2 +
+ README.en.md                           |  12 +-
+ README.md                              |  12 +-
+ changes/2026-12-20-parallel.md         |  10 +
+ changes/README.md                      |  27 +++
+ tests/helpers.bash                     |  65 +++++--
+ tests/unit/12_task_close.bats          | 337 ++++++++++++++++++++++++++++++++-
+ tests/unit/16_brief_check.bats         | 145 ++++++++++++++
+ tests/unit/22_ownership.bats           |  75 ++++++++
+ tests/unit/23_leader_kind.bats         |  11 +-
+ tests/unit/25_docs_parallel.bats       |  86 +++++++++
+ tests/unit/37_shellcheck.bats          |   3 +-
+ tests/unit/42_changelog_release.bats   | 238 +++++++++++++++++++++++
+ tools/changelog-release                | 141 ++++++++++++++
+ 23 files changed, 1410 insertions(+), 70 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/PROJECT.md b/.dkbo/PROJECT.md
+index 8248d44..e2a45ae 100644
+--- a/.dkbo/PROJECT.md
++++ b/.dkbo/PROJECT.md
+@@ -1,8 +1,8 @@
+ # 專案事實（≤40 行；由 init skill 預填，領導或 it 維護）
+ - 技術棧：純 bash 3.2+ 腳本（`.dkbo/bin/dk-*` 與 `.dkbo/lib/*.sh`），依賴 jq、git、herdr 0.9.0；沒有任何套件管理器。
+ - 安裝 / 啟動：這裡是 dkbo 的原始碼倉，`.dkbo/` 是產品本身。本倉已跑過 `install.sh`（2026-09-25），產物 `.claude/skills/`、`.agents/`、`AGENTS.md`、`CLAUDE.md` 被 gitignore、不發佈，主樹可用 `/dkbo-plan`、`/dkbo-run`；worktree 裡沒有這些檔，員工與交棒領導照舊以指名 `.dkbo/skills/*/SKILL.md` 進場。
+-- 測試指令：`tests/run.sh`（bats-core，第一次跑會 clone 進 `tests/lib/`）。shellcheck 由 `tests/unit/37_shellcheck.bats` 守（沒裝就 skip），檔案集合同全域約束（`.dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh tests/run.sh`）。單檔：`tests/run.sh tests/unit/09_watch.bats`。
++- 測試指令：`tests/run.sh`（bats-core，第一次跑會 clone 進 `tests/lib/`）。shellcheck 由 `tests/unit/37_shellcheck.bats` 守（沒裝就 skip），檔案集合同全域約束（`.dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh`）。單檔：`tests/run.sh tests/unit/09_watch.bats`。
+ - 目錄慣例：`tests/unit/NN_name.bats` 兩位數遞增；`tests/stub/herdr` 是假 herdr（零 token），`tests/stub/cli/*` 是假的 claude/codex/agy；`tests/helpers.bash` 建臨時專案並洗掉繼承的 `DK_*`，複製 `.dkbo` 時丟掉主樹未追蹤的任務資料夾、tasks/ 追蹤檔還原成 HEAD 版。`docs/` 被 gitignore（設計文件不進版控）。
+ - 已知坑：`lib/common.sh` 幾乎每個變數都是 `${DK_X:-預設}`，繼承值優先 —— 任何會 source 它的測試或子行程都要先 unset `DK_*`，否則會打到真 repo。領導跑的是主樹的腳本，員工在 worktree 改 `.dkbo/` 的成果要等合併後的下一個任務才生效。
+ - 多 repo（0.10.0）：`settings.env` 的 `DK_REPOS` 空字串＝本倉是單 repo 專案，行為與 0.9.2 相同；`dk-leader <short> --run` 才會依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab 並交棒，`dk-task-new` 只建任務資料夾。多 repo 的檔案所有權、`touched`、`file:line` 一律 `<名>:` 前綴。
+ - 交棒改開 tab（0.11.0）：`dk-leader <short> --run` 不再 `herdr workspace create`，改在 `HERDR_WORKSPACE_ID`（0.16.0 起優先；空才退回 `.task.env` 的 `DK_WORKSPACE`，不同時回寫它）用 `herdr tab create` 開 label `dk/<short>` 的任務根 tab，id 記進 `.task.env` 的 `DK_TASK_TAB`。
+diff --git a/.dkbo/README.md b/.dkbo/README.md
+index c479771..41b3df1 100644
+--- a/.dkbo/README.md
++++ b/.dkbo/README.md
+@@ -57,37 +57,38 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+ ```
+ 
+ ## 日常使用
+ 沒叫 skill 時，dkbo 不會啟動 —— 在專案裡開一個 session 就是一個普通的 session。要用才叫：斜線指令只有 claude 有，領導若是 codex 或 agy（`DK_LEADER_KIND`），沒有斜線指令可打，改指名對應的 SKILL.md：`.dkbo/skills/plan/SKILL.md`、`.dkbo/skills/run/SKILL.md`、`.dkbo/skills/brain/SKILL.md`。
+ - 開任務：`/dkbo-plan`，然後說「開任務 login，顯示名『使用者登入』，需求是…」。它會寫 `request.md`、`brief.md`，`dk-brief-check` 過了才進入審查；接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief，領導改完 brief 就請**同一位** reviewer 續看（`dk-brief-review --recheck`），必改為 0 才放行、上限 4 輪、到上限由你決定，才把三份（需求原文、brief、裁定摘要）給你確認（關卡①）後停下來；你確認完叫 `/dkbo-run` 開始分波派工，開跑後不再停下來問你（員工升報由領導自己裁定，記 `ruling: [自主]`），結案時給你 report 拍板（關卡③），裡面列出這些自主裁定供你複核。
+ - 計畫審查收斂迴圈：第 1 輪派人後記 process `brief-review round 1 <別名…>`，每一輪各記一條 round 行、每位 reviewer 各寫一份該輪報告（第 1 輪 `state/reviewer-<別名>.report.md`，第 N 輪 `state/reviewer-<別名>.r<N>.report.md`，不覆寫上一輪）。必改數以報告 `## 結論` 為準（`可以開工` 是 0、`要改 N 處` 是 N），**0 只能來自報告**：沒有報告時才看 verdict 的 `要改 N 處` 回退值，verdict 只能讓數字變多、不能變少，寫 `ok` 或 `可以開工` 但沒有報告的那一輪算略過。領導改完 brief 跑 `dk-brief-review --recheck`：pane 還在就送 `[TASK] 第 N 輪複看` 請**同一位**續看（不重開、不關 pane；續看的 reviewer 每輪整份 request 與 brief 重讀，不只看改過的段落），pane 不在才派同 kind 的人替補（kind 熔斷時用 `--recheck --kinds <k>`）。`dk-task-new <short> --gate1` 用機械方式擋：該輪還沒裁定、沒收斂、結案方式不合法都過不了關卡，領導不能提前喊停；`brief-review skipped:` 蓋不過最後一個有效輪的必改，一個有效輪都沒有（kind 全熔斷）時才等同不審放行——此時等額度回來，或 `dk-task-close --abandon`。收斂後動到必改等級的內容，照樣 `--recheck` 再審一輪（腳本在已收斂時也放行，輸出提示「已收斂，這一輪是收斂後的再審」），新開的那一輪照樣要收斂。上限 4 個有效輪，到上限仍有必改，領導停下來把走勢（如 `必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2`）給你看，你三選一：照現狀開工（`dk-task-new <short> --gate1 --over-cap "<你的原話>"`）、再審一輪（`dk-brief-review --recheck --over-cap "<原話>"`）、放棄（`dk-task-close --abandon`）；兩種 `--over-cap` 都記 `brief-review over-cap: <原話>`，原話不得含換行、`"`、`$`、反引號、反斜線。走勢是各輪每位 reviewer 必改數的總和：兩位抓到同一件事會算兩次，收斂只看是不是 0。別名池 p1–p12，用完時用 `--kinds` 少派幾個 kind，或 `--abandon`／交人決定。計畫審查迴圈裡 `DK_REVIEW_MIN` 要等該輪全員交，不適用達人數就走。`--recheck` 有人送不出（pane 在 `.panes` 但 agent 已不在）時，已送出者的 round 行仍會記，再報錯；要先 `dk-wave-close --agent <agent>` 關掉它，並**盡快**用不帶 `--recheck` 的 `dk-brief-review` 補派——這段時間差裡已送出的人若先交完報告，補派會被「先記 verdict」擋下。
+ - 交棒（0.11.0 起）：`dk-task-new` 只建任務資料夾，不切 worktree、不開 tab——計畫完可能不做，不先付那些成本。你叫 `/dkbo-run` 的那一刻，`dk-leader <short> --run` 才把任務「實體化」：對 `settings.env` 的 `DK_REPOS` 每個 repo 各切一個 `dk/<short>` 的 worktree、跑一次 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它並記 process）開一個 label `dk/<short>` 的任務根 tab，並在它的根 pane 起一位執行領導交棒——你這個 session 的任務就結束了，員工格子從此填在那個 tab，你的 session 可以空出來開下一個 `/dkbo-plan`。單 repo 專案（`DK_REPOS` 是空字串）一樣走開 tab 與交棒，只是只切一個 worktree。任何一步在 agent 起來之前失敗都會整組 rollback（worktree、分支、tab、`.task.env`），重跑 `--run` 是幂等的。
+ - 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它評估後派一位員工或給你三選一，不自己動手。
+ - 領導失憶：在領導 pane `/clear`，然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）。
+ - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
++- 多個任務並跑：`dk-brief-check` 在既有各段之後多一段「並跑」，讀每個進行中任務（INDEX 狀態 `planning`、`running`，planning 也算；`done`／`abandoned` 不比，也不跟自己比）的 brief 所有權表，與本 brief 比對（判定函式 `dk_glob_overlap`，與任務內重疊檢查共用，多 repo 的 `<名>:` 前綴不同不算重疊）。**只 WARN、不擋**：要不要排隊是人的決定。有非熱點重疊就每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只重疊熱點則一行 `INFO 並跑 …（可並跑，合併時預期機械式衝突）`，不計入 WARN、不影響最後的 `OK`；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（<短名>（…）、…）`，沒有其他任務則這一段什麼都不印。熱點由 `settings.env` 的 `DK_HOTSPOTS`（空白分隔，例 `CHANGELOG.md locales/*.json`，預設空）決定，只影響 WARN 與 INFO 的分級；`WARN 並跑` 時領導在計畫階段決定排隊（全域約束寫明等哪個任務合併、記 ruling）或縮小所有權。
+ - 想知道時間花在哪：`.dkbo/bin/dk-timeline [<任務>]` 從 process.md 算出每波開了多久、dev 多久、審查多久，印一張 markdown 表。只讀、零 token；結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段。
+ - 想知道任務被什麼打斷、審查跑了幾輪、自動合併率多少：`.dkbo/bin/dk-metrics [<任務>]`（單一任務，引數規則同 `dk-timeline`）依序印 `## 中斷`、`## 計畫審查`、`## 波審查`、`## 結案`、`## 時間` 五節；`.dkbo/bin/dk-metrics --all [<dkbo 目錄>…]` 印一張跨任務總表（一任務一列，缺值印 `—`）加 `## 彙總`，引數是別的專案的 `.dkbo/` 路徑時一併列出（見下「跨專案」）。唯讀、零 token、不寫任何檔、不叫 herdr，在 herdr 外也跑得動；比對 process.md 一律錨定行首時間欄之後、整行形狀要對上，`ruling:`、`note:` 等自由文字行裡提到這些字樣不算。
+   - 九種中斷事件：卡審批（`blocked <代理>`）、審批自解（`block self-cleared <代理> <N>s`）、額度（`limit <代理> → kind <k> down`）、逾時熔斷（`timeout <代理> → kind <k> down`，含 `(quota?)`）、逾時未熔斷（`timeout <代理> working (no kind down)`）、整波逾時（`timeout wave <N> (<M>min)`）、閒置（`idle <代理> <N>min`）、守望死（`watch died:`，events 與 poll 同一次死亡記兩行，以不同時間戳計一次）、herdr 降級（`herdr-degraded:`）。「送不到」與「guard 擋下」是另外兩個來源：前者讀 messages.log 的 `[UNDELIVERED]` 行，後者讀 guard.log 的行數。
+   - 三大類（重現人工統計用）：**卡審批**＝`blocked`；**額度**＝`limit` 加上 `timeout … → kind … down`；**逾時**＝`timeout … working (no kind down)`、`timeout wave`、`idle`。審批自解、守望死、herdr 降級、送不到、guard 擋下不屬於任何一大類，只在各自的列計數。
+   - 近似定義（process 沒有可靠標記，領導的 ruling 記在該任務的 process.md）：**修復波**＝整枝評議（`review task verdict`）有 Important（`important N`，N > 0）之後才開的波，逐波審查之後順手加的波不算；**自動合併**＝process 有 `finish merge`／`finish merge-close`，且有 `task-close merged <sha>`、該行之前沒有 `auto-declined:`——人手動不帶 `--auto` 合併一個選了自動的任務也會被算進去。兩者都是近似，不是領導記下的事實。
+   - `guard.log`：由 `hooks/dk-guard` 在每次拒絕（exit 2）之前寫，路徑 `$DK_TASK_DIR/guard.log`，一次拒絕一行 `<YYYY-MM-DDTHH:MM> <代理名或 ?> <樣式名>`，只追加、不輪替；雜務員工沒有 `DK_TASK_DIR`，不寫。**只有升級後新派的 claude 員工才會寫**，舊任務沒有這個檔，「guard 擋下」一律印 `—（無紀錄）`，不是 0。
+   - 「送不到」會被結構性誤送墊高：dev 照規則對 qa 送 `[DONE]`、那一波卻沒有 qa，也記成 `[UNDELIVERED]`。計法不變，只是讀數字時要知道，不是真的投遞失敗。
+   - 計畫審查的輪數沿用 brloop 的計法（`lib/review.sh` 的 `dk_brief_rounds`／`dk_brief_trend`／`dk_brief_tally`，`dk-metrics` 只呼叫、不另寫解析）：升級前的任務沿用 brloop 的舊制，整份算第 1 輪；該輪被略過時記 0 個有效輪。沒有 `brief-review` 行的任務，`## 計畫審查` 只印一行 `—`。
+   - 跨專案：`dk-metrics --all /path/to/other/.dkbo` 把那個專案的任務接在本專案之後，「專案」欄是該 `.dkbo/` 上一層的資料夾名；路徑不存在或沒有 `tasks/` 就整張表都不印、exit 1。輸出會出現那個專案的資料夾名與任務名，貼到公開的地方之前自己先看過。
+ - 給 dashboard 讀：`.dkbo/bin/dk-status --json [<任務>]` 唯讀輸出任務記憶的 JSON，schema 見 `.dkbo/status-schema.md`；細節見下方「給 dashboard 讀的 JSON」。
+ - 新角色：`/dkbo-add-role`。
+ - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
+ - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
+ - 波中改 brief：`dk-wave-open <N> --refresh` 依當下 brief 重產第 N 波所有成員的切片並重算整波逾時，不動 base、不重派；改完再 `dk-msg <員工> "[TASK] 重讀切片"`。
+ - 專案層熔斷：`dk-kind` 看跨任務仍在熔斷的 kind 與恢復時間，`dk-kind up <k>` 解除；從畫面、CLI 狀態列、前一個任務的 ruling 或別人口中確認某 kind 額度耗盡，當下 `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` 登記（沒給 `--until` 就猜現在＋5 小時），下一次派 reviewer 或員工就會跳過它。登記同時寫進帳號層（`$XDG_STATE_HOME/dkbo/kinds-down`，預設 `~/.local/state/dkbo/`），同一台機器上裝了 dkbo 的其他專案一樣會跳過。
+-- 結案：`dk-task-close` 合併回主分支；任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
+-- 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 或多 repo 任務；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 開工後主分支沒有新 commit（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、開工後主分支沒動過的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
++- 結案：`dk-task-close` 合併回主分支，而且是**合併佇列**：前置檢查（report.md、沒有活著的 pane、worktree 乾淨、主樹 HEAD 在某個分支上——detached HEAD 不結案，切回分支再重跑）過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`flock -w`，最多等 `DK_MERGE_LOCK_WAIT` 秒，預設 1800；等不到印「另一個任務正在結案（merge.lock），稍後重跑」並 exit 1；系統沒有 `flock` 就警告後無鎖照舊往下走，記 `merge-lock unavailable`），持有到行程結束；主分支在開工後有新的程式變動（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）就先**用 merge（不 rebase、不改寫歷史）接進任務分支**，process 記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢、合併。接入後測試沒跑完就中斷（指令逾時、pane 被關、重開機）時，重跑會先補跑測試再判，`--no-sync` 也不能跳過；上次因 `DK_TEST_CMD` 空而跳過的，`--auto` 重跑照樣退回，補上指令才補跑。測試期間主分支又動了，合併前再查一次：`--auto` 退回「主分支在開工後有新 commit，合併結果沒被測過」，不帶 `--auto` 只在 stderr 警告後照常合併；查不出主分支有沒有新變動就停下、不放行。接入有真衝突：還原 worktree、記 `main-sync conflict: <檔…>`、exit 3，一個 repo 都沒合併；接入後測試紅：merge commit 留在任務分支、worktree 與 tab 保留、exit 7——要開一波修復、結波後再重跑，沒有修復波就重跑只會得到 `main-sync blocked` 與 exit 7，`--no-sync` 也繞不過；`DK_TEST_CMD` 空則警告後照常合併。`--no-sync`（只給人手動用）跳過接主分支、記 `main-sync skipped: --no-sync`，不能與 `--auto`、`--abandon` 併用；`--abandon` 不取鎖。多 repo、in-tree 與 legacy 任務不接，行為照舊。任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
++- 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 或多 repo 任務；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
+ - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
+ 
+ ## 給 dashboard 讀的 JSON
+ `dk-status` 把 `.dkbo/tasks/` 的任務記憶（INDEX、`.task.env`、brief、process、messages、state、`.panes`、`.repos`）與專案層 kinds-down 轉成 JSON，給另一個 repo 的 dashboard 讀，dashboard 不必自己解析 markdown。兩種用法：
+ 
+ ```
+ .dkbo/bin/dk-status --json            # list：全部任務的摘要（依資料夾名升冪）＋未過期的 kinds_down
+ .dkbo/bin/dk-status --json login      # detail：單一任務（資料夾名或短名；短名取日期最晚的）的完整內容
+ ```
+ 
+@@ -133,14 +134,16 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update
+ | `herdr 0.8.x is older than the 0.9.0 dkbo needs` | dkbo 對 herdr 的 JSON 形狀與 `--ratio`／`--amount` 語義是實測 0.9.0 得到的，舊版會讓版面歪掉、watcher 靜靜失效，所以直接拒跑。升級 herdr。 |
+ | `herdr X is newer than the 0.9.x series dkbo verified` | 只是提醒，照跑。跑一次 `tests/integration/herdr-real.sh`（零 token）確認形狀沒變，沒問題就把 `.dkbo/lib/common.sh` 的 `DK_HERDR_VERIFIED` 往上調。 |
+ | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |
+ | 新任務一派 reviewer 就跳過某個 kind | `dk-watch` 判定撞額度、專案層熔斷還沒恢復。`dk-kind` 看清單與恢復時間，`dk-kind up <k>` 解除；不要叫員工自己跑，命中行會印在他畫面上。 |
+ | codex / agy 不照協定回訊 | 確認 `AGENTS.md` 最後一行是入口行，且該 worktree 分支含這個 commit。 |
+ | 領導自己開始寫程式 | 提醒它讀 `.dkbo/LEADER.md` 與當前階段那篇（`skills/{brain,plan,run}/SKILL.md`）；必要時 `/clear` 後重新叫該 skill。 |
+ | 領導收到 `[TIMEOUT]` | reviewer 超過 `DK_REVIEW_TIMEOUT_MIN` 沒 DONE，多半是該 CLI 用量到頂（訊息含 rate limit / quota / 429 / usage limit 會標 `(quota?)`）。訊息寫「逾時但仍在工作（未熔斷）」的是它還在寫，照常等；一般的 `[TIMEOUT]` 表示該 kind 本任務內熔斷，領導 `dk-wave-close --agent <reviewer>` 後照 `skills/run/SKILL.md` 補位（再跑 `dk-review --kinds <k>`）。「閒置 N 分鐘未交」是 dev／qa 停著沒交，不熔斷，先看 messages.log 有沒有它在等的訊息。 |
+ | 領導收到 `[LIMIT]` | `dk-watch` 判定撞額度：先讀 `.blocked/<員工>.limit` 的 `hit:` 行（或 `herdr agent read`）確認不是誤判；真的撞到會同時寫進跨任務的專案層熔斷檔，讓下一個任務自動跳過該 kind，誤判用 `dk-kind up <k>` 解除。 |
+ | `dk-wave-close` 拒絕 | 印出的每一條都是缺的東西：裁定行、dev 的 `## 測試`、測試失敗、`unowned change`（本波改了沒人擁有的檔）。補齊再跑；真要跳過用 `--force` 並在 process 記理由。 |
+ | 跑了 `git clean -xdf` 之後雜務關不掉 | `.dkbo/.sessions/chores/<agent>` 是正在跑的雜務的身分證，因為是 gitignored 所以 `git clean -xdf` 會把它連同其他忽略檔一起清掉；雜務本身（pane、worktree、branch）沒事，但 `dk-chore-close` 從此找不到它。復原：`dk-chore-close <agent> --abandon`（清掉 pane、worktree、branch，不 merge）。 |
+-| `dk-task-close` exit 3 | 多 repo 的預檢有 repo 衝突：訊息列出全部衝突的 repo，**一個 repo 都還沒合併**。去衝突的 repo 手動解，或開一個 it 修復波，解完重跑 `dk-task-close`。 |
++| `dk-task-close` exit 3 | 接主分支或預檢有真衝突（`main-sync conflict: <檔…>`，或多 repo 的預檢有 repo 衝突）：訊息列出衝突的檔或 repo，**一個 repo 都還沒合併**，單 repo 的接入衝突已 `merge --abort` 還原。去衝突處手動解，或開一個 it 修復波，解完重跑 `dk-task-close`。單 repo 的接入衝突手動解完重跑會先補跑測試（最後一次結波之後任務分支上有 merge commit、卻沒有接入測試結果的都一樣，`--no-sync` 也不能跳過），紅了 exit 7。 |
++| `dk-task-close` exit 7 | 接主分支後測試紅：merge commit 留在任務分支，worktree、分支、tab 都保留，印出測試 log 最後 20 行。開一波修復、結波後重跑；沒開修復波就重跑只會得到 `main-sync blocked`（同樣 exit 7），`--no-sync` 也不得繞過。 |
++| `dk-task-close` exit 1 且印 `merge.lock` | 另一個任務正在結案，等 `DK_MERGE_LOCK_WAIT` 秒（預設 1800）沒拿到鎖；稍後重跑即可。 |
+ | `dk-task-close` exit 4 | 預檢都過了，真的合併時中途失敗：訊息印 merged／failed／not attempted 三份清單，已合併的 repo **不會**自動回捲（`merge --abort` 只救得了正在合併的那一個）。先看 failed 的那個 repo 出了什麼事，修好後對還沒合的 repo 補跑合併，不要整個重跑。 |
+ | `dk-task-close` exit 5 | 主樹（不是 worktree）有會被覆蓋的本地變更：先 commit 或 stash 主樹自己的改動，跟任何 repo 的合併衝突無關。 |
+ | 任務結束了但側邊欄還留著那個 tab | 這是設計行為，不是 bug：`dk-task-close` 不會呼叫 `herdr tab close`，因為執行領導自己就住在那個 tab 的根 pane 上，結案指令的最後一行會印 `herdr tab close <DK_TASK_TAB 的值>` 提醒你——看完 report 自己手動關即可。 |
+diff --git a/.dkbo/bin/dk-brief-check b/.dkbo/bin/dk-brief-check
+index 0e40cd3..7f09e23 100755
+--- a/.dkbo/bin/dk-brief-check
++++ b/.dkbo/bin/dk-brief-check
+@@ -1,14 +1,15 @@
+ #!/usr/bin/env bash
+ # dk-brief-check [<brief.md>] — mechanical pre-flight before gate ①. Read-only; exit 1 on any FAIL.
+ set -euo pipefail
+ . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/ownership.sh"
++DK_HOTSPOTS=""   # 讀不到這個鍵（舊 settings.env）就是空：全部重疊都算 WARN
+ dk_settings
+ brief="${1:-}"; [ -n "$brief" ] || brief="$(dk_task_dir)/brief.md"
+ [ -f "$brief" ] || dk_die "no brief at $brief"
+ # repo 名字的來源：已實體化的任務看 brief 隔壁的 .repos，計畫階段（關卡①之前，還沒有
+ # .repos）看 settings.env 的 DK_REPOS。dk_glob_check 自己處理這個退路。
+ tdir=$(dirname "$brief")
+ fails=0; warns=0
+ fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
+ warn() { echo "WARN $1: $2"; warns=$((warns+1)); }
+ # dk_brief_* 的輸出把欄內的字面管線留成 \|：下面的 IFS='|' read 先把它換成哨兵再切，
+@@ -65,36 +66,25 @@ while IFS='|' read -r m globs ro _res; do
+   done <<< "$(printf '%s\n%s\n' "$globs" "$ro" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -vE '^(|—)$' || true)"
+ done <<< "$(printf '%s\n' "$owners" | sed "s/\\\\|/$esc/g")"
+ # 欄數閘：3 欄是 0.9.x 的格式（fixture_brief、templates/brief-member.md 的表頭也是），第 4 欄
+ # 獨佔資源選填。其他欄數＝某一格裡有裸管線（或少了一格），後面每一欄都跟著錯位，不能靜默讀下去。
+ while IFS=$'\t' read -r nc m; do
+   [ -n "$nc" ] || continue
+   [ "$nc" -ge 3 ] && [ "$nc" -le 4 ] || fail "所有權 $m" "每列須 3 或 4 欄（成員｜可改｜只讀［｜獨佔資源］），得到 $nc 欄（欄內的字面管線要寫成 \\|）"
+ done <<< "$(printf '%s\n' "$owners" | dk_brief_ncols 1)"
+ # 可改欄同樣要跳脫感知地切：裸 -F'|' 會在 \| 處把可改欄切斷，後面的 glob 整段漏判重疊。
+ all_globs=$(printf '%s\n' "$owners" | awk "$DK__BRIEF_SPLIT"'{n=split(c[2],g,","); for(i=1;i<=n;i++){x=g[i]; gsub(/^ +| +$/,"",x); if(x!="" && x!="—") print c[1] "\t" x}}')
+-overlap() { # G1 G2 → 0 when the two 可改 globs can match the same path (literal equality, or a dir/** tree containing the other)
+-  # 多 repo 時先按 repo 分組：兩個 repo 裡的同一條 glob 是兩組不同的檔，不算重疊。
+-  local a b ra rb s
+-  s=$(dk_glob_split "$1"); ra="${s%%$'\t'*}"; a="${s#*$'\t'}"
+-  s=$(dk_glob_split "$2"); rb="${s%%$'\t'*}"; b="${s#*$'\t'}"
+-  [ "$ra" = "$rb" ] || return 1
+-  [ "$a" = "$b" ] && return 0
+-  [[ "$a" == *'/**' ]] && { [[ "$b" == "${a%/**}"/* ]] || [ "$b" = "${a%/**}" ]; } && return 0
+-  [[ "$b" == *'/**' ]] && { [[ "$a" == "${b%/**}"/* ]] || [ "$a" = "${b%/**}" ]; } && return 0
+-  return 1
+-}
+ while IFS=$'\t' read -r m1 g1; do
+   [ -n "$m1" ] || continue
+   while IFS=$'\t' read -r m2 g2; do
+     [ -n "$m2" ] && [ "$m1" \< "$m2" ] || continue
+-    if overlap "$g1" "$g2"; then fail "所有權 $m1/$m2" "可改範圍重疊：$g1 與 $g2"; fi
++    if dk_glob_overlap "$g1" "$g2"; then fail "所有權 $m1/$m2" "可改範圍重疊：$g1 與 $g2"; fi
+   done <<< "$all_globs"
+ done <<< "$all_globs"
+ 
+ # ── 無主測試檔（只 WARN）：成員的可改檔被某個測試檔引用，那個測試檔卻不在任何人的可改欄 ——
+ # 改行為時斷言舊行為的那條測試會紅，而沒有人能改它（testtrust 的 BACKLOG #15）。
+ # 來源只取不含萬用字元、且不是 .md 的路徑（glob 沒有檔名可找；文件被引用多半是文件斷言，
+ # 那是 docs 的事）。每個 repo 在自己的 ls-files 裡找，多 repo 時路徑帶 <名>:。
+ srcs=$(while IFS='|' read -r m globs _ro _res; do
+   [ -n "$m" ] || continue
+   while IFS= read -r g; do
+@@ -263,12 +253,67 @@ else
+   while IFS='|' read -r c owner consumers _shape _flow extra; do
+     [ -n "$c" ] || continue
+     cname=$(printf '%s' "$c" | sed "s/$esc/\\\\|/g")
+     # 裸管線在 markdown 裡就是欄位分隔，切出第六欄 —— 那是真的寫錯了，不能靜默錯位下去
+     [ -z "$extra" ] || fail "共用契約 $cname" "欄數超過五欄（欄位內容裡的字面管線要寫成 \\|）"
+     party 擁有者 "$owner" "$cname"
+     for cs in $(printf '%s' "$consumers" | tr ',' ' '); do party 消費者 "$cs" "$cname"; done
+   done <<< "$(dk_brief_interfaces "$brief" | sed "s/\\\\|/$esc/g")"
+ fi
+ 
++# ── 並跑（跨任務重疊檢查，只 WARN 不 FAIL）：本 brief 的可改 glob 對上每個進行中任務的可改 glob。
++# 進行中任務＝tasks/ 底下有 .task.env、其 DK_DISPLAY（`|` 換成 `／`）在 INDEX.md 的狀態欄是 planning 或
++# running 的資料夾，自己除外。要不要排隊是人的決定（計畫可以永遠並行），所以這一段只印 WARN／INFO。
++# 讀別的任務一律不 source 它的 .task.env（那是別人的檔、不能跑），用 sed 取值；整段不寫任何檔。
++# 熱點（DK_HOTSPOTS）：一對重疊的兩條 glob 字面相等、且符合任一條熱點樣式，才算熱點重疊；
++# dir/** 包住熱點檔那種不算。只有熱點重疊的任務印 INFO，其餘印 WARN。
++tasks_dir="$DK_ROOT/tasks"
++read -r -a hot_pats <<< "${DK_HOTSPOTS:-}"   # read -a 不做 pathname expansion（樣式裡有 * ）
++is_hot() { # G1 G2 → 0 when literally equal and the path matches a DK_HOTSPOTS pattern
++  local sp p h
++  [ "$1" = "$2" ] || return 1
++  sp=$(dk_glob_split "$1"); p="${sp#*$'\t'}"
++  for h in ${hot_pats[@]+"${hot_pats[@]}"}; do
++    # shellcheck disable=SC2254  # $h IS a glob pattern (DK_HOTSPOTS)
++    case "$p" in $h) return 0;; esac
++    # shellcheck disable=SC2254
++    case "$1" in $h) return 0;; esac
++  done
++  return 1
++}
++my_dir=$(cd "$tdir" && pwd -P)
++my_globs=$(printf '%s\n' "$all_globs" | cut -f2 | awk 'NF && !seen[$0]++')
++par_ok=""; par_warn=0
++for od in "$tasks_dir"/*/; do
++  od="${od%/}"
++  [ -f "$od/.task.env" ] || continue
++  [ "$(cd "$od" && pwd -P)" != "$my_dir" ] || continue
++  o_disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$od/.task.env" | head -1)
++  o_short=$(sed -n 's/^DK_SHORT="\(.*\)"$/\1/p' "$od/.task.env" | head -1)
++  [ -n "$o_short" ] || o_short=$(basename "$od" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-//')
++  o_status=$(D="${o_disp//|/／}" awk -F'|' '{ n = $3; st = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", st); if (n == ENVIRON["D"]) r = st } END { print r }' \
++    "$tasks_dir/INDEX.md" 2>/dev/null || true)
++  case "$o_status" in planning) o_tag=計畫中;; running) o_tag=進行中;; *) continue;; esac
++  o_owners=""; [ ! -f "$od/brief.md" ] || o_owners=$(dk_brief_owners "$od/brief.md" 2>/dev/null || true)
++  o_globs=$(printf '%s\n' "$o_owners" | awk "$DK__BRIEF_SPLIT"'NF{n=split(c[2],g,","); for(i=1;i<=n;i++){x=g[i]; gsub(/^ +| +$/,"",x); if(x!="" && x!="—") print x}}' | awk '!seen[$0]++')
++  if [ -z "$o_globs" ]; then warn "並跑 $o_short" "讀不到所有權表，無法比對"; par_warn=$((par_warn+1)); continue; fi
++  pairs=""; nonhot=0; hots=""
++  while IFS= read -r g1; do
++    [ -n "$g1" ] || continue
++    while IFS= read -r g2; do
++      [ -n "$g2" ] || continue
++      dk_glob_overlap "$g1" "$g2" || continue
++      pairs="$pairs${pairs:+、}$g1↔$g2"
++      if is_hot "$g1" "$g2"; then hots="$hots${hots:+、}$g1"; else nonhot=1; fi
++    done <<< "$o_globs"
++  done <<< "$my_globs"
++  if [ "$nonhot" -eq 1 ]; then
++    warn "並跑 $o_short（$o_tag）" "與本任務重疊：$pairs"; par_warn=$((par_warn+1))
++  else
++    [ -z "$hots" ] || echo "INFO 並跑 $o_short（$o_tag）: 只重疊熱點 $hots（可並跑，合併時預期機械式衝突）"
++    par_ok="$par_ok${par_ok:+、}$o_short（$o_tag）"
++  fi
++done
++[ "$par_warn" -gt 0 ] || [ -z "$par_ok" ] || echo "並跑：可（$par_ok）"
++
+ if [ "$fails" -gt 0 ]; then echo "$fails FAIL"; exit 1; fi
+ [ "$warns" -gt 0 ] || echo OK
+diff --git a/.dkbo/bin/dk-task-close b/.dkbo/bin/dk-task-close
+index 29e75a7..6f828de 100755
+--- a/.dkbo/bin/dk-task-close
++++ b/.dkbo/bin/dk-task-close
+@@ -1,15 +1,20 @@
+ #!/usr/bin/env bash
+-# dk-task-close [--abandon "<reason>" | --auto]
+-# 退出碼（共用契約）：0 合併成功／1 前置不過／3 預檢衝突（一個 repo 都沒合；只在不帶 --auto 時）／
+-#   4 真合併中途失敗（印 merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更／
+-#   6 --auto 退回等人（十個條件任一不成立，含合併衝突；印 auto-declined: <原因>）
++# dk-task-close [--abandon "<reason>" | --auto | --no-sync]
++# 退出碼（共用契約）：0 合併成功／1 前置不過（含等不到 merge.lock、主樹 detached HEAD、查不出要不要
++#   接主分支）／3 接主分支或預檢有衝突（一個 repo 都沒合；只在不帶 --auto 時）／4 真合併中途失敗（印
++#   merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更／6 --auto 退回等人（十個條件任一
++#   不成立，含合併衝突；印 auto-declined: <原因>）／
++#   7 接主分支後測試紅（或紅了之後還沒有修復波就重跑；只在不帶 --auto 時）
++# 合併佇列（parallel AC3）：持 $DK_ROOT/.sessions/merge.lock（等 DK_MERGE_LOCK_WAIT 秒，預設 1800）；
++#   單 repo、有 worktree、非 legacy 的任務，主分支有任務記憶以外的新變動就先 merge 進任務分支
++#   （不 rebase）、重跑 DK_TEST_CMD，綠了才合併。--no-sync（只給人手動用）跳過接主分支。
+ set -euo pipefail
+ . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"
+ dk_require_herdr
+ # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
+ # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
+ unset DK_FINISH
+ dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+ multi=0; if dk_repos_multi; then multi=1; fi
+ pfx() { if [ "$multi" = 1 ]; then printf '%s: ' "$1"; fi; }   # 單 repo 模式不印 repo 前綴
+ repo_rows() { dk_repos_rows "$dir" 2>/dev/null || true; }     # 沒有 .repos 就是空的
+@@ -109,22 +114,22 @@ last_after() { # ERE（不含行首時間欄）
+   l=$(grep -E "^[^ ]+ $1" "$dir/process.md" 2>/dev/null | tail -1) || return 1
+   [ -n "$l" ] || return 1
+   printf '%s\n' "$l" | sed -E "s/^[^ ]+ $1//"
+ }
+ auto_check_scope() { # ①②；② 不成立時回 1（不再往下判）
+   case "${DK_FINISH:-}" in merge|merge-close) ;; *) decline "結案方式是等人";; esac
+   if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then decline "in-tree 任務不支援自動合併"; return 1; fi
+   if [ "$multi" = 1 ]; then decline "多 repo 任務暫不支援自動合併"; return 1; fi
+   return 0
+ }
+-auto_check_rest() { # ③–⑧、⑩（⑨ 在合併預檢裡判）
+-  local p="$dir/process.md" waves n t nwaves rel sha head cnt
++auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ 在合併預檢裡判）
++  local p="$dir/process.md" waves n t nwaves
+   waves=$(sed -nE 's/^[^ ]+ wave-open ([0-9]+) .*/\1/p' "$p" 2>/dev/null | sort -un)
+   nwaves=$(printf '%s' "$waves" | grep -c . || true)
+   for n in $waves; do   # ③ 每個開過的波：最後一條 verdict 的每一段都是 ok
+     t=$(last_after "review $n verdict") && verdict_all_ok "$t" || decline "波 $n 的審查不是全 ok"
+   done
+   # ④ 整枝評議：最後一條 task verdict／skipped 行；skipped 只認單波（恰好一個波號）與修復波開頭
+   t=$(grep -E '^[^ ]+ review task(\([^)]*\))? (verdict|skipped:)' "$p" 2>/dev/null | tail -1 \
+       | sed -E 's/^[^ ]+ review task(\([^)]*\))? //') || t=""
+   case "$t" in
+     verdict*) verdict_all_ok "${t#verdict}" || decline "沒有通過的整枝評議";;
+@@ -141,35 +146,40 @@ auto_check_rest() { # ③–⑧、⑩（⑨ 在合併預檢裡判）
+   for n in $t; do
+     decline "波 $n 審查後有改動"
+   done
+   # ⑥ 每個開過的波都有 wave-close N tests 行，且所有這種行都不含 failed、不是沒有測試
+   for n in $(printf '%s\n%s\n' "$waves" "$(sed -nE 's/^[^ ]+ wave-close ([0-9]+) tests .*/\1/p' "$p" 2>/dev/null)" | grep . | sort -un); do
+     t=$(grep -E "^[^ ]+ wave-close $n tests " "$p" 2>/dev/null || true)
+     if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'failed|tests skipped \(no DK_TEST_CMD\)'; then
+       decline "波 $n 測試紅過或沒有測試"
+     fi
+   done
++  # ⑥ 補（parallel AC4）：接主分支後紅過一次就等人，之後開修復波修好也一樣（與「紅過就退回」一致）
++  if grep -qE '^[^ ]+ main-sync tests failed' "$p" 2>/dev/null; then decline "接主分支後測試紅過"; fi
+   # ⑦ brief 的驗收標準段沒有帶【未達成】標記的 AC 行
+   if awk '/^## /{s=($0 ~ /^## 驗收標準/); next} s && /^- \[[ x]\] AC/ && index($0, "【未達成】"){f=1} END{exit !f}' "$dir/brief.md" 2>/dev/null; then
+     decline "有驗收項未達成"
+   fi
+-  # ⑧ 主分支在 DK_BASE 之後，任務記憶（.dkbo/tasks/、decisions.md）以外沒有變動；legacy 任務不成立
+-  rel="${DK_ROOT#"$DK_PROJECT_ROOT"/}"
+-  if [ "$legacy" = 1 ] || [ -z "${DK_BASE:-}" ]; then cnt=x
+-  elif [ "$rel" != "$DK_ROOT" ]; then
+-    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..HEAD" -- . ":(exclude)$rel/tasks" ":(exclude)$rel/decisions.md" 2>/dev/null) || cnt=x
+-  else
+-    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..HEAD" 2>/dev/null) || cnt=x
+-  fi
+-  [ "$cnt" = 0 ] || decline "主分支在開工後有新 commit，合併結果沒被測過"
+-  # ⑩ 任務分支的 HEAD 就是最後一次結波的 commit（結波後手動補的 commit 沒審過也沒測過）
+-  sha=$(sed -nE 's/^[^ ]+ commit ([0-9a-f]+) wave .*/\1/p' "$p" 2>/dev/null | tail -1)
++  check_tip
++}
++# ⑩ 任務分支的 HEAD 就是最後一次結波的 commit（結波後手動補的 commit 沒審過也沒測過）。
++# parallel AC4：從最後一條 commit 行的 sha 起，依序走過它之後的每一條 `main-sync <前> <主> <後>`
++# （<前> 對得上目前的 sha 才前進到 <後>，對不上就停），走到的 sha 要是分支 HEAD 的前綴。短 sha
++# 長度不一，兩個方向都比前綴。接主分支之後要再驗一次（那時鏈上多了這次接入的那一條）。
++check_tip() {
++  local p="$dir/process.md" sha head cnt
++  sha=$(awk '
++    $2 == "commit" && $4 == "wave" && $3 ~ /^[0-9a-f]+$/ { cur = $3; stop = 0; next }
++    $2 == "main-sync" && NF == 5 && $3 ~ /^[0-9a-f]+$/ && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ {
++      if (cur != "" && !stop && (index(cur, $3) == 1 || index($3, cur) == 1)) cur = $5; else stop = 1
++    }
++    END { print cur }' "$p" 2>/dev/null || true)
+   head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null || true)
+   if [ -n "$sha" ]; then
+     case "$head" in "$sha"*) ;; *) decline "最後一次結波之後還有 commit，沒審過也沒測過";; esac
+   else
+     cnt=x; [ -z "${DK_BASE:-}" ] || cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..$DK_BRANCH" 2>/dev/null) || cnt=x
+     [ "$cnt" = 0 ] || decline "最後一次結波之後還有 commit，沒審過也沒測過"
+   fi
+ }
+ # AC4：退回等人。什麼都不合、不刪 worktree 與分支、不關 pane；process 行首刻意不用 task-close
+ # （dk-timeline 拿 task-close 當結案時間）。
+@@ -180,36 +190,135 @@ auto_decline() {
+   commit_memory
+   echo "auto-declined: $declines"; exit 6
+ }
+ # AC6：merge-close 的 tab 由脫離本行程的背景行程延遲關：跑這支腳本的執行領導就住在它的根 pane
+ # 上，當場關等於殺掉自己、結案輸出沒人看得到。三條標準串流都導到 /dev/null，否則呼叫端
+ # （$(…)、bats 的 run）會等它結束才返回。
+ auto_close_tab() {
+   local delay="${DK_TAB_CLOSE_DELAY:-5}"
+   # shellcheck disable=SC2016  # $1、$2 是給 sh -c 的位置參數，刻意不在這裡展開
+   if command -v setsid >/dev/null 2>&1; then
+-    setsid sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 &
++    setsid sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 7>&- &
++  else
++    nohup sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 7>&- &
++  fi
++}
++# ── parallel AC3：合併佇列 ─────────────────────────────────────────────────────────
++# 鎖持有到行程結束（fd 7 不關）。背景關 tab 的行程與測試指令都以 7>&- 起，不得繼承它——
++# 否則結案早就返回了，鎖卻還被一個 sleep 拿著，下一個任務白等。
++take_lock() {
++  local w="${DK_MERGE_LOCK_WAIT:-1800}"
++  [[ "$w" =~ ^[0-9]+$ ]] || w=1800
++  if ! command -v flock >/dev/null 2>&1; then
++    echo "dk-task-close: 系統沒有 flock，合併佇列不加鎖照舊往下走（同時結案的任務可能互相踩到）" >&2
++    dk_process "merge-lock unavailable"; return 0
++  fi
++  mkdir -p "$DK_ROOT/.sessions"
++  exec 7>"$DK_ROOT/.sessions/merge.lock"
++  if ! flock -w "$w" 7; then
++    dk_process "merge-lock timeout"
++    echo "dk-task-close: 另一個任務正在結案（merge.lock），稍後重跑"; exit 1
++  fi
++}
++# 會接主分支的任務：單 repo、有 worktree、非 legacy（多 repo、in-tree、legacy 照舊直接預檢）。
++sync_eligible() {
++  [ "$multi" = 0 ] && [ "$legacy" = 0 ] && [ -n "${DK_BASE:-}" ] && [ "$DK_WORKTREE" != "$DK_PROJECT_ROOT" ]
++}
++# 主分支有任務分支沒有的 commit，而且動到任務記憶（.dkbo/tasks/、decisions.md）以外的檔。
++# 合併前那一次記憶 commit 只動任務記憶，所以不會觸發接入；接過之後就是 0。
++# 0＝需要、1＝不需要、2＝git 查詢失敗（不能當成「不需要」放行，呼叫端走 sync_query_failed）。
++needs_sync() {
++  local rel cnt
++  rel="${DK_ROOT#"$DK_PROJECT_ROOT"/}"
++  if [ "$rel" != "$DK_ROOT" ]; then
++    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BRANCH..HEAD" -- . ":(exclude)$rel/tasks" ":(exclude)$rel/decisions.md" 2>/dev/null) || return 2
++  else
++    cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BRANCH..HEAD" 2>/dev/null) || return 2
++  fi
++  [ "$cnt" != 0 ]
++}
++sync_query_failed() {
++  commit_memory
++  echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
++}
++# 上一次接入的測試結果：最後一條 commit 行之後的最後一條 `main-sync <前> <主> <後>`，<後> 仍是
++# 分支 HEAD 時印它後面最後一條 tests 行的結果（ok／failed／skipped），一條都沒有就印 pending
++# （三 sha 行在測試之前就記下，測試跑到一半被中斷就是這樣）。找不到適用的三 sha 行時再問 git：最後一次結波的
++# commit（沒有就 DK_BASE）到分支 HEAD 之間有 merge commit，就是有人手動解衝突、或 merge 完還沒記行
++# 就被中斷，一樣沒有測試結果 → 也印 pending。不補寫三 sha 行：⑩ 會因此放行手動解的 commit。都沒有 → none。
++sync_state() {
++  local r st post from head merges
++  r=$(awk '
++    BEGIN { st = "-"; post = "-"; from = "-" }
++    $2 == "commit" && $4 == "wave" { post = "-"; st = "-"; if ($3 ~ /^[0-9a-f]+$/) from = $3; next }
++    $2 == "main-sync" && NF == 5 && $3 ~ /^[0-9a-f]+$/ && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ { post = $5; st = "pending"; next }
++    $2 == "main-sync" && $3 == "tests" && post != "-" { st = $4 }
++    END { print st, post, from }' "$dir/process.md" 2>/dev/null) || return 1
++  read -r st post from <<< "$r"
++  head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null) || return 1
++  case "$head" in "$post"*) echo "$st"; return 0;; esac
++  [ "$from" != - ] || from="$DK_BASE"
++  merges=$(git -C "$DK_PROJECT_ROOT" rev-list --merges "$from..$DK_BRANCH" 2>/dev/null) || return 1
++  if [ -n "$merges" ]; then echo pending; else echo none; fi
++}
++# 接主分支（merge，不 rebase）並重跑測試。結果放 sync_result：none（不需要接）／conflict／
++# failed／skipped（沒有 DK_TEST_CMD）／ok；衝突檔放 sync_files，測試 log 放 sync_log。
++sync_result=none; sync_files=""; sync_log=""
++main_sync() {
++  local before mfull msha after out rc=0
++  needs_sync || rc=$?
++  case "$rc" in 0) ;; 1) return 0;; *) sync_query_failed;; esac
++  before=$(git -C "$DK_WORKTREE" rev-parse --short HEAD)
++  mfull=$(git -C "$DK_PROJECT_ROOT" rev-parse HEAD); msha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD)
++  if ! out=$(LC_ALL=C git -C "$DK_WORKTREE" merge --no-ff --no-edit -m "main-sync: 接入主分支 $msha（$DK_SHORT 結案前）" "$mfull" 2>&1); then
++    sync_files=$(git -C "$DK_WORKTREE" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
++    sync_files="${sync_files% }"
++    git -C "$DK_WORKTREE" merge --abort >/dev/null 2>&1 || true
++    [ -n "$sync_files" ] || sync_files="（git 沒列出衝突檔：$(printf '%s\n' "$out" | tail -n 1)）"
++    dk_process "main-sync conflict: $sync_files"; sync_result=conflict; return 0
++  fi
++  after=$(git -C "$DK_WORKTREE" rev-parse --short HEAD)
++  dk_process "main-sync $before $msha $after"
++  sync_test
++}
++# 在任務 worktree 跑接入後的測試並記行。接入之後、以及補跑上次被中斷的測試時共用。
++sync_test() {
++  local v
++  local -a clean=(env)
++  if [ -z "${DK_TEST_CMD:-}" ]; then
++    echo "dk-task-close: 接主分支後沒有測試（DK_TEST_CMD 是空的），合併結果沒被測過" >&2
++    dk_process "main-sync tests skipped (no DK_TEST_CMD)"; sync_result=skipped; return 0
++  fi
++  # 環境照 dk-wave-close 的 gate c：剝掉所有 DK_* 與 HERDR_*，測試才不會打到真 repo、真 herdr。
++  # shellcheck disable=SC2086  # ${!DK_@}／${!HERDR_@} 要斷詞，一個變數名一個元素
++  for v in ${!DK_@} ${!HERDR_@}; do clean+=(-u "$v"); done
++  mkdir -p "$dir/waves"; sync_log="$dir/waves/main-sync.test.log"
++  if (cd "$DK_WORKTREE" && "${clean[@]}" bash -c "$DK_TEST_CMD") > "$sync_log" 2>&1 </dev/null 7>&-; then
++    dk_process "main-sync tests ok ($DK_TEST_CMD)"; sync_result=ok
+   else
+-    nohup sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$DK_TASK_TAB" </dev/null >/dev/null 2>&1 &
++    dk_process "main-sync tests failed ($DK_TEST_CMD)"; sync_result=failed
+   fi
+ }
+-abandon=0; auto=0; reason=""; tab_scheduled=0
++abandon=0; auto=0; nosync=0; reason=""; tab_scheduled=0
+ while [ $# -gt 0 ]; do
+   case "$1" in
+     --auto) auto=1; shift;;
++    --no-sync) nosync=1; shift;;
+     --abandon) abandon=1; shift
+-      if [ $# -gt 0 ] && [ "$1" != --auto ]; then reason="$1"; shift; fi;;
+-    *) dk_die "dk-task-close: 不認得的參數 $1（只接受 --auto 或 --abandon \"<原因>\"）";;
++      if [ $# -gt 0 ] && [ "$1" != --auto ] && [ "$1" != --no-sync ]; then reason="$1"; shift; fi;;
++    *) dk_die "dk-task-close: 不認得的參數 $1（只接受 --auto、--no-sync 或 --abandon \"<原因>\"）";;
+   esac
+ done
+ [ -n "$reason" ] || reason="（未填原因）"
+ [ "$abandon" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --auto 與 --abandon 不能同時給"
++[ "$nosync" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --no-sync 只給人手動用，不能與 --auto 同時給"
++[ "$nosync" = 1 ] && [ "$abandon" = 1 ] && dk_die "dk-task-close: --no-sync 與 --abandon 不能同時給"
+ if [ "$abandon" = 0 ]; then [ -f "$dir/report.md" ] || { echo "dk-task-close: write $dir/report.md first (gate 3)"; exit 1; }; fi
+ # 軟警告，不擋:一條風格意見不該卡住結案（同 dk-wave-close 的 unreported change）。
+ if [ "$abandon" = 0 ] && [ -n "$(dk_minor_lines "$dir/process.md")" ]; then
+   mn=$(dk_minor_count "$dir/process.md")
+   # 範本自己的指引行（templates/report.md 的「未完成 / 遺留」段）本身就含「Minor」三個
+   # 字，逐字比對會被它自己消掉；忽略 `（` 開頭的指引行再比對。
+   grep -v '^（' "$dir/report.md" 2>/dev/null | grep -qi 'minor' \
+     || echo "dk-task-close: process.md 有 $mn 條 minor，但 report.md 沒提到 —— 整枝評議 triage 過的話，把沒修的寫進「未完成 / 遺留」段" >&2
+ fi
+ [ ! -s "$dir/.panes" ] || { echo "dk-task-close: live panes remain; run dk-wave-close first"; exit 1; }
+@@ -261,29 +370,89 @@ fi
+ dirty=""
+ while read -r rname rroot rwt _; do
+   [ -n "$rname" ] || continue
+   [ "$rwt" != "$rroot" ] || continue
+   [ -d "$rwt" ] || continue
+   if [ -n "$(git -C "$rwt" status --porcelain 2>/dev/null)" ]; then dirty="$dirty $(pfx "$rname")$rwt"; fi
+ done <<< "$(repo_rows)"
+ if [ -n "$dirty" ]; then
+   echo "dk-task-close: 這些 worktree 有 uncommitted changes，先在 worktree 裡 commit（或 --abandon 丟掉）：${dirty# }"; exit 1
+ fi
++# 合併是合進主樹簽出的分支：detached HEAD 時會合到沒有分支指著的 commit，接著任務分支又被刪掉。
++if ! git -C "$DK_PROJECT_ROOT" symbolic-ref -q --short HEAD >/dev/null 2>&1; then
++  echo "dk-task-close: 主樹 $DK_PROJECT_ROOT 是 detached HEAD，沒有分支可以合進去；先 git switch 回主分支再重跑"; exit 1
++fi
+ 
+ # 任務記憶在合併之前先 commit（AC13）。BACKLOG 2026-09-19「暫存中的改名擋住 merge」：
+ # 任務目錄與 INDEX 還在未追蹤／已修改狀態時，merge 會因為「會被覆蓋的本地變更」而死。
+ # 合併之後還會再 commit 一次，撿走 INDEX 的狀態與合併後才寫的 process 行。
++take_lock
+ fill_timeline
+ commit_memory
+ 
++presync=0
+ if [ "$auto" = 1 ]; then
+   if auto_check_scope; then auto_check_rest; else auto_decline; fi
++  # parallel AC4：③–⑦、⑩ 任一不成立就退回，不接主分支、不動任務分支。退回前照舊跑一次預檢
++  # （只動主樹、merge 完就 abort）：exit 5 優先於所有退回原因，⑨ 的衝突也一併列出。
++  [ -z "$declines" ] || presync=1
++fi
++# ── 接主分支（parallel AC3／AC4 的 ⑧）：放在合併前那一次記憶 commit 之後 ──────────────
++if [ "$presync" = 0 ] && sync_eligible; then
++  prev=$(sync_state) || sync_query_failed
++  # 紅了之後不准直接重跑過關：還沒有修復波就停
++  if [ "$auto" = 0 ] && [ "$prev" = failed ]; then   # --auto 由 ⑥ 先退回
++    dk_process "main-sync blocked: 接主分支後測試紅、還沒有修復波"; commit_memory
++    echo "dk-task-close: main-sync blocked: 接主分支後測試紅、還沒有修復波（開一波修復、結波後再重跑；--no-sync 也不能繞過）"; exit 7
++  fi
++  # 接入過卻沒有測試結果的組合不得合併（--no-sync 也一樣）：先補跑，紅了就照下面的 failed 處理。
++  # 上次沒有測試指令而跳過的，不帶 --auto 照常往下；--auto 每次都退回，補上 DK_TEST_CMD 才補跑。
++  case "$prev" in
++    pending) sync_test;;
++    skipped) if [ "$auto" = 1 ]; then
++        if [ -n "${DK_TEST_CMD:-}" ]; then sync_test; else sync_result=skipped; fi
++      fi;;
++  esac
++  case "$sync_result" in
++    failed) ;;
++    *) if [ "$nosync" = 1 ]; then dk_process "main-sync skipped: --no-sync"
++       elif [ "$auto" = 0 ] || [ "$sync_result" != skipped ]; then main_sync; fi;;
++  esac
++  case "$sync_result" in
++    conflict)
++      if [ "$auto" = 1 ]; then decline "接主分支有衝突"; auto_decline; fi
++      commit_memory
++      echo "dk-task-close: 接主分支有衝突：$sync_files"
++      echo "一個 repo 都沒有合併；worktree 與分支保留。找人或開一個 it 修復波解衝突後再重跑"; exit 3;;
++    failed)
++      if [ "$auto" = 1 ]; then decline "接主分支後測試紅"; auto_decline; fi
++      commit_memory
++      echo "dk-task-close: 接主分支後測試紅（$DK_TEST_CMD）；接入的 merge commit 留在 $DK_BRANCH 上，worktree、分支、tab 都保留。"
++      echo "開一波修復、結波後再重跑。log 最後 20 行（$sync_log）："; tail -n 20 "$sync_log"; exit 7;;
++    skipped)
++      if [ "$auto" = 1 ]; then decline "接主分支後沒有測試"; auto_decline; fi;;
++    ok)
++      if [ "$auto" = 1 ]; then check_tip; [ -z "$declines" ] || auto_decline; fi;;
++  esac
++  # 測試跑了一段時間，主分支可能又動了（雜務不進佇列）：合併前再查一次。不自動重接，免得沒有上限。
++  if [ "$sync_result" != none ] && [ "$nosync" = 0 ]; then
++    rc=0; needs_sync || rc=$?
++    case "$rc" in
++      0) if [ "$auto" = 1 ]; then decline "主分支在開工後有新 commit，合併結果沒被測過"; auto_decline; fi
++         echo "dk-task-close: 接主分支的測試期間主分支又有新 commit，這次合併的組合沒被測過；照常合併" >&2;;
++      1) ;;
++      *) sync_query_failed;;
++    esac
++  fi
++elif [ "$auto" = 1 ] && ! sync_eligible; then
++  # ⑧ legacy（沒有 DK_BASE）照舊不成立；照舊往下跑預檢，⑨ 的衝突一併列出
++  decline "主分支在開工後有新 commit，合併結果沒被測過"
+ fi
+ if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work already on the current branch, nothing to merge
+   sha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD); cleanup
+   index_set "done" "in-tree $sha"
+   dk_process "task-close in-tree $sha"
+   fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
+   commit_memory
+   echo "closed $sha"; finish_note; exit 0
+ fi
+ 
+diff --git a/.dkbo/lib/ownership.sh b/.dkbo/lib/ownership.sh
+index e90f2e6..11f433c 100644
+--- a/.dkbo/lib/ownership.sh
++++ b/.dkbo/lib/ownership.sh
+@@ -26,20 +26,33 @@ dk_owned() {
+     [ "$grepo" = "$prepo" ] || continue
+     # shellcheck disable=SC2254  # $gglob IS a glob pattern (brief 可改 column)
+     case "$ppath" in
+       $gglob) return 0;;
+     esac
+     # ** → match any depth: strip to prefix
+     if [[ "$gglob" == *'/**' ]] && [[ "$ppath" == "${gglob%/**}"/* ]]; then return 0; fi
+   done <<< "$globs"
+   return 1
+ }
++# dk_glob_overlap G1 G2 → 0 when the two 可改 globs can match the same path (literal equality, or a
++# dir/** tree containing the other). 任務內（dk-brief-check 的所有權段）與跨任務（並跑段）共用這一支。
++# 多 repo 時先按 repo 分組：兩個 repo 裡的同一條 glob 是兩組不同的檔，不算重疊。
++dk_glob_overlap() {
++  local a b ra rb s
++  s=$(dk_glob_split "$1"); ra="${s%%$'\t'*}"; a="${s#*$'\t'}"
++  s=$(dk_glob_split "$2"); rb="${s%%$'\t'*}"; b="${s#*$'\t'}"
++  [ "$ra" = "$rb" ] || return 1
++  [ "$a" = "$b" ] && return 0
++  [[ "$a" == *'/**' ]] && { [[ "$b" == "${a%/**}"/* ]] || [ "$b" = "${a%/**}" ]; } && return 0
++  [[ "$b" == *'/**' ]] && { [[ "$a" == "${b%/**}"/* ]] || [ "$a" = "${b%/**}" ]; } && return 0
++  return 1
++}
+ dk_touched() { awk '/^touched:/{t=1;next} t && /^  - /{sub(/^  - /,""); print; next} t && /^[^ ]/{t=0}' "$1"; }
+ 
+ # dk_changed_files WORKTREE BASE → one changed path per line since BASE: staged, unstaged and
+ # untracked work included, .gitignore respected, non-ASCII left unescaped. Uses a throwaway index,
+ # so the employees' real index is untouched (same trick as dk-review-pack).
+ dk_changed_files() {
+   local wt="$1" base="$2" idx rc
+   [ -n "$base" ] || return 0
+   idx=$(mktemp) || return 1
+   {                     # no helper function here: callers (dk-review-pack) have their own `gi`
+diff --git a/.dkbo/settings.env b/.dkbo/settings.env
+index af4414e..2434eef 100644
+--- a/.dkbo/settings.env
++++ b/.dkbo/settings.env
+@@ -11,13 +11,14 @@ DK_REVIEW_TIER="L"              # reviewer 的檔位（M 或 L）。審查是全
+                                 # --isolated 唯讀、只讀一個 diff pack、單輪，升到 L 的邊際成本遠低於
+                                 # 一個 dev pane。波審查漏掉的問題要到整枝評議才抓到，就得多開一整個修復波。
+                                 # 要改就改這裡，不要去動 roles/reviewer.md 的 tier 定義。
+ DK_REPOS=""                     # 這個專案由哪幾個獨立 git repo 組成：`<名>=<路徑>` 空白分隔，
+                                 # 路徑相對本專案根，第一個必須是主 repo（`.`，放 .dkbo/ 的那個）。
+                                 # 名字 [a-z][a-z0-9_]{0,15}。空字串＝單 repo，行為與 0.9.2 相同。
+                                 # 例：DK_REPOS="app=. api=../api-backend shared=../shared-lib"
+ DK_SETUP_CMD=""                 # 主 repo 的 worktree 切好之後跑一次的依賴鉤子（乾淨環境，失敗只警告）。
+                                 # pnpm 專案建議 "pnpm install --frozen-lockfile --prefer-offline"。
+ DK_GUARD_DENY_RE=""             # 員工 guard（hooks/dk-guard）的專案自訂拒絕樣式：一條 ERE，對切段後的每段指令比對，空字串＝無
++DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats"   # 熱點檔：多個任務都會改、合併時預期有機械式衝突的檔（空白分隔、可含 * 樣式；字面相等才算）。只影響 dk-brief-check 並跑檢查的 WARN／INFO 分級
+ # 每個非主 repo 各自一條（名字接在鍵的後面）：
+ #   DK_TEST_CMD_<名>="…"        # dk-wave-close gate c 在該 repo 的 worktree 跑的測試指令
+ #   DK_SETUP_CMD_<名>="…"       # 該 repo 的依賴鉤子
+diff --git a/.dkbo/skills/plan/SKILL.md b/.dkbo/skills/plan/SKILL.md
+index 8b86deb..87e63dc 100644
+--- a/.dkbo/skills/plan/SKILL.md
++++ b/.dkbo/skills/plan/SKILL.md
+@@ -3,18 +3,18 @@ name: dkbo-plan
+ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指名本篇）時使用。dkbo 計畫階段。開新任務、寫 brief（目標、驗收標準、檔案所有權、波次表）、過 dk-brief-check 機械閘後派 AI 審計畫，走到關卡①給人確認後停。不派工、不跑波。
+ ---
+ # dkbo 計畫
+ 
+ 先讀 `.dkbo/LEADER.md`，再照本篇。
+ 
+ ## 開任務
+ 1. `dk-task-new <short> "<顯示名>" [--from <檔>]`。它**只建任務資料夾**：不切 worktree、不開 tab（`.task.env` 的 `DK_WORKTREE`／`DK_BASE`／`DK_TASK_TAB` 是空的，brief 標頭寫「交棒時建立」），那些延到 `/dkbo-run` 的 `dk-leader <short> --run` 才做 —— 計畫完可能不做，不先付成本。計畫階段你就是領導，reviewer 填在你的 workspace 右側。
+ 2. 寫 `request.md`：把人講的原話**逐字**抄進去，不摘要、不改寫。有外部文件就把相關段落整段貼進來（連結會死）。`--from` 指到真的檔案時它已經幫你複製好了。
+ 3. 寫 `brief.md`：目標 ≤3 行、驗收標準、檔案所有權（成員範圍不得重疊）、共用契約擁有者、波次表。波次表一列一位成員（標難度 S/M/L；**S 只給純機械的工作**：i18n key、改數字或字串、照指定內容貼上，碰到邏輯、閘或規則文件至少 M），審查欄只填在該波第一列，三種寫法：`預設`（用 settings.env 的 kind）、`skip: <理由>`（純文件波）、`kinds: <k1> [k2] [k3]`（指定 1–3 個 kind 當第二、三意見）。成員欄填 `<角色>[-<別名>]`（即 state 檔名，不含任務短名），可改欄以逗號分隔 glob，`dir/**` 代表整棵子樹。qa 沒有要改的檔就在可改欄寫 `—`（腳本與截圖放 scratchpad），不要劃一個「占位、不得寫入」的 glob：所有權閘只看 glob，擋不住照它寫進 worktree 的人，`dk-brief-check` 會 FAIL。型態欄寫 `待命` 給「只修 qa 回報的 BUG」的成員：它要等 qa 驗完才交得了件，不算進 dev 聚合。**排波看最重的那位**：一波的長度由它決定。同波 dev 的檔位與 AC 數差很多時，檔案切得開、接口能寫進共用契約就拆人（同角色拆出的兩位之間要有契約）；主題這類全站打底、其他工作疊在上面的改成分兩波。有 plan 檔時不重寫內容，只對應驗收、劃所有權、把 task 分組成波。
+-4. `dk-brief-check`（機械閘，零 token）。FAIL 就修 brief 重跑；WARN（一波 dev 超過 tab 1 格數、同波 dev 工作量不均、同角色拆人卻沒有彼此的契約）照上一步的原則決定拆人、分波，或記 ruling 說明為什麼照舊。
++4. `dk-brief-check`（機械閘，零 token）。FAIL 就修 brief 重跑；WARN（一波 dev 超過 tab 1 格數、同波 dev 工作量不均、同角色拆人卻沒有彼此的契約）照上一步的原則決定拆人、分波，或記 ruling 說明為什麼照舊；`WARN 並跑` 是跟進行中或計畫中的任務撞所有權，就決定排隊（在全域約束寫明等哪個任務合併、並記 ruling）或縮小所有權，`INFO 並跑`（只撞熱點）照常並跑，`讀不到所有權表`（多半是對方 brief 還是範本）等它寫完再跑一次，不等就記 ruling。
+ 5. `dk-brief-review`（AI 閘，收斂迴圈）：派 2–3 個 kind 讀 request 與 brief。它自己會先跑一次 `dk-brief-check`，沒過就不派人。派完結束這個 turn，等 reviewer 的 `[DONE]`。**每一輪等該輪全員**交報告或確定失敗才記 verdict（迴圈裡 `DK_REVIEW_MIN` 不是「達人數就走」，早記省不了時間）；有人沒交就失敗（撞額度、逾時）先在同一輪補派 `dk-brief-review --kinds <k>`（拿下一個別名、名單累加、不關已在的 reviewer），不要先記 skipped 的 verdict。收齊後記一條只交代該輪 reviewer 的 verdict，結論逐字照抄報告：`dk-process "brief-review verdict p1: 可以開工 / p2: 要改 2 處"`（`可以開工`／`要改 N 處`）。晚到的 reviewer 算在它被派的那一輪，它的報告有必改就是那一輪沒收斂，不得只併進 brief 補一行 verdict 就過。
+ 6. 必改不為 0：採納的意見改進 brief（有爭議或意見矛盾時以需求原文為準並記 `ruling:`，格式見 `.dkbo/LEADER.md`），**重跑 `dk-brief-check`**（改所有權很容易改出重疊），**不關 reviewer 的 pane**（收斂前也不要試跑 `--gate1`），跑 `dk-brief-review --recheck` 請同一位整份重讀（pane 不在了它會派同 kind 的人替補），回第 5 步收下一輪。某一輪必改為 0 才逐個關掉 reviewer：`dk-wave-close --agent <任務短名>-reviewer-p1`，走第 7 步；收斂之後只准併 Minor 與寫入結案方式，動到必改等級的內容要再 `--recheck` 一輪（已收斂也放行，新的一輪照樣要收斂）。第 4 輪仍有必改就停下來把每輪必改數的走勢給人看，由人決定：照現狀開工 → 把原話給人看過後關 pane、`--gate1 --over-cap "<原話>"`；再審一輪 → `dk-brief-review --recheck --over-cap "<原話>"`；不做 → `dk-task-close --abandon`。你不得自己判斷「夠了」，`--gate1` 會擋。
+-7. 關卡①：把 `request.md`、`brief.md` 與裁定摘要三份給人確認。只給 brief 的話，人看不出你有沒有從一開始就聽錯 —— 而那正是 reviewer 結構上抓不到的那一類錯。同時請人決定**結案方式**：`等人`（預設，做完停在關卡③）、`自動合併`、`自動合併並關 tab`；選自動的話，自主裁定是事後複核，且只有乾淨跑完的任務才會自動合併（每波審查全 ok、沒有跳過、測試一次就綠、結波後沒有手動 commit、開工後主分支沒動），其餘一律退回等人。把人的決定寫進 brief 標頭的 `結案方式：` 那一行，人點頭後執行 `dk-task-new <short> --gate1`（它會檢查計畫審查的結果（未結束的一輪、未收斂都擋）、裁定有沒有交代每一位 reviewer、reviewer pane 有沒有關乾淨，然後記 process、INDEX 改 running）。
++7. 關卡①：把 `request.md`、`brief.md` 與裁定摘要三份給人確認。只給 brief 的話，人看不出你有沒有從一開始就聽錯 —— 而那正是 reviewer 結構上抓不到的那一類錯。同時請人決定**結案方式**：`等人`（預設，做完停在關卡③）、`自動合併`、`自動合併並關 tab`；選自動的話，自主裁定是事後複核，且只有乾淨跑完的任務才會自動合併（每波審查全 ok、沒有跳過、測試一次就綠、結波後沒有手動 commit、接主分支後測試一次就綠），其餘一律退回等人。把人的決定寫進 brief 標頭的 `結案方式：` 那一行，人點頭後執行 `dk-task-new <short> --gate1`（它會檢查計畫審查的結果（未結束的一輪、未收斂都擋）、裁定有沒有交代每一位 reviewer、reviewer pane 有沒有關乾淨，然後記 process、INDEX 改 running）。
+ 
+ ## 做完就停
+ 計畫完決定不做：`dk-task-close --abandon "<原因>"`。這時什麼都還沒切，它只標 INDEX、commit 記憶、清掉綁定。
+ 關卡①過了、`--gate1` 記完，這個階段就結束。告訴人「brief 已定案，要開始跑波叫 `/dkbo-run`（`.dkbo/skills/run/SKILL.md`）」，然後結束這個 turn。不要自己接著 `dk-wave-open`。
+diff --git a/.dkbo/skills/run/SKILL.md b/.dkbo/skills/run/SKILL.md
+index 03019e6..85a328a 100644
+--- a/.dkbo/skills/run/SKILL.md
++++ b/.dkbo/skills/run/SKILL.md
+@@ -27,29 +27,29 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指
+ 7. 收到 `[ESCALATE]`：能依 brief 判定就 `dk-msg <員工> "[DECISION] ..."` 並記 `ruling:`；brief 判不了也**自己裁定**（見「不停車」），記 `ruling: [自主] …`，改了驗收標準就同步改 brief 並在 `decisions.md` 加一行，再回 DECISION。收到 `[BLOCKED]`：見「故障」的審批卡住那一條，不等人去按。
+ 8. 依結果增刪下一波，記 process。**審查後的修復波成員至少 M**，不因改動小就標 S：修復要動已交織的邏輯、照 reviewer 的描述改別人的東西，最容易出回歸（ops 任務波 2 的 S 修復產生回歸，多開一波）。
+ 9. 波中改 brief：改 `brief.md` → `dk-wave-open <N> --refresh` → 再 `dk-msg <員工> "[TASK] 重讀切片"`；新加的成員接著 `dk-spawn`。只請原 dev 重做時，`[TASK]` 裡叫他完成後回 `[FIXED]`：送達已交付的 dev 時 dk-msg 會清掉他本波的交付 latch、在訊息尾端附「你已交付過」的提醒，他改寫 state 為 done 後聚合會再推一次。
+ 
+ ## 熔斷器（修不好時不問人）
+ 同一 bug 換過腦袋仍沒好、wave-close 測試連兩次失敗、整枝評議的修復輪用完：停止派人，逐條判、每條一行 ruling，不准默默丟掉。reviewer 判錯或有爭議 → `ruling: [自主] park <問題> — <為何照現狀> — <若錯代價>`；真的但後面沒有工作依賴它 → 一樣 park，寫明「真的、延後」，在 brief 該條 AC 行尾加上 `【未達成】`、進 report.md 遺留段；真的且後面的波依賴它 → 選能解除阻礙的最小改法記 ruling、寫進下一波的 brief 列。只有每一條路都只能猜才停（見「不停車」）。
+ 
+ ## 結案
+ 1. 有視覺變更的任務：**不等人看畫面**。qa 每一波都要在 report 附截圖（必要時附錄影）與對應的驗收項，人在關卡③一起看。人剛好在場，在 dev 全員完成、派審查的那一刻告訴他 dev server 的網址（跟 qa、審查並行），他提出的追加照「跑一波」第 9 步併進本波，不必等結波再開新波（headermerge、autofold 的波 2 都是結波後人才看畫面開出來的）。
+ 2. 關卡③前先整分支評議：`dk-review-pack --task`，再 `dk-review --task --tier L --effort high`（L 檔 reviewer 讀 `waves/task.diff`；整枝評議是全任務唯一一次看整份 diff，effort 拉到 high，例行波審查不加）。Important 修掉或記 ruling，才寫 `report.md`（照範本；遺留段列出未經審查的波）。判成「不修、記 BACKLOG」時（Important 降級或 Minor 不修都算），ruling 的原因要標明前提是**實測**還是**推測**；Important 降級不修的，**不得自己記新的 `ok` verdict**（`review <對象> verdict` 只能抄 reviewer 報告的結果；降級的 Important 會讓 `--auto` 退回等人，這是預期行為：審後改過、測試紅過、有審查被跳過的任務也一律等人）；「只影響顯示」「不會發生」這類推測不能當不修的理由——先實測，或照修。**同一份 diff 不審兩次**：只有一波的任務，那一波的 diff 就是 `task.diff`，它的波審查要照整枝評議派（`dk-review 1 --tier L --effort high`），不再跑 `dk-review --task`，記 `dk-process "review task skipped: 單波，波 1 審查即整枝評議"`（開頭的 `單波`、`修復波` 不得改字，`--auto` 靠這兩個前綴認它是被波審查取代），累積的 Minor 由你在這一步 triage（波審查若是 `--tier M` 跑的就照常評議）；整枝評議挑出 Important 開的修復波，把要修的條目**一次全部**寫進 brief 該波那一列（一個修復波，不是一條開一波）、審查用 `dk-review N --tier L --effort high`，這一輪就算下一輪整枝評議，記 `dk-process "review task skipped: 修復波 N 的 L 檔審查即第 K 輪整枝評議"`，Important 0 即進關卡③；還有 Important 就照「熔斷器」判完再進關卡③，不開第二個修復波；只有修復動到先前各波都沒碰過的檔、或改了跨成員的共用契約，才重跑整枝評議（ops、tasktab 每輪修復都被波審查與整枝評議各審一次，看的是同一份十幾行的 diff）。報告寫完看第 3 步，等人時就是關卡③。report.md 的「自主裁定（待你複核）」段列出每一條 `ruling: [自主]`（`grep -F ' ruling: [自主]' process.md`），照做出的順序、一條不漏、各附若錯代價——那是人唯一看得到你替他做了哪些決定的地方。
+-3. 報告寫完看 `.task.env` 的 `DK_FINISH`（領導不得自己改 `DK_FINISH`）：空或 `wait` 就停在關卡③給人拍板，人再跑 `dk-task-close`；`merge`／`merge-close` 就跑 `dk-task-close --auto`：exit 0 即結案（`merge-close` 幾秒後 tab 會自己關，人多半不在場，要交代的話一律在跑 `--auto` 之前寫進 report.md，不靠畫面）；exit 6 把印出的 `auto-declined` 原因告訴人、停在關卡③（合併衝突也在這裡，不自己開修復波）；exit 4／5 照既有規則。`dk-task-close` 會合併回主分支，再**把任務記憶 commit 進主樹**（任務目錄、`tasks/INDEX.md`、`decisions.md`，只有這幾條路徑）。不帶 `--auto` 時合併衝突它會停：不要自己解，問人或開 `it` 的修復波。放棄用 `dk-task-close --abandon "<原因>"`。
++3. 報告寫完看 `.task.env` 的 `DK_FINISH`（領導不得自己改 `DK_FINISH`）：空或 `wait` 就停在關卡③給人拍板，人再跑 `dk-task-close`；`merge`／`merge-close` 就跑 `dk-task-close --auto`：exit 0 即結案（`merge-close` 幾秒後 tab 會自己關，人多半不在場，要交代的話一律在跑 `--auto` 之前寫進 report.md，不靠畫面）；exit 6 把印出的 `auto-declined` 原因告訴人、停在關卡③（合併衝突也在這裡，不自己開修復波）；exit 4／5 照既有規則。`dk-task-close` 先取 `$DK_ROOT/.sessions/merge.lock`（等不到＝別的任務正在結案，稍後重跑；主樹是 detached HEAD 就不結案，切回分支再跑）；主分支有新的程式變動就先把它 merge 接進任務分支（不 rebase）並重跑 `DK_TEST_CMD`（測試沒跑完就中斷的，直接重跑，它會先補跑測試再判），綠了才合併回主分支，再**把任務記憶 commit 進主樹**（任務目錄、`tasks/INDEX.md`、`decisions.md`，只有這幾條路徑）。不帶 `--auto` 時接主分支或預檢有真衝突它會停（exit 3）：不要自己解，問人或開 `it` 的修復波。放棄用 `dk-task-close --abandon "<原因>"`。
+ 
+ ## 故障
+ - 員工 `[BLOCKED]`（dk-watch 推來，畫面卡在權限審批）：claude 員工的審批守望會先等 `KIND_BLOCK_GRACE_SEC` 秒（`kinds/claude.sh`），所以推來的 `[BLOCKED]` 代表它沒有自己解開；process 出現 `block self-cleared <員工> <N>s` 是它自己解開了，不用處理；被 guard 擋下的指令（訊息以 `dkbo guard` 開頭）不會產生 `[BLOCKED]`。reviewer 不用管，`DK_REVIEW_TIMEOUT_MIN` 到了會變成 `[TIMEOUT]` 照下面處理。dev／qa：收到就處理，不等人去按（你閒置時沒有辦法計時等他）——`herdr agent read <員工>` 看它卡在哪個指令，記 `ruling: [自主] 重派 <員工>：卡在 <指令> 的審批 — …`，再 `dk-spawn <角色> <別名> --resume`，並 `dk-msg <員工> "[TASK] 上次卡在 <指令> 的審批，改用不需要審批的做法"`。同一位卡第二次就換 kind 重派；再卡就照「熔斷器」在 brief 該條 AC 行尾加上 `【未達成】`（它負責的驗收項），其他波照常跑。
+ - 任何員工的 `[LIMIT]`（dk-watch 推來）：先讀 `.blocked/<agent>.limit` 的 `hit:` 行（或 `herdr agent read`）判斷真假。誤判就 `dk-kind up <k>` 解熔斷並記 ruling；不要叫員工自己跑 `dk-kind`，命中行會印在他畫面上，等於自己把自己熔斷。真的撞額度才照舊：它跟 `[BLOCKED]` 不同 —— 按審批救不回來，要換人或等額度；專案層熔斷會讓下一個任務自動跳過該 kind。reviewer 就照下一條處理；dev／qa 則 `dk-wave-close --agent <員工>` 關掉後用未熔斷的 kind 重派。
+ - reviewer `[TIMEOUT]`（dk-watch 推來）：`[TIMEOUT] … 逾時但仍在工作（未熔斷）` 是它的 `agent_status` 仍是 working，kind 沒進 `DK_KIND_DOWN`——不關 pane、照常等（同一輪只推一次）；它停下來仍沒交才推一般的 `[TIMEOUT]`，這時該 kind 才進 `DK_KIND_DOWN`：`dk-wave-close --agent <reviewer>` 關它。達 `DK_REVIEW_MIN` 照常裁定；不夠就補派，直接再跑 `dk-review --kinds <k>`（挑未熔斷的；會拿下一個別名、`review N spawned` 名單累加，不關已在的 reviewer；失敗的那位仍在名單裡，裁定行要寫 `<別名>: skipped (<理由>)`）；全部熔斷 → `dk-process "review N skipped: all kinds down"`，report.md 遺留段標「本波未經審查」。同任務內解除熔斷：`dk-kind up <k>`（同時清掉綁著任務的 `DK_KIND_DOWN`，並記 `kind <k> up`）；`dk-task-close` 會清掉。**`.blocked/<員工>.limit` 標記檔不要刪** —— 它就是「這個畫面已經判過了」的憑據，刪掉的話 dk-watch 下一輪讀到同一個畫面會再熔斷同一個 kind 一次。
+ - dev／qa `[TIMEOUT] … 閒置 N 分鐘未交`（永不熔斷 kind，同一次指派只推一次）：先看 messages.log 是否有它在等的 `[DECISION]`／`[UNDELIVERED]`——有就補送，沒有就 `dk-spawn <角色> <別名> --resume`。dev 在交接波等夥伴的 `[DONE]` 時也會觸發，那是預期內的提醒，確認它在等就不用動。
+ - `dk-task-close` 或 `dk-chore-close` 回 `uncommitted changes`：worktree 裡有沒 commit 的變更，它不合併也不刪任何東西。任務：在 worktree 內 `git add -A && git commit` 後重跑（`--auto` 也一樣重跑；手動補 commit 會讓它以「最後一次結波之後還有 commit」退回等人，這是預期行為）；雜務：`dk-msg <員工> "[TASK] commit 你的變更"` 後重跑。真的要丟掉才用 `--abandon`。
+-- wave-close 測試失敗：它不關 pane；`dk-msg <擁有者> "[BUG] wave-close tests: <最後幾行>"`；連續兩次失敗照「熔斷器」判。
++- wave-close 測試失敗：它不關 pane；`dk-msg <擁有者> "[BUG] wave-close tests: <最後幾行>"`；連續兩次失敗照「熔斷器」判。`dk-task-close` exit 7（接主分支後測試紅，merge commit 留在任務分支）照同樣處理：開一波修復（成員至少 M），結波後重跑；沒開修復波就重跑只會再得到 exit 7（`main-sync blocked`），不是又紅了一次，`--no-sync` 也繞不過。選了自動合併的任務接入紅過一次就退回等人，這是預期行為。
+ - wave-close 回 `unowned change: <路徑>`：這一波真的改了本波沒人擁有的檔（含在 worktree 裡動 `.dkbo/` 規則檔）。先判斷該不該改：該改就在 brief 的檔案所有權補給該成員並記 ruling，再重跑；不該改就 `dk-msg <該波成員> "[BUG] 還原 <路徑>"`。真要放行才 `--force`，並在 report.md 遺留段記一行。
+ - wave-close 回 `unreported change`（只警告、不阻擋）：某成員改了自己擁有的檔卻沒寫進 state 的 `touched`。`dk-msg <成員> "[TASK] 補 state touched"`。
+ - wave-close 回 `commit failed`：pane 已關但 commit 沒成（多半是專案的 pre-commit hook）。在 worktree 內自己 `git add -A && git commit` 補上，不要跳過 —— `dk-task-close` 會因未 commit 而拒絕結案。
+ - dev report 缺 `## 測試`：wave-close 拒絕；`dk-msg <dev> "[TASK] 補 report 測試段"`。
+ - 員工 `[ESCALATE] context` 或 pane 掛掉：`dk-spawn` 同角色同別名 `--resume`，提示會叫他從 state 續作；它會先關掉同名舊 pane。
+ - 員工／reviewer 的 `agent start` 失敗（`dk-spawn` 回「pane … 保留著」）：**那個 pane 沒有被關掉，證據還在**。`herdr pane read <pane> --source recent-unwrapped` 看它卡在什麼 —— 多半是 CLI 在啟動時跳了資料夾信任詢問、升級提示或登入過期。處理完（按掉提示或先在別處升級該 CLI）再重跑 `dk-spawn`，然後 `herdr pane close <pane>` 收掉那個殘留 pane。
+ - reviewer 第一次派工失敗（`review N spawned` 那行標 `<agent>(<kind>,prompt-failed)`）：`herdr agent read <agent>` 看狀態，再 `herdr agent prompt <agent> "..."` 重新提示，不算一次 DONE。
+ - 收到 `[TIMEOUT] wave N`（dk-watch 推來，整波超過 `DK_WAVE_TIMEOUT_MIN` 分鐘還沒收尾）：看這一波卡在誰身上 —— `dk-resume` 的本波段與每位成員的 state。該補訊息的補、該升報的升報；真的需要更久就調 `settings.env` 或記一行 process 說明原因。
+ - `process.md` 出現 `herdr-degraded: <呼叫>`：herdr 那一側的呼叫失敗了，**守望與版面這一輪是降級的**（可能偵測不到 blocked／timeout、版面不再均分）。確認 herdr 還活著且版本沒變，再 `dk-watch --ensure` 重起守望。
+ - 同一個 bug 修兩次都沒好：不要再派第三個人。`dk-msg <qa> "[TASK] 暫停重驗"`，照「熔斷器」判。第三次還是同一個洞，多半表示 brief 的驗收標準本身有歧義：自己裁定驗收標準怎麼改（`ruling: [自主] …`），或在 brief 該條 AC 行尾加上 `【未達成】`，兩位的 report 與 reviewer 的原始意見路徑寫進 ruling，人在關卡③看。
+diff --git a/.dkbo/templates/seed/settings.seed.env b/.dkbo/templates/seed/settings.seed.env
+index 58055ca..bc80177 100644
+--- a/.dkbo/templates/seed/settings.seed.env
++++ b/.dkbo/templates/seed/settings.seed.env
+@@ -11,13 +11,14 @@ DK_REVIEW_TIER="L"              # reviewer 的檔位（M 或 L）。審查是全
+                                 # --isolated 唯讀、只讀一個 diff pack、單輪，升到 L 的邊際成本遠低於
+                                 # 一個 dev pane。波審查漏掉的問題要到整枝評議才抓到，就得多開一整個修復波。
+                                 # 要改就改這裡，不要去動 roles/reviewer.md 的 tier 定義。
+ DK_REPOS=""                     # 這個專案由哪幾個獨立 git repo 組成：`<名>=<路徑>` 空白分隔，
+                                 # 路徑相對本專案根，第一個必須是主 repo（`.`，放 .dkbo/ 的那個）。
+                                 # 名字 [a-z][a-z0-9_]{0,15}。空字串＝單 repo，行為與 0.9.2 相同。
+                                 # 例：DK_REPOS="app=. api=../api-backend shared=../shared-lib"
+ DK_SETUP_CMD=""                 # 主 repo 的 worktree 切好之後跑一次的依賴鉤子（乾淨環境，失敗只警告）。
+                                 # pnpm 專案建議 "pnpm install --frozen-lockfile --prefer-offline"。
+ DK_GUARD_DENY_RE=""             # 員工 guard（hooks/dk-guard）的專案自訂拒絕樣式：一條 ERE，對切段後的每段指令比對，空字串＝無
++DK_HOTSPOTS=""                  # 熱點檔（空白分隔，例 CHANGELOG.md locales/*.json）：多個任務都會改的檔，兩個任務只在這些檔重疊時並跑檢查印 INFO、不印 WARN；只影響 dk-brief-check 並跑檢查的 WARN／INFO 分級
+ # 每個非主 repo 各自一條（名字接在鍵的後面）：
+ #   DK_TEST_CMD_<名>="…"        # dk-wave-close gate c 在該 repo 的 worktree 跑的測試指令
+ #   DK_SETUP_CMD_<名>="…"       # 該 repo 的依賴鉤子
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e3619f5..d7837ca 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,12 +1,14 @@
+ # Changelog
+ 
++新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，規則見 `changes/README.md`），不再往 `## Unreleased` 加；出版時用 `tools/changelog-release <版本> --tests <N>` 合成新版本節。
++
+ ## Unreleased
+ 
+ - feat(kinds): Haiku 5.5（2026-10-07 發布，第一個有 effort 的 Haiku）進 S 檔：frontend、backend 的 S 由 `sonnet/medium` 改 `haiku/medium`，it 的 S 由 `sonnet/medium` 改 `haiku/high`（多步驟終端操作）。`kinds/claude.sh` 的 `KIND_MODEL_EFFORTS` 加上 `haiku:low,medium,high,xhigh,max`；`KIND_DEFAULT_TIERS` 不動。qa、pm、reviewer 是抓錯的關卡，不換；M 檔不用 haiku。依據（註解在 `kinds/claude.sh`）：AA 的 haiku/medium 34 分 $0.05、haiku/high 38 分 $0.08，對 sonnet/medium 41 分 $0.48；FrontierCode medium ≈ high；但 TTFT 13–28s，牆鐘不比 sonnet/medium 快。**沒有實跑數據**，品質出問題退回 `sonnet/medium` 並記 `trial:` 行。
+ - test: `03_kinds` 的「未知 model」改用 `fable/low`（haiku 現在是合法 model）；`11_chore` 的 frontend S 檔期望值改成 `--model haiku --effort medium`。
+ - feat(guard): 新增員工 guard。`hooks/dk-guard` 是 PreToolUse hook，讀 stdin 的 JSON、取 `.tool_input.command`，把已知會讓 claude 員工停在權限審批的指令當場拒絕（exit 2，訊息一行、以 `dkbo guard: 已擋下` 開頭並附替代做法）：`git push`、`git reset --hard`、`git clean`、刪分支、`git stash` 與還原整批檔案、`rm -rf`、帶萬用字元或 `$(…)` 的 `rm`、`pnpm deploy`／`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段、去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 shell 保留字（`if`、`then`、`else`、`elif`、`do`、`while`、`until`、`!`）前綴，只看指令字與參數，引號內的字樣不誤擋；`bash -c`／`sh -c` 遞迴判一層；`$( … )` 與 heredoc 內文（如 `git commit -m "$(cat <<'EOF' … EOF)"`）照 shell 規則走，內文裡不成對的括號與引號不會誤擋。失敗放行（stdin 不是 JSON、沒有 jq 時整個放行；讀不到 `DK_ROOT`／`settings.env` 或 `DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂樣式）。它是省停頓用的，不是安全邊界，邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對；已知不處理 `xargs rm`、`find -delete`、`eval`、子殼、`{ …; }`。
+   - `settings.env` 新鍵 `DK_GUARD_DENY_RE`（預設空字串；一條 ERE，對每一段比對，命中就拒絕）。`hooks/claude-employee.settings.json` 只含一個 matcher `Bash` 的 hook，command 是 `"$DK_ROOT"/hooks/dk-guard`。三個 kinds 檔新增 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串；`kind_args` 的輸出一字不變）；`dk-spawn`、`dk-chore` 接上它，`dk-leader` 不接；`dk-chore` 另在 `.sessions/chores/<agent>` 多寫一行 `kind=<kind>`。`install.sh` 的 chmod 涵蓋 `hooks/dk-guard`。
+   - 做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`；改了切段比對、擴充清單、拒絕訊息附替代做法、失敗放行。
+ - feat(watch): `kinds/claude.sh` 新變數 `KIND_BLOCK_GRACE_SEC=150`（codex、agy 不設，視為 0，行為不變）。依據：實跑 5 次審批都在 30 秒到 2 分鐘內自動拒絕，領導 5 次都裁定不重派。`dk-watch` 對寬限 > 0 的 kind，畫面命中審批字樣或 herdr 回 `blocked` 時，第一次只記 `.blocked/<agent>` 標記，不送 `[BLOCKED]`、不跳通知、不記 `blocked`；仍卡著且距第一次 ≥ 寬限秒數才照舊通知一次（herdr 狀態那條路取 `DK_BLOCK_SEC` 與寬限的較大值）。寬限內恢復就刪標記並記 `block self-cleared <agent> <N>s`（任務寫 process，雜務寫 `tasks/_chores/messages.log`）。輪詢、`--events`、`--chores` 三條路一致；雜務的 kind 取自 `.sessions/chores/<agent>` 的 `kind=` 行，舊記錄檔沒有這一行就視為寬限 0。
+ - docs(protocol): `PROTOCOL.md` 停止條件第二段刪掉過期的 acceptEdits 敘述，改成正面指示：claude 員工的危險指令會被 guard 當場拒絕，收到就照替代做法做、做不到就 ESCALATE、不要換寫法繞過；scratchpad 不用清，worktree 內刪檔用 `rm -r <一個寫明的路徑>`。`skills/run/SKILL.md` 的員工 `[BLOCKED]` 條改寫（推來代表沒自解；`block self-cleared` 不用處理；被 guard 擋下的指令不產生 `[BLOCKED]`）；`.dkbo/README.md` 新增「員工 guard」一節並補 `DK_GUARD_DENY_RE`、`kind_guard_args`、`KIND_BLOCK_GRACE_SEC`；兩份頂層 README 的目錄樹同步。
+ - test: 新檔 `40_guard`（guard 的放行／拒絕／失敗放行／自訂樣式）；`23_leader_kind` 的 settings 鍵數隨 `DK_GUARD_DENY_RE` 改期望值；`34_kind_down` 把過期的寫死日期（2026-11-11）改成 2030；`03_kinds`、`07_spawn`、`11_chore`、`14_install` 各補 `kind_guard_args`、`--settings`、`kind=`、chmod 的斷言；`09_watch`、`26_watch_events` 補寬限的各條路徑；`25_docs_policy` 補 PROTOCOL、run SKILL、README、CHANGELOG 的斷言。
+diff --git a/README.en.md b/README.en.md
+index 4da803b..939b87d 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -75,65 +75,69 @@ Role files live in `.dkbo/roles/<role>.md`. The frontmatter declares the kind an
+ 
+ A kind maps an AI CLI to its flags, in `.dkbo/kinds/`: `claude` (opus / sonnet), `codex` (gpt-5.5), `agy` (gemini). Reviewers can be given a different kind from the implementers to get a genuine second opinion.
+ 
+ ## Commands
+ 
+ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
+ 
+ | Command | What it does |
+ |---|---|
+ | `dk-whoami` | Is this pane the leader or a worker |
+-| `dk-task-new` / `dk-brief-check` | Create the task directory only (no worktree — `/dkbo-run` materializes it at handoff); mechanical brief check |
++| `dk-task-new` / `dk-brief-check` | Create the task directory only (no worktree — `/dkbo-run` materializes it at handoff); mechanical brief check, including an ownership-overlap comparison against running and planned tasks (WARN/INFO only, never blocks; hotspots come from `DK_HOTSPOTS`) |
+ | `dk-brief-review` | Before work starts, dispatch 1 to 3 reviewers to review the brief and the raw request (an AI gate, the second one before gate 1); `--recheck` asks the same batch to look again |
+ | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
+ | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
+ | `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log |
+ | `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers |
+ | `dk-wave-close` | Four gates, then close panes and commit the wave inside the worktree |
+ | `dk-process` / `dk-resume` | Append an event; print the recovery pack (brief, current wave, rulings, unread messages, plus how long the task and the current wave have been running and how long each worker has been waiting) |
+ | `dk-timeline` | Read-only: compute the whole timeline from process.md (task, planning, each wave's dev and review, close-out); `dk-task-close` appends it to report.md |
+ | `dk-metrics [<task>]`, `dk-metrics --all [<dkbo dir>…]` | Read-only task statistics (zero tokens): interruptions (approval stalls, quota, timeouts, undelivered messages, guard denials…), plan-review and wave-review rounds, finish mode and auto-merge rate, per-phase durations; `--all` prints a cross-task table plus totals and can take other projects' `.dkbo/` directories |
+ | `dk-status --json [<task>]` | Read-only: print the task memory as JSON for the dashboard (no task: a summary of every task; with a task: that task's detail; never calls herdr, writes no file); schema in `.dkbo/status-schema.md` |
+-| `dk-task-close` | Merge into the main branch, remove the worktree, mark INDEX done; the task tab is not closed automatically (the last line prints `herdr tab close <id>`; close it yourself after reading the report); `--auto` is run by the leader only when gate 1 chose auto-merge and exits 6 when it declines; `自動合併並關 tab` closes the tab a few seconds later |
++| `dk-task-close` | Merge into the main branch, remove the worktree, mark INDEX done; the task tab is not closed automatically (the last line prints `herdr tab close <id>`; close it yourself after reading the report); `--auto` is run by the leader only when gate 1 chose auto-merge and exits 6 when it declines; `自動合併並關 tab` closes the tab a few seconds later; closing is a merge queue: it holds `merge.lock`, merges new main-branch changes into the task branch first and re-runs the tests, and only merges once they are green (conflict exits 3, red tests after the sync exit 7, `--no-sync` skips it) |
+ | `dk-chore` / `dk-chore-close` | Dispatch and finish a chore |
+ | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
+ | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side |
+ | `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |
+ 
+ ## Layout of the repo
+ 
+ ```
+ .dkbo/
+   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
+   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
+   skills/             init, add-role, plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
+   PROJECT.md          project facts, ≤40 lines, pre-filled by init
+-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE
++  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS
+   roles/  kinds/      role files; flag mappings per AI CLI
+   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
+   bin/  lib/          dk-* scripts and shared functions
+   templates/          brief, slice, state, report and chore templates
+   tasks/<date-short>/ all memory for one task
+   tasks/INDEX.md  tasks/BACKLOG.md  decisions.md   cross-task memory
+ tests/                unit (bats, fake herdr), integration (real herdr), smoke (real agents), e2e RUNBOOK
++changes/              CHANGELOG fragments: one `changes/<task-folder>.md` per task, see `changes/README.md`
++tools/                this repo's own tooling (not shipped inside `.dkbo/`), e.g. `tools/changelog-release`
+ example/              minimal Node project used by the e2e RUNBOOK
+ ```
+ 
+ ## Development and testing
+ 
+ ```bash
+ tests/run.sh                          # unit tests; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+ tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
+ tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
+-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh   # target: zero warnings
++shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh tools/changelog-release   # target: zero warnings
+ ```
+ 
+ `tests/e2e/RUNBOOK.md` walks a full task by hand with `example/` as the target project. Every script change starts with a failing bats test.
+ 
++New CHANGELOG entries go into `changes/<task-folder>.md` (one fragment per task; nothing is added to `## Unreleased` any more) and `tools/changelog-release <version> --tests <N>` merges them into one version section at release time; documentation tests live in `25_docs_<task-short>.bats` and read their own entries through `changes_text`.
++
+ The unit tests and shellcheck run on every push and pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (version-string consistency is one of the bats tests). Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
+ 
+ ## Documents
+ 
+ - [.dkbo/README.md](.dkbo/README.md): install, verify, daily use, upgrade, troubleshooting (Traditional Chinese)
+ - [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
+ - Design documents are not version-controlled (`docs/` is gitignored): settled conclusions go into `.dkbo/decisions.md`, and work still to be done becomes a task's `plan.md`.
+diff --git a/README.md b/README.md
+index ad2e3d5..1fa2f08 100644
+--- a/README.md
++++ b/README.md
+@@ -75,65 +75,69 @@ VER=v0.21.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
+ 
+ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet）、`codex`（gpt-5.5）、`agy`（gemini）。reviewer 可指定不同 kind 取得真正的第二意見。
+ 
+ ## 指令一覽
+ 
+ 全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
+ 
+ | 指令 | 做什麼 |
+ |---|---|
+ | `dk-whoami` | 這個 pane 是領導還是員工 |
+-| `dk-task-new` / `dk-brief-check` | 只建任務目錄（不切 worktree，`/dkbo-run` 交棒時才實體化）；brief 的機械檢查 |
++| `dk-task-new` / `dk-brief-check` | 只建任務目錄（不切 worktree，`/dkbo-run` 交棒時才實體化）；brief 的機械檢查，並與進行中、計畫中的任務比對所有權重疊（只 WARN／INFO、不擋，熱點由 `DK_HOTSPOTS` 決定） |
+ | `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看 |
+ | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
+ | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` | 列出熔斷中的 kind 與恢復時間（本專案的，加上同一台機器其他專案登記的帳號層熔斷）；解除一個 kind 的熔斷；從其他來源確認額度耗盡時手動登記（沒給 `--until` 就猜現在＋5 小時） |
+ | `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log |
+ | `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer |
+ | `dk-wave-close` | 四道閘後關 pane，並在 worktree 內 commit 這一波 |
+ | `dk-process` / `dk-resume` | 記事件；印恢復包（brief、本波、裁定、未處理訊息，含任務／本波已進行時長與每位員工等了幾分鐘） |
+ | `dk-timeline` | 只讀 process.md 算整張時間表（任務、計畫、每波的 dev 與審查、結案），結案時由 `dk-task-close` 附進 report.md |
+ | `dk-metrics [<任務>]`、`dk-metrics --all [<dkbo 目錄>…]` | 只讀任務統計（零 token）：中斷次數（卡審批、額度、逾時、送不到、guard 擋下…）、計畫審查與波審查的輪數、結案方式與自動合併率、各階段耗時；`--all` 印跨任務總表與彙總，可再加別的專案的 `.dkbo/` 目錄 |
+ | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
+-| `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab |
++| `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab；結案是合併佇列：持 `merge.lock`、主分支有新變動就先 merge 接進任務分支並重跑測試，綠了才合併（衝突 exit 3、接入後測試紅 exit 7，`--no-sync` 跳過） |
+ | `dk-chore` / `dk-chore-close` | 派與收一件雜務 |
+ | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
+ | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望 |
+ | `dk-leader` / `dk-version` | 開第二位領導（kind 取 `DK_LEADER_KIND`，檔位取該 kind 的 L）；`--run` 實體化任務（依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab）並交棒給該 tab 根 pane 的執行領導；印版本 |
+ 
+ ## 目錄
+ 
+ ```
+ .dkbo/
+   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
+   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
+   skills/             init、add-role，與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
+   PROJECT.md          專案事實，≤40 行，init 預填
+-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE
++  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS
+   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
+   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
+   bin/  lib/          dk-* 腳本與共用函式
+   templates/          brief、切片、state、report、chore 範本
+   tasks/<日期-短名>/  一個任務的全部記憶
+   tasks/INDEX.md  tasks/BACKLOG.md  decisions.md   跨任務記憶
+ tests/                單元（bats，假 herdr）、整合（真 herdr）、smoke（真 agent）、e2e RUNBOOK
++changes/              CHANGELOG 小檔：一個任務一個 `changes/<任務資料夾名>.md`，說明見 `changes/README.md`
++tools/                本倉自己的工具（不隨 `.dkbo/` 發佈），如 `tools/changelog-release`
+ example/              給 e2e RUNBOOK 用的最小 Node 專案
+ ```
+ 
+ ## 開發與測試
+ 
+ ```bash
+ tests/run.sh                          # 單元測試，bats-core 會自動 clone 進 tests/lib；用 tests/stub 的假 herdr
+ tests/integration/herdr-real.sh       # 對真 herdr 0.9.0 驗證 stub 假設的 JSON 形狀，零 token
+ tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標與提示行為
+-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh   # 目標零警告
++shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh tools/changelog-release   # 目標零警告
+ ```
+ 
+ `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
+ 
++CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，不再往 `## Unreleased` 加），出版時用 `tools/changelog-release <版本> --tests <N>` 合成一個版本節；文件測試放 `25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目。
++
+ 單元測試與 shellcheck 由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在每次 push 與 PR 上跑（版本字串一致性是其中一個 bats 測試）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
+ 
+ ## 文件
+ 
+ - [.dkbo/README.md](.dkbo/README.md)：安裝、驗證、日常使用、更新、疑難排解
+ - [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
+ - 設計文件不進版控（`docs/` 已 gitignore）：定案的結論寫進 `.dkbo/decisions.md`，待實作的寫成任務的 `plan.md`。
+diff --git a/changes/2026-12-20-parallel.md b/changes/2026-12-20-parallel.md
+new file mode 100644
+index 0000000..952a433
+--- /dev/null
++++ b/changes/2026-12-20-parallel.md
+@@ -0,0 +1,10 @@
++- feat(parallel): 多任務並跑的跨任務重疊檢查。`dk-brief-check` 在既有各段之後多一段「並跑」：讀每個進行中任務（含計畫中）的 brief 所有權表，與本 brief 比對，**只 WARN、不擋**。有非熱點重疊每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只撞熱點是一行 `INFO 並跑 …`（不計入 WARN、不影響 `OK`）；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（…）`。判定函式搬進 `lib/ownership.sh` 成為 `dk_glob_overlap G1 G2`，任務內與跨任務共用同一支。
++  - `settings.env` 新鍵 `DK_HOTSPOTS`（空白分隔，預設空，只影響並跑檢查的 WARN／INFO 分級）；本倉設為 `CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats`。`tests/helpers.bash` 的 `fixture_copy_dkbo` 改成複製後丟掉夾具裡所有進行中任務的資料夾，夾具不再帶著來源 repo 的進行中任務。
++- feat(queue): `dk-task-close` 變成合併佇列。前置檢查過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`DK_MERGE_LOCK_WAIT` 秒，預設 1800，等不到 exit 1、記 `merge-lock timeout`；沒有 `flock` 就警告、記 `merge-lock unavailable`、無鎖照舊）；主分支在開工後有新的程式變動就先 merge（不 rebase）接進任務分支，記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢與合併。
++  - 退出碼：接入或預檢有真衝突 exit 3（`main-sync conflict: <檔…>`，worktree 還原）；接入後測試紅 exit 7（merge commit 留在任務分支，沒有修復波就重跑只會得到 `main-sync blocked`，`--no-sync` 也繞不過）；帶 `--auto` 一律 exit 6。新旗標 `--no-sync`（只給人手動用，不能與 `--auto`、`--abandon` 併用）。多 repo、in-tree、legacy 任務不接，行為照舊。
++  - `--auto` 的條件：⑧ 放寬成「需要接主分支時，接上了且接入後測試綠」（新退回原因 `接主分支有衝突`、`接主分支後測試紅`、`接主分支後沒有測試`）；⑥ 多一條，process 有 `main-sync tests failed` 就退回（`接主分支後測試紅過`，之後開了修復波也一樣）；⑩ 認得接入 commit，從最後一條 `commit <sha> wave <N>` 順著其後的 `main-sync` 行走到的 sha 要是任務分支 HEAD 的前綴。
++  - 接入後測試沒跑完就中斷，重跑會先補跑測試再判（`--no-sync` 也不能跳過）；主樹 detached HEAD 時不結案；測試期間主分支又動了，`--auto` 退回、不帶 `--auto` 警告後照常合併。接入衝突手動解完重跑會先補跑測試（最後一次結波之後有 merge commit、卻沒有接入測試結果的都一樣，`--no-sync` 也不能跳過）。
++- docs(changelog): CHANGELOG 改成一個任務一個小檔：新條目寫進 `changes/<任務資料夾名>.md`（雜務 `changes/<YYYY-MM-DD>-chore-<slug>.md`），規則見 `changes/README.md`；出版時由 `tools/changelog-release <版本> --tests <N>` 把 `## Unreleased` 節與所有小檔合成一個新版本節。文件測試改放 `tests/unit/25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目，出版後不必改。`run`／`plan` SKILL、`.dkbo/README.md`、兩份頂層 README、`PROJECT.md` 同步。
++- test: 新檔 `42_changelog_release`（出版合成）、`25_docs_parallel`（本任務文件斷言）；`16_brief_check` 補並跑各情境與夾具不帶進行中任務、`22_ownership` 補 `dk_glob_overlap`、`12_task_close` 補合併佇列與 ⑧⑥⑩ 的新行為（原「退回⑧: 主分支在開工後有新 commit」改期望值）、`23_leader_kind` 的 settings 鍵數 12 → 13、`37_shellcheck` 檔案集合加上 `tools/changelog-release`。
++- 升級（並跑）：`settings.env` 新鍵 `DK_HOTSPOTS`，rsync 升級的專案要自己補（不補視為空）；`dk-task-close` 結案會多跑一次完整測試（接主分支後），可能變慢；選了自動合併的任務以前遇到主分支有動就退回，現在會接入、測試後合併；合併佇列與重疊檢查**尚未實跑**。
++- 測試：+91（12_task_close 35、16_brief_check 17、22_ownership 8、23_leader_kind 1、25_docs_parallel 9、42_changelog_release 21）
+diff --git a/changes/README.md b/changes/README.md
+new file mode 100644
+index 0000000..67c1eb4
+--- /dev/null
++++ b/changes/README.md
+@@ -0,0 +1,27 @@
++# changes/ — CHANGELOG 小檔
++
++本倉的 CHANGELOG 不再由每個任務往 `## Unreleased` 節裡塞條目（並跑的任務會在同一個位置撞出機械式衝突）。
++改成一個任務一個小檔，出版時由 `tools/changelog-release` 合成一個版本節。
++
++## 小檔格式
++
++一個任務一個 `changes/<任務資料夾名>.md`，雜務 `changes/<YYYY-MM-DD>-chore-<slug>.md`；`changes/README.md` 是說明、不參與合成；小檔沒有標題，非空行只能是 `- ` 開頭的條目或兩格空白縮排的續行／子條目；條目前綴沿用既有慣例（`feat(<範圍>):`、`fix(<範圍>):`、`docs(<範圍>):`、`test:`、`升級（<主題>）：`）；至多一條 `- 測試：+<M>（<檔> <條數>、…）`，不寫總數。
++
++## 出版
++
++```
++tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
++```
++
++- 先升 `.dkbo/VERSION` 與 README 的 `VER=`；`<版本>` 要等於 `.dkbo/VERSION`，`CHANGELOG.md` 還不能有 `## <版本>` 節。
++- `--tests <N>` 是出版後 `tests/run.sh` 的 bats 總條數（出版前自己跑一次填進去；腳本不跑測試）。
++- 新節標題 `## <版本> — <日期>`（日期預設今天），放在 `# Changelog` 標題區之後、所有 `## ` 節之前；內容依序是既有 `## Unreleased` 節的條目、各小檔（檔名排序）的條目（兩者都先去掉 `- 測試：` 行），最後一行 `- 測試：<N> bats（+<差值>；<任務短名> +<M>：<該小檔測試行括號內的文字>；…）`。差值是 `<N>` 減上一版節的測試條數；沒有任何小檔測試行時寫 `（+<差值>；無小檔測試明細）`。
++- 合成後 `## Unreleased` 節與已合成的小檔都會被刪掉，`changes/README.md` 保留。
++- 只動 `CHANGELOG.md` 與 `changes/` 的小檔；不 commit、不打 tag、不連網。`--dry-run` 把合成後的整份 CHANGELOG 印到 stdout，不寫檔、不刪檔。
++- 這些情況一律 exit 1 且不改任何檔：`.dkbo/VERSION` 不等於 `<版本>`、已有 `## <版本>` 節、`--tests` 缺或不是整數、`--tests` 小於上一版、找不到上一個版本節的 `- 測試：<N> bats` 行、沒有任何 Unreleased 條目也沒有任何小檔、小檔有 `- ` 與兩格縮排以外的非空行（印出檔名與行號）、小檔有兩條以上的 `- 測試：` 行或測試行沒有 `+<M>`。
++
++## 出版要同一個 commit 收的斷言
++
++有些 `tests/unit/*.bats` 用 `/^## Unreleased/` 取 CHANGELOG 的 Unreleased 節來斷言條目。出版後那一節不存在，這些斷言會讀不到。`tools/changelog-release` 最後會在 stderr 列出這些 `<檔>:<行>`（排除 `42_changelog_release.bats`）；出版要在**同一個 commit** 把它們改指新版本節，或確認它們仍成立。
++
++新任務的文件斷言一律透過 `tests/helpers.bash` 的 `changes_text <任務資料夾名> <錨字>` 讀自己的條目：小檔還在就讀小檔，出版之後小檔不在了，改讀 `CHANGELOG.md` 裡含錨字的最舊一個版本節，所以出版後不必改。
+diff --git a/tests/helpers.bash b/tests/helpers.bash
+index 30708c0..05f8173 100644
+--- a/tests/helpers.bash
++++ b/tests/helpers.bash
+@@ -30,46 +30,66 @@ setup_project() {
+   export PATH="$REPO_ROOT/tests/stub:$REPO_ROOT/tests/stub/cli:$PROJECT/.dkbo/bin:$PATH"
+   export HERDR_ENV=1 HERDR_PANE_ID=wB:p1 HERDR_WORKSPACE_ID=wB HERDR_TAB_ID=wB:t1
+   export DK_ROOT="$PROJECT/.dkbo"
+   # 帳號層 kinds-down（lib/kinds.sh）預設在 $XDG_STATE_HOME/dkbo：測試不得讀寫開發機那一份。
+   # XDG_STATE_HOME 也一併指進夾具 —— gate c 會剝掉 DK_*，剝掉之後還是落在夾具裡。
+   export DK_ACCOUNT_DIR="$PROJECT/.account-state" XDG_STATE_HOME="$PROJECT/.xdg-state"
+   export DK_NO_WATCH=1   # unit tests do not launch the background watcher (Task 9 has one test that unsets this)
+   cd "$PROJECT"
+ }
+ # 把 SRC_REPO/.dkbo 複製成 DEST_DKBO。整份 cp -r：worktree 裡未 commit 的 .dkbo/ 改動（含未追蹤的
+-# 新 bin）照樣進夾具，員工才測得到自己正在寫的東西。複製完再丟掉兩類主樹的執行期狀態：
++# 新 bin）照樣進夾具，員工才測得到自己正在寫的東西。複製完再丟掉三類主樹的執行期狀態：
+ # - .sessions/（gitignore，只追蹤 .gitkeep）：原樣帶進來的話，開發機上一筆未過期的 kinds-down 就讓
+ #   10_resume 兩條紅 —— 測試結果不能取決於誰的機器、哪一天跑。
+ # - SRC_REPO 是 git 倉時，.dkbo/tasks/ 底下未追蹤的項目（領導正在跑的任務資料夾，帶 .panes、
+ #   .task.env）刪掉，追蹤中但與 HEAD 不同（含被刪）的檔還原成 HEAD 版（INDEX.md 多出的那一列等）。
+ #   例外：tasks/ 底下（含 BACKLOG.md）worktree 未 commit 的改動因此不會進夾具；目前沒有測試讀夾具裡
+ #   的 BACKLOG 內容，要讀的話得改這裡。
++# - 最後一步（git 倉與否都做，在 INDEX 還原成 HEAD 版之後）：凡是夾具裡的進行中任務——tasks/ 底下有 .task.env、其 DK_DISPLAY
++#   （`|` 換成 `／`）在夾具 INDEX.md 的狀態欄是 planning 或 running——整個資料夾丟掉。任務資料夾（含
++#   .task.env、brief.md）會被記憶 commit 進版控，所以「只丟未追蹤的」擋不住：本倉每個夾具都會帶著
++#   一個進行中任務，dk-brief-check 的並跑段就會對它 WARN。INDEX 列不動：夾具的 INDEX 可能有沒有
++#   資料夾的 planning／running 列（那一列沒有資料夾，並跑檢查本來就讀不到它）。done／abandoned 的任務照帶。
+ # git 只用不刷新 index 的 plumbing 加 --no-optional-locks：每條測試的 setup 都跑這裡、同波數人並跑，
+-# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做前兩步、不報錯。
++# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做 cp、清 .sessions/ 與最後一步、不報錯。
+ fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
+   local src="$1" dest="$2" p
+   local g=(git --no-optional-locks -C "$src")
+   cp -r "$src/.dkbo" "$dest"
+   find "$dest/.sessions" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +
+-  "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+-  while IFS= read -r -d '' p; do
+-    rm -rf "${dest:?}/${p#.dkbo/}"
+-  done < <("${g[@]}" ls-files -z --others --exclude-standard --directory -- .dkbo/tasks)
+-  while IFS= read -r -d '' p; do
+-    if "${g[@]}" cat-file -e "HEAD:./$p" 2>/dev/null; then
+-      mkdir -p "$(dirname "$dest/${p#.dkbo/}")"
+-      "${g[@]}" show "HEAD:./$p" > "$dest/${p#.dkbo/}"
+-    else
+-      rm -f "$dest/${p#.dkbo/}"   # 只加進 index、HEAD 沒有的檔：跟未追蹤一樣丟掉
+-    fi
+-  done < <("${g[@]}" diff-index -z --name-only --relative HEAD -- .dkbo/tasks 2>/dev/null)
++  if "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
++    while IFS= read -r -d '' p; do
++      rm -rf "${dest:?}/${p#.dkbo/}"
++    done < <("${g[@]}" ls-files -z --others --exclude-standard --directory -- .dkbo/tasks)
++    while IFS= read -r -d '' p; do
++      if "${g[@]}" cat-file -e "HEAD:./$p" 2>/dev/null; then
++        mkdir -p "$(dirname "$dest/${p#.dkbo/}")"
++        "${g[@]}" show "HEAD:./$p" > "$dest/${p#.dkbo/}"
++      else
++        rm -f "$dest/${p#.dkbo/}"   # 只加進 index、HEAD 沒有的檔：跟未追蹤一樣丟掉
++      fi
++    done < <("${g[@]}" diff-index -z --name-only --relative HEAD -- .dkbo/tasks 2>/dev/null)
++  fi
++  fixture_drop_active_tasks "$dest"
++}
++# fixture_copy_dkbo 的最後一步：DEST_DKBO/tasks/ 底下有 .task.env、且 DK_DISPLAY（`|` 換成 `／`）在
++# DEST_DKBO/tasks/INDEX.md 的狀態欄是 planning 或 running 的資料夾，整個丟掉。判定與 dk-brief-check 的
++# 並跑段同一個定義（讀 .task.env 用 sed、不 source）。INDEX 列不動。
++fixture_drop_active_tasks() { # DEST_DKBO
++  local dest="$1" f disp st
++  [ -f "$dest/tasks/INDEX.md" ] || return 0
++  for f in "$dest"/tasks/*/.task.env; do
++    [ -f "$f" ] || continue
++    disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$f" | head -1)
++    st=$(D="${disp//|/／}" awk -F'|' '{ n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); if (n == ENVIRON["D"]) r = s } END { print r }' "$dest/tasks/INDEX.md")
++    case "$st" in planning|running) rm -rf "$(dirname "$f")";; esac
++  done
+ }
+ teardown_project() {
+   # --ensure 起的是背景常駐行程（輪詢一條、訂閱一條）。留著的話它們會在後面的測試裡
+   # 繼續消耗 pid 並寫檔 —— 兩個認 pid 的 --ensure 測試就是這樣間歇性紅的。
+   local f p v
+   for f in "$DK_ROOT"/tasks/*/.task.env; do
+     [ -f "$f" ] || continue
+     for v in DK_WATCH_PID DK_EVENTS_PID; do
+       p=$(sed -n "s/^$v=\"\([0-9]*\)\"$/\1/p" "$f")
+       [ -n "$p" ] && kill "$p" 2>/dev/null || true
+@@ -212,10 +232,27 @@ B
+ # `! grep -q x file` 這樣寫的否定斷言永遠不會讓測試變紅，命中了也照樣 ok。
+ # 用一個普通函式回非零，set -e 才抓得到。
+ refute_grep() { # 用法同 grep；命中即失敗
+   if grep -q "$@"; then echo "refute_grep: 不該命中卻命中了: $*" >&2; return 1; fi
+ }
+ # 非 grep 的否定斷言用這個：`! cmd` 同樣豁免 set -e。指令成功就把指令印到 stderr 並回 1。
+ # 不改用 run 再查 $status：run 會覆寫呼叫端的 $status 與 $output。
+ refute() { # CMD [ARGS…]；指令成功即失敗
+   if "$@"; then echo "refute: 不該成功卻成功了: $*" >&2; return 1; fi
+ }
++
++# changes_text <任務資料夾名> <錨字> —— 取「這個任務的 CHANGELOG 條目」全文，給文件斷言用。
++# 小檔 $REPO_ROOT/changes/<任務資料夾名>.md 存在就印它的全文；不存在（出版之後小檔被合成進版本節、
++# 刪掉了）就印 CHANGELOG.md 裡含 <錨字> 的 `## <x.y.z>` 版本節中最舊（檔案裡最下面）的那一節 —— 之後
++# 的任務可能沿用同一個前綴，最舊的才是出版當時合成進去的那一節。`## Unreleased` 不算版本節。都沒有
++# 就回非零、不印。<錨字> 照字面比（不是 regex），由呼叫端挑本任務獨有的字串。
++changes_text() { # TASK_DIR_NAME ANCHOR
++  local f="$REPO_ROOT/changes/$1.md"
++  if [ -f "$f" ]; then cat "$f"; return 0; fi
++  [ -f "$REPO_ROOT/CHANGELOG.md" ] || return 1
++  A="$2" awk '
++    function flush() { if (sec != "" && index(sec, ENVIRON["A"]) > 0) { best = sec; found = 1 } sec = "" }
++    /^## / { flush(); ver = ($0 ~ /^## [0-9]+\.[0-9]+\.[0-9]+/); if (!ver) next }
++    ver { sec = sec $0 "\n" }
++    END { flush(); if (!found) exit 1; printf "%s", best }
++  ' "$REPO_ROOT/CHANGELOG.md"
++}
+diff --git a/tests/unit/12_task_close.bats b/tests/unit/12_task_close.bats
+index 6d69f66..c63fab2 100644
+--- a/tests/unit/12_task_close.bats
++++ b/tests/unit/12_task_close.bats
+@@ -21,21 +21,22 @@ teardown() { teardown_project; }
+   git -C "$PROJECT" worktree list --porcelain | refute_grep -qx "worktree $WORKTREE_PATH"
+   grep -q '^agent rename wB:p1 --clear$' "$HERDR_STUB_LOG"
+   [ ! -f "$DK_ROOT/.sessions/wB:p1" ]
+   grep -Eq '\| 使用者登入 \| task \| done \| merged [0-9a-f]{7} \|' "$DK_ROOT/tasks/INDEX.md"
+   grep -q 'task-close merged' "$d/process.md"
+ }
+ @test "conflict aborts with exit 3 and keeps binding" {
+   echo '# r' > "$d/report.md"; echo other > "$PROJECT/f.txt"
+   git -C "$PROJECT" add f.txt; git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m clash
+   run dk-task-close; [ "$status" -eq 3 ]
+-  [ -f "$DK_ROOT/.sessions/wB:p1" ]; grep -q 'merge-conflict' "$d/process.md"
++  # parallel AC3：主分支有動就先接主分支，衝突在接入那一步就被抓到（記 main-sync conflict）
++  [ -f "$DK_ROOT/.sessions/wB:p1" ]; grep -q 'main-sync conflict: f.txt' "$d/process.md"
+   git -C "$PROJECT" diff --quiet   # merge aborted cleanly
+ }
+ @test "abandon writes report, deletes branch, marks index" {
+   run dk-task-close --abandon "需求改了"; [ "$status" -eq 0 ]
+   grep -q '需求改了' "$d/report.md"; grep -q 'abandoned' "$d/report.md"
+   [ ! -d "$WORKTREE_PATH" ]
+   refute git -C "$PROJECT" rev-parse --verify -q dk/login
+   grep -q '| abandoned | 需求改了 |' "$DK_ROOT/tasks/INDEX.md"
+ }
+ @test "in-tree task (no worktree) closes without merge" {
+@@ -470,38 +471,46 @@ auto_declined() { # REASON —— 什麼都沒合、worktree 與分支都在、
+ @test "autofinish 退回⑦: AC 行有【未達成】標記；只寫未達成三個字的不退回" {
+   auto_fixture
+   printf '\n## 驗收標準\n- [ ] AC1 登入頁說明未達成時的提示\n- [x] AC2 記住我 【未達成】\n## 檔案所有權\n' >> "$d/brief.md"
+   run dk-task-close --auto; auto_declined '有驗收項未達成'
+ }
+ @test "autofinish 合併⑦反面: AC 文字有未達成三個字但沒有標記" {
+   auto_fixture
+   printf '\n## 驗收標準\n- [ ] AC1 登入頁說明未達成時的提示\n' >> "$d/brief.md"
+   run dk-task-close --auto; auto_merged
+ }
+-@test "autofinish 退回⑧: 主分支在開工後有新 commit" {
+-  auto_fixture
++@test "autofinish ⑧: 主分支在開工後有新 commit → 接主分支、測試綠、自動合併（parallel AC4 改期望值）" {
++  auto_fixture; echo 'DK_TEST_CMD="true"' >> "$DK_ROOT/settings.env"
+   echo x > "$PROJECT/other.txt"; git -C "$PROJECT" add other.txt; git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m other
++  run dk-task-close --auto; auto_merged
++  grep -qE '^[^ ]+ main-sync tests ok \(true\)$' "$d/process.md"
++  [ -f "$PROJECT/other.txt" ]; [ -f "$PROJECT/f.txt" ]
++}
++@test "autofinish 退回⑧: legacy 任務（沒有 DK_BASE）原因文字照舊" {
++  auto_fixture; sed -i '/^DK_BASE=/d' "$d/.task.env"
+   run dk-task-close --auto; auto_declined '主分支在開工後有新 commit，合併結果沒被測過'
+ }
+ @test "autofinish 合併⑧反面: 主分支只動了 .dkbo/tasks/" {
+   auto_fixture
+   mkdir -p "$DK_ROOT/tasks/x"; echo x > "$DK_ROOT/tasks/x/n.md"
+   git -C "$PROJECT" add "$DK_ROOT/tasks/x/n.md"; git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m chore
+   run dk-task-close --auto; auto_merged
+ }
+ @test "autofinish 退回⑩: 最後一次結波之後 worktree 又多一個 commit" {
+   auto_fixture
+   echo more > "$WORKTREE_PATH/g.txt"; git -C "$WORKTREE_PATH" add g.txt; git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t commit -q -m hand
+   run dk-task-close --auto; auto_declined '最後一次結波之後還有 commit，沒審過也沒測過'
+ }
+ @test "autofinish 退回⑨: 合併衝突回 6 不回 3，照舊記 merge-conflict" {
+-  auto_fixture
++  # parallel AC4：非 legacy 任務的主分支衝突改在接主分支那一步抓到（見 queue AC4）；
++  # 預檢衝突（⑨）只剩不接主分支的 legacy 任務會走到，用它守住這條路徑。
++  auto_fixture; sed -i '/^DK_BASE=/d' "$d/.task.env"
+   echo other > "$PROJECT/f.txt"; git -C "$PROJECT" add f.txt; git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m clash
+   run dk-task-close --auto; auto_declined '合併有衝突'
+   grep -q '^[^ ]* merge-conflict dk/login repos: main' "$d/process.md"
+   git -C "$PROJECT" diff --quiet
+ }
+ @test "autofinish: 主樹有會被覆蓋的本地變更 → exit 5，優先於所有退回原因、不寫 report" {
+   auto_fixture ""
+   echo local > "$PROJECT/f.txt"
+   run dk-task-close --auto; [ "$status" -eq 5 ]
+   refute_grep -q '⚠ 未自動合併' "$d/report.md"
+@@ -618,10 +627,330 @@ wait_stub() { # PATTERN [秒數，預設 5] —— 最多等這麼久等 stub lo
+ @test "Minor 2: 未知參數 dk_die，不合併" {
+   auto_fixture
+   run dk-task-close --atuo; [ "$status" -eq 1 ]; [[ "$output" == *"--atuo"* ]]
+   [ -d "$WORKTREE_PATH" ]; git -C "$PROJECT" log --oneline | refute_grep -q 'task login: 使用者登入'
+   refute_grep -q 'task-close' "$d/process.md"
+ }
+ @test "Minor 4: .task.env 沒有 DK_FINISH 時不吃環境繼承的值" {
+   auto_fixture; sed -i '/^DK_FINISH=/d' "$d/.task.env"
+   DK_FINISH=merge run dk-task-close --auto; auto_declined '結案方式是等人'
+ }
++
++# --- parallel AC3：合併佇列（不帶 --auto）---------------------------------------------
++# 主分支上 commit 一個程式變動（不是任務記憶）。
++main_change() { # FILE CONTENT
++  echo "$2" > "$PROJECT/$1"; git -C "$PROJECT" add "$1"
++  git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m "main $1"
++}
++test_cmd() { echo "DK_TEST_CMD=\"$1\"" >> "$DK_ROOT/settings.env"; }   # 後寫的蓋前面的
++sync_line() { grep -E '^[^ ]+ main-sync [0-9a-f]{7,} [0-9a-f]{7,} [0-9a-f]{7,}$' "$d/process.md"; }
++
++@test "queue AC3: 主分支有程式變動、無衝突、測試綠 → 接入、三個 sha、tests ok、兩邊都進主分支" {
++  echo '# r' > "$d/report.md"; test_cmd true; main_change other.txt x
++  pre=$(git -C "$PROJECT" rev-parse --short dk/login)
++  run dk-task-close; [ "$status" -eq 0 ]
++  l=$(sync_line); [ "$(printf '%s\n' "$l" | grep -c .)" -eq 1 ]
++  [[ "$(echo "$l" | cut -d' ' -f3)" == "$pre"* ]]
++  grep -qE '^[^ ]+ main-sync tests ok \(true\)$' "$d/process.md"
++  [ -f "$PROJECT/f.txt" ]; [ -f "$PROJECT/other.txt" ]
++  git -C "$PROJECT" log --oneline -3 | grep -q 'task login: 使用者登入'
++  [ -f "$d/waves/main-sync.test.log" ]
++}
++@test "queue AC3: 主分支只動 .dkbo/tasks/ → 不接、沒有 main-sync 行" {
++  echo '# r' > "$d/report.md"; test_cmd true
++  mkdir -p "$DK_ROOT/tasks/x"; echo x > "$DK_ROOT/tasks/x/n.md"
++  git -C "$PROJECT" add "$DK_ROOT/tasks/x/n.md"; git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m chore
++  run dk-task-close; [ "$status" -eq 0 ]
++  refute_grep -qE '^[^ ]+ main-sync' "$d/process.md"
++}
++@test "queue AC3: 接主分支衝突 → exit 3、worktree 沒有 MERGE_HEAD 與衝突標記、分支 HEAD 沒變" {
++  echo '# r' > "$d/report.md"; test_cmd true; main_change f.txt other
++  pre=$(git -C "$PROJECT" rev-parse dk/login)
++  run dk-task-close; [ "$status" -eq 3 ]
++  [[ "$output" == *"f.txt"* ]]; [[ "$output" == *"一個 repo 都沒有合併"* ]]
++  grep -qE '^[^ ]+ main-sync conflict: f.txt$' "$d/process.md"
++  refute git -C "$WORKTREE_PATH" rev-parse -q --verify MERGE_HEAD
++  refute_grep -q '^<<<<<<<' "$WORKTREE_PATH/f.txt"
++  [ -z "$(git -C "$WORKTREE_PATH" status --porcelain)" ]
++  [ "$(git -C "$PROJECT" rev-parse dk/login)" = "$pre" ]
++  [ -z "$(git -C "$PROJECT" status --porcelain -- "$d/process.md")" ]   # process 行已進 git
++}
++@test "queue AC3: 接入後測試紅 → exit 7、merge commit 留著；不修就重跑仍 7（blocked，--no-sync 也一樣）；補修復波才合併" {
++  echo '# r' > "$d/report.md"; test_cmd false; main_change other.txt x
++  mainsha=$(git -C "$PROJECT" rev-parse main)
++  run dk-task-close; [ "$status" -eq 7 ]
++  grep -qE '^[^ ]+ main-sync tests failed \(false\)$' "$d/process.md"
++  post=$(sync_line | cut -d' ' -f5)
++  [[ "$(git -C "$PROJECT" rev-parse dk/login)" == "$post"* ]]
++  git -C "$PROJECT" rev-parse -q --verify 'dk/login^2' >/dev/null       # 是 merge commit
++  git -C "$PROJECT" log --oneline main | refute_grep -q 'task login: 使用者登入'
++  [ -d "$WORKTREE_PATH" ]; [ -f "$DK_ROOT/.sessions/wB:p1" ]
++  [ -z "$(git -C "$PROJECT" status --porcelain -- "$d/process.md")" ]
++  test_cmd true
++  run dk-task-close; [ "$status" -eq 7 ]; [[ "$output" == *"main-sync blocked"* ]]
++  grep -qE '^[^ ]+ main-sync blocked: 接主分支後測試紅、還沒有修復波$' "$d/process.md"
++  run dk-task-close --no-sync; [ "$status" -eq 7 ]
++  [ "$(grep -cE '^[^ ]+ main-sync blocked: ' "$d/process.md")" -eq 2 ]
++  git -C "$PROJECT" log --oneline main | refute_grep -q 'task login: 使用者登入'
++  [ "$(sync_line | grep -c .)" -eq 1 ]                                   # 沒有再接一次
++  # 模擬修復波：worktree 補一個 commit、記結波行
++  echo fix > "$WORKTREE_PATH/fix.txt"; git -C "$WORKTREE_PATH" add fix.txt
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t commit -q -m wave2
++  echo "2026-09-19T12:00 commit $(git -C "$PROJECT" rev-parse --short dk/login) wave 2" >> "$d/process.md"
++  run dk-task-close; [ "$status" -eq 0 ]
++  [ -f "$PROJECT/fix.txt" ]; [ -f "$PROJECT/other.txt" ]
++  git -C "$PROJECT" merge-base --is-ancestor "$mainsha" main
++}
++@test "queue AC3: DK_TEST_CMD 空 → 照常合併、記 skipped、stderr 警告" {
++  echo '# r' > "$d/report.md"; main_change other.txt x
++  run dk-task-close; [ "$status" -eq 0 ]
++  grep -qE '^[^ ]+ main-sync tests skipped \(no DK_TEST_CMD\)$' "$d/process.md"
++  [[ "$output" == *"接主分支後沒有測試"* ]]
++  [ -f "$PROJECT/f.txt" ]; [ -f "$PROJECT/other.txt" ]
++}
++@test "queue AC3: --no-sync → 記 skipped、不接，照舊預檢（衝突走 merge-conflict、exit 3）" {
++  echo '# r' > "$d/report.md"; test_cmd true; main_change f.txt other
++  pre=$(git -C "$PROJECT" rev-parse dk/login)
++  run dk-task-close --no-sync; [ "$status" -eq 3 ]
++  grep -qE '^[^ ]+ main-sync skipped: --no-sync$' "$d/process.md"
++  grep -qE '^[^ ]+ merge-conflict dk/login' "$d/process.md"
++  refute_grep -qE '^[^ ]+ main-sync conflict' "$d/process.md"
++  [ "$(git -C "$PROJECT" rev-parse dk/login)" = "$pre" ]
++}
++@test "queue AC3: --no-sync 與 --auto 或 --abandon 同時給 → dk_die" {
++  echo '# r' > "$d/report.md"
++  run dk-task-close --no-sync --auto; [ "$status" -ne 0 ]; [ "$status" -ne 6 ]
++  run dk-task-close --auto --no-sync; [ "$status" -ne 0 ]; [ "$status" -ne 6 ]
++  run dk-task-close --abandon x --no-sync; [ "$status" -ne 0 ]
++  [ -d "$WORKTREE_PATH" ]; git -C "$PROJECT" rev-parse --verify -q dk/login >/dev/null
++}
++@test "queue AC3: 鎖被別的行程拿著、DK_MERGE_LOCK_WAIT=1 → exit 1、merge-lock timeout" {
++  command -v flock >/dev/null || skip "no flock"
++  echo '# r' > "$d/report.md"; mkdir -p "$DK_ROOT/.sessions"
++  exec 9>"$DK_ROOT/.sessions/merge.lock"; flock 9
++  DK_MERGE_LOCK_WAIT=1 run dk-task-close
++  exec 9>&-
++  [ "$status" -eq 1 ]; [[ "$output" == *"merge.lock"* ]]
++  grep -qE '^[^ ]+ merge-lock timeout$' "$d/process.md"
++  git -C "$PROJECT" log --oneline | refute_grep -q 'task login: 使用者登入'
++}
++@test "queue AC3: 背景關 tab 的行程沒拿著鎖（dk-task-close 一返回鎖就空）" {
++  command -v flock >/dev/null || skip "no flock"
++  auto_fixture merge-close; echo 'DK_TASK_TAB="wB:t9"' >> "$d/.task.env"
++  DK_TAB_CLOSE_DELAY=2 run dk-task-close --auto; auto_merged
++  flock -n "$DK_ROOT/.sessions/merge.lock" true
++}
++@test "queue AC3: 沒有 flock → stderr 警告、記 merge-lock unavailable、照舊合併" {
++  echo '# r' > "$d/report.md"
++  command -v flock >/dev/null || skip "no flock to hide"
++  # 造一個 PATH：原 PATH 各目錄的每個指令都連過來（先出現的優先），唯獨 flock 不連
++  mkdir -p "$PROJECT/nofl"
++  for p in $(echo "$PATH" | tr ':' ' '); do
++    [ -d "$p" ] || continue
++    for f in "$p"/*; do b=${f##*/}; [ "$b" = flock ] && continue; [ -e "$PROJECT/nofl/$b" ] || ln -s "$f" "$PROJECT/nofl/$b" 2>/dev/null || true; done
++  done
++  PATH="$PROJECT/nofl" run "$DK_ROOT/bin/dk-task-close"; [ "$status" -eq 0 ]   # 絕對路徑：連結過來的 bin 找不到 ../lib
++  grep -qE '^[^ ]+ merge-lock unavailable$' "$d/process.md"
++  [[ "$output" == *"flock"* ]]
++}
++@test "queue AC3: 兩個任務先後結案，第二個接到第一個的合併、測試綠後合併" {
++  test_cmd true
++  d2=$(WORKTREE_PATH="$PROJECT/.worktrees/pay" fixture_task pay 付款)
++  echo pay > "$PROJECT/.worktrees/pay/g.txt"; git -C "$PROJECT/.worktrees/pay" add g.txt
++  git -C "$PROJECT/.worktrees/pay" -c user.name=t -c user.email=t@t commit -q -m pay1
++  printf '| 2026-09-10 | 付款 | task | running | — |\n' >> "$DK_ROOT/tasks/INDEX.md"
++  : > "$d2/.panes"; echo '# r' > "$d2/report.md"; echo '# r' > "$d/report.md"
++  basename "$d" > "$DK_ROOT/.sessions/wB:p1"
++  run dk-task-close; [ "$status" -eq 0 ]
++  refute_grep -qE '^[^ ]+ main-sync' "$d/process.md"
++  basename "$d2" > "$DK_ROOT/.sessions/wB:p1"
++  run dk-task-close; [ "$status" -eq 0 ]
++  grep -qE '^[^ ]+ main-sync [0-9a-f]{7,} [0-9a-f]{7,} [0-9a-f]{7,}$' "$d2/process.md"
++  grep -qE '^[^ ]+ main-sync tests ok \(true\)$' "$d2/process.md"
++  [ -f "$PROJECT/f.txt" ]; [ -f "$PROJECT/g.txt" ]
++  git -C "$PROJECT" log --oneline -3 | grep -q 'task pay: 付款'
++}
++@test "queue AC3: 檔頭的退出碼註解有 7" {
++  sed -n 1,10p "$REPO_ROOT/.dkbo/bin/dk-task-close" | grep -qF '7 接主分支後測試紅'
++}
++
++# --- parallel AC4：--auto 的新順序、⑥⑧⑩ ---------------------------------------------
++@test "queue AC4 退回⑧: 接主分支衝突 → exit 6、恰一行 main-sync conflict、沒有 merge-conflict（預檢沒跑）" {
++  auto_fixture; test_cmd true; main_change f.txt other
++  run dk-task-close --auto; auto_declined '接主分支有衝突'
++  [ "$(grep -cE '^[^ ]+ main-sync conflict: ' "$d/process.md")" -eq 1 ]
++  refute_grep -qE '^[^ ]+ merge-conflict ' "$d/process.md"
++}
++@test "queue AC4 退回⑧: 接入後測試紅 → exit 6、原因接主分支後測試紅、merge commit 留著" {
++  auto_fixture; test_cmd false; main_change other.txt x
++  run dk-task-close --auto; auto_declined '接主分支後測試紅'
++  git -C "$PROJECT" rev-parse -q --verify 'dk/login^2' >/dev/null
++}
++@test "queue AC4 退回⑧: DK_TEST_CMD 空且需要接 → 接主分支後沒有測試" {
++  auto_fixture; main_change other.txt x
++  run dk-task-close --auto; auto_declined '接主分支後沒有測試'
++}
++@test "queue AC4 退回⑥: main-sync tests failed 之後有修復波（HEAD 等於它）→ 接主分支後測試紅過" {
++  auto_fixture; test_cmd true
++  echo '2026-09-19T10:40 main-sync tests failed (x)' >> "$d/process.md"
++  echo fix > "$WORKTREE_PATH/fix.txt"; git -C "$WORKTREE_PATH" add fix.txt
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t commit -q -m wave2
++  echo "2026-09-19T10:50 commit $(git -C "$PROJECT" rev-parse --short dk/login) wave 2" >> "$d/process.md"
++  run dk-task-close --auto; auto_declined '接主分支後測試紅過'
++  [[ "$output" != *"最後一次結波"* ]]
++}
++@test "queue AC4: ③ 不成立時主分支也動了 → 退回、不接、任務分支 HEAD 沒變" {
++  auto_fixture; test_cmd true; main_change other.txt x
++  echo '2026-09-19T10:40 review 1 verdict a: important 2' >> "$d/process.md"
++  pre=$(git -C "$PROJECT" rev-parse dk/login)
++  run dk-task-close --auto; auto_declined '波 1 的審查不是全 ok'
++  [ "$(git -C "$PROJECT" rev-parse dk/login)" = "$pre" ]
++  refute_grep -qE '^[^ ]+ main-sync' "$d/process.md"
++}
++@test "queue AC4 ⑩: commit A wave 1、main-sync A M B 且 HEAD 是 B → 過" {
++  auto_fixture
++  a=$(git -C "$PROJECT" rev-parse --short=7 dk/login)
++  echo b > "$WORKTREE_PATH/b.txt"; git -C "$WORKTREE_PATH" add b.txt
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t commit -q -m sync
++  b=$(git -C "$PROJECT" rev-parse --short=9 dk/login)
++  echo "2026-09-19T10:40 main-sync $a abcdef1 $b" >> "$d/process.md"
++  echo '2026-09-19T10:41 main-sync tests ok (x)' >> "$d/process.md"   # 沒有這一行就是「測試被中斷」，會補跑
++  run dk-task-close --auto; auto_merged
++}
++@test "queue AC4 ⑩: main-sync X M B（X 不是最後結波的 sha）→ 不過" {
++  auto_fixture
++  echo b > "$WORKTREE_PATH/b.txt"; git -C "$WORKTREE_PATH" add b.txt
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t commit -q -m sync
++  b=$(git -C "$PROJECT" rev-parse --short dk/login)
++  echo "2026-09-19T10:40 main-sync 0000000 abcdef1 $b" >> "$d/process.md"
++  run dk-task-close --auto; auto_declined '最後一次結波之後還有 commit，沒審過也沒測過'
++}
++
++# --- parallel 審查後補（reviewer-a Important 1、2、Minor 1、2）------------------------
++# 接入做完、測試跑到一半被中斷：merge commit 與三 sha 行都在，沒有 main-sync tests 行。
++interrupted_sync() {
++  local a m b
++  main_change other.txt x
++  a=$(git -C "$PROJECT" rev-parse --short dk/login); m=$(git -C "$PROJECT" rev-parse --short main)
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t merge -q --no-ff --no-edit main
++  b=$(git -C "$PROJECT" rev-parse --short dk/login)
++  echo "2026-09-19T11:00 main-sync $a $m $b" >> "$d/process.md"
++}
++not_merged() {
++  git -C "$PROJECT" log --oneline main | refute_grep -q 'task login: 使用者登入'
++  [ -d "$WORKTREE_PATH" ]; git -C "$PROJECT" rev-parse --verify -q dk/login >/dev/null
++}
++# 當測試指令用：第一次跑時在主分支上再 commit 一個檔，然後回綠。
++moving_main_cmd() {
++  cat > "$BATS_TEST_TMPDIR/mv.sh" <<S
++cd "$PROJECT" || exit 1
++[ -f late.txt ] && exit 0
++echo late > late.txt; git add late.txt; git -c user.name=t -c user.email=t@t commit -q -m late
++S
++  test_cmd "bash $BATS_TEST_TMPDIR/mv.sh"
++}
++
++@test "queue 審後: 主樹是 detached HEAD → exit 1、不合併、分支與 worktree 還在、INDEX 不變；--abandon 不受影響" {
++  echo '# r' > "$d/report.md"; git -C "$PROJECT" checkout -q --detach
++  pre=$(git -C "$PROJECT" rev-parse HEAD)
++  run dk-task-close; [ "$status" -eq 1 ]; [[ "$output" == *"detached HEAD"* ]]
++  not_merged; [ "$(git -C "$PROJECT" rev-parse HEAD)" = "$pre" ]
++  grep -Eq '\| 使用者登入 \| task \| running \|' "$DK_ROOT/tasks/INDEX.md"
++  run dk-task-close --abandon x; [ "$status" -eq 0 ]
++}
++@test "queue 審後: 接入後測試被中斷（沒有 tests 行）→ 重跑補跑測試，紅 → exit 7、主分支沒動" {
++  echo '# r' > "$d/report.md"; test_cmd false; interrupted_sync
++  run dk-task-close; [ "$status" -eq 7 ]; not_merged
++  [ "$(grep -cE '^[^ ]+ main-sync tests failed \(false\)$' "$d/process.md")" -eq 1 ]
++  [ "$(sync_line | grep -c .)" -eq 1 ]   # 沒有再接一次
++}
++@test "queue 審後: 接入後測試被中斷 → 重跑補跑測試，綠 → tests ok 且合併" {
++  echo '# r' > "$d/report.md"; test_cmd true; interrupted_sync
++  run dk-task-close; [ "$status" -eq 0 ]; [[ "$output" == *"merged "* ]]
++  [ "$(grep -cE '^[^ ]+ main-sync tests ok \(true\)$' "$d/process.md")" -eq 1 ]
++}
++@test "queue 審後: 接入後測試被中斷，--no-sync 繞不過：紅 → exit 7" {
++  echo '# r' > "$d/report.md"; test_cmd false; interrupted_sync
++  run dk-task-close --no-sync; [ "$status" -eq 7 ]; not_merged
++  grep -qE '^[^ ]+ main-sync tests failed \(false\)$' "$d/process.md"
++}
++@test "queue 審後: 之前那次接入有 tests ok、這次接入被中斷 → 舊的 ok 不算，照樣補跑" {
++  echo '# r' > "$d/report.md"; test_cmd false
++  echo '2026-09-19T10:58 main-sync 1111111 2222222 3333333' >> "$d/process.md"
++  echo '2026-09-19T10:59 main-sync tests ok (x)' >> "$d/process.md"
++  interrupted_sync
++  run dk-task-close; [ "$status" -eq 7 ]; not_merged
++}
++@test "queue 審後: 中斷後帶 --auto 重跑，補跑紅 → exit 6 接主分支後測試紅；綠 → 自動合併" {
++  auto_fixture; test_cmd false; interrupted_sync; cp "$d/process.md" "$BATS_TEST_TMPDIR/p.md"
++  run dk-task-close --auto; auto_declined '接主分支後測試紅'
++  cp "$BATS_TEST_TMPDIR/p.md" "$d/process.md"; test_cmd true   # 同一個中斷現場，換成會綠的測試
++  run dk-task-close --auto; auto_merged
++  grep -qE '^[^ ]+ main-sync tests ok \(true\)$' "$d/process.md"
++}
++@test "queue 審後: DK_TEST_CMD 空連跑兩次 --auto → 兩次都 exit 6；補上測試指令後補跑、綠了才合併" {
++  auto_fixture; main_change other.txt x
++  run dk-task-close --auto; auto_declined '接主分支後沒有測試'
++  run dk-task-close --auto; auto_declined '接主分支後沒有測試'
++  test_cmd true
++  run dk-task-close --auto; [ "$status" -eq 0 ]
++  grep -qE '^[^ ]+ main-sync tests ok \(true\)$' "$d/process.md"
++}
++@test "queue 審後: 測試中途主分支又動 → 不帶 --auto 警告後照常合併" {
++  echo '# r' > "$d/report.md"; main_change other.txt x; moving_main_cmd
++  run dk-task-close; [ "$status" -eq 0 ]
++  [[ "$output" == *"主分支又有新 commit"* ]]
++  [ -f "$PROJECT/f.txt" ]; [ -f "$PROJECT/late.txt" ]
++}
++@test "queue 審後: 測試中途主分支又動 → --auto 退回 exit 6" {
++  auto_fixture; main_change other.txt x; moving_main_cmd
++  run dk-task-close --auto; auto_declined '主分支在開工後有新 commit，合併結果沒被測過'
++}
++@test "queue 審後: 查需不需要接主分支的 git 指令失敗 → exit 1、不合併（帶不帶 --auto 都一樣）" {
++  auto_fixture; test_cmd true; main_change other.txt x
++  real=$(command -v git); mkdir -p "$BATS_TEST_TMPDIR/gitbin"
++  printf '#!/usr/bin/env bash\ncase " $* " in *" rev-list --count dk/login..HEAD "*) exit 128;; esac\nexec "%s" "$@"\n' "$real" > "$BATS_TEST_TMPDIR/gitbin/git"
++  chmod +x "$BATS_TEST_TMPDIR/gitbin/git"
++  PATH="$BATS_TEST_TMPDIR/gitbin:$PATH" run dk-task-close; [ "$status" -eq 1 ]; not_merged
++  PATH="$BATS_TEST_TMPDIR/gitbin:$PATH" run dk-task-close --auto; [ "$status" -eq 1 ]; not_merged
++}
++
++# --- parallel 複看後補（AC3 ⑤）：沒有接入記錄的 merge commit 也要有測試 ----------------
++# 接入衝突 exit 3 之後，人在 worktree 手動 merge、解完 commit（process 沒有三 sha 行）。
++hand_resolved() {
++  echo '# r' > "$d/report.md"; test_cmd true; main_change f.txt other
++  run dk-task-close; [ "$status" -eq 3 ]
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t merge -q main >/dev/null 2>&1 || true
++  echo resolved > "$WORKTREE_PATH/f.txt"; git -C "$WORKTREE_PATH" add f.txt
++  git -C "$WORKTREE_PATH" -c user.name=t -c user.email=t@t commit -q -m resolve
++}
++@test "queue 複看: 衝突 exit 3 後手動解完重跑，測試紅 → exit 7、主分支沒動（--no-sync 也一樣）" {
++  hand_resolved; test_cmd false
++  run dk-task-close; [ "$status" -eq 7 ]; not_merged
++  grep -qE '^[^ ]+ main-sync tests failed \(false\)$' "$d/process.md"
++  refute sync_line                                                       # 不補寫三 sha 行
++  run dk-task-close --no-sync; [ "$status" -eq 7 ]; not_merged
++}
++@test "queue 複看: 衝突 exit 3 後手動解完重跑，測試綠 → tests ok 且合併" {
++  hand_resolved
++  run dk-task-close; [ "$status" -eq 0 ]; [ "$(cat "$PROJECT/f.txt")" = resolved ]
++  [ "$(grep -cE '^[^ ]+ main-sync tests ok \(true\)$' "$d/process.md")" -eq 1 ]
++  refute sync_line
++}
++@test "queue 複看: 結波之後有接入的 merge commit 卻沒有三 sha 行（merge 後就被中斷）→ 補跑，紅 → exit 7" {
++  auto_fixture; test_cmd false; interrupted_sync; sed -i '/ main-sync /d' "$d/process.md"
++  run dk-task-close; [ "$status" -eq 7 ]; not_merged
++  grep -qE '^[^ ]+ main-sync tests failed \(false\)$' "$d/process.md"
++}
++@test "queue 複看: 修復波的結波 commit 就是 HEAD → 不補跑，之前的 merge commit 已由結波測過" {
++  auto_fixture; test_cmd false; interrupted_sync; sed -i '/ main-sync /d' "$d/process.md"
++  echo "2026-09-19T12:00 commit $(git -C "$PROJECT" rev-parse --short dk/login) wave 2" >> "$d/process.md"
++  run dk-task-close; [ "$status" -eq 0 ]
++  refute_grep -qE '^[^ ]+ main-sync' "$d/process.md"
++}
++@test "queue 複看: 查 merge commit 的 git 指令失敗 → exit 1、不合併" {
++  auto_fixture; test_cmd true
++  real=$(command -v git); mkdir -p "$BATS_TEST_TMPDIR/gitbin"
++  printf '#!/usr/bin/env bash\ncase " $* " in *" rev-list --merges "*) exit 128;; esac\nexec "%s" "$@"\n' "$real" > "$BATS_TEST_TMPDIR/gitbin/git"
++  chmod +x "$BATS_TEST_TMPDIR/gitbin/git"
++  PATH="$BATS_TEST_TMPDIR/gitbin:$PATH" run dk-task-close; [ "$status" -eq 1 ]; not_merged
++}
+diff --git a/tests/unit/16_brief_check.bats b/tests/unit/16_brief_check.bats
+index 8a2f141..b84bdd3 100644
+--- a/tests/unit/16_brief_check.bats
++++ b/tests/unit/16_brief_check.bats
+@@ -342,10 +342,155 @@ ac8_repo() {
+     run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+   done
+   fixture_brief "$d"; sed -i "3a 結案方式：自動合併 並關 tab   （尾註）" "$b"
+   run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 結案方式"* ]]
+   [[ "$output" == *"等人"* && "$output" == *"自動合併"* && "$output" == *"自動合併並關 tab"* ]]; [[ "$output" == *"1 FAIL"* ]]
+   fixture_brief "$d"; sed -i "3a 結案方式：" "$b"
+   run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 結案方式"* ]]
+   fixture_brief "$d"   # 舊 brief：沒有這一行，不 FAIL 也不 WARN
+   run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+ }
++
++# ── 並跑（跨任務重疊檢查）：只 WARN 不 FAIL ───────────────────────────────────────
++# other_task SHORT DISPLAY STATUS GLOBS —— 造一個別的任務：資料夾（.task.env＋只有所有權表的 brief）與 INDEX 列。
++# 不用 fixture_task：它會把 pane 綁到新任務、還會切 worktree。GLOBS 是 backend 那一列的可改欄原文。
++other_task() {
++  local od="$DK_ROOT/tasks/2026-12-01-$1"
++  mkdir -p "$od"
++  printf 'DK_SHORT="%s"\nDK_DISPLAY="%s"\n' "$1" "$2" > "$od/.task.env"
++  printf '# %s\n\n## 檔案所有權\n| 成員 | 可改 | 只讀 |\n|---|---|---|\n| backend | %s | — |\n\n## 波次表\n' "$2" "$4" > "$od/brief.md"
++  printf '| 2026-12-01 | %s | task | %s | — |\n' "${2//|/／}" "$3" >> "$DK_ROOT/tasks/INDEX.md"
++}
++@test "並跑: 兩個任務同一個非熱點檔 → WARN 列出那一對，exit 0，不印 OK 也不印「並跑：可」" {
++  other_task rival 對手任務 running 'src/api/types.ts'
++  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | src/api/types.ts | src/web/** |#' "$b"
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：src/api/types.ts↔src/api/types.ts"* ]]
++  [ "$output" != OK ]; refute_grep -q '並跑：可' <<< "$output"; refute_grep -q FAIL <<< "$output"
++}
++@test "並跑: 我方 dir/** 包住對方的檔 → WARN；對方 dir/** 包住我方的檔也是；一對一行、多對用、串起" {
++  other_task rival 對手任務 running 'src/api/x.ts, src/web/**'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：src/api/**↔src/api/x.ts、src/web/**↔src/web/**"* ]]
++  [ "$(grep -c '^WARN 並跑 rival' <<< "$output")" -eq 1 ]
++  other_task wide 寬任務 running 'tests/**'
++  run dk-brief-check; [[ "$output" == *"WARN 並跑 wide（進行中）: 與本任務重疊：tests/**↔tests/**"* ]]
++}
++@test "並跑: 熱點字面相等 → INFO（不計 WARN）、仍以 OK 收尾、印「並跑：可」" {
++  echo 'DK_HOTSPOTS="CHANGELOG.md README.md"' >> "$DK_ROOT/settings.env"
++  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | src/api/**, CHANGELOG.md | src/web/** |#' "$b"
++  other_task rival 對手任務 running 'CHANGELOG.md'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"INFO 並跑 rival（進行中）: 只重疊熱點 CHANGELOG.md（可並跑，合併時預期機械式衝突）"* ]]
++  [[ "$output" == *"並跑：可（rival（進行中））"* ]]
++  refute_grep -q '^WARN' <<< "$output"
++  [ "${lines[$((${#lines[@]}-1))]}" = OK ]
++}
++@test "並跑: 熱點被 dir/** 包住不算熱點 → WARN" {
++  echo 'DK_HOTSPOTS="docs/CHANGELOG.md"' >> "$DK_ROOT/settings.env"
++  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | docs/**, src/api/** | src/web/** |#' "$b"
++  other_task rival 對手任務 running 'docs/CHANGELOG.md'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：docs/**↔docs/CHANGELOG.md"* ]]
++  refute_grep -q '^INFO' <<< "$output"
++}
++@test "並跑: 同一個對手一對是熱點、一對不是 → 只印 WARN（每一對都列，含熱點那對），不另印 INFO" {
++  echo 'DK_HOTSPOTS="CHANGELOG.md"' >> "$DK_ROOT/settings.env"
++  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | src/api/**, CHANGELOG.md | src/web/** |#' "$b"
++  other_task rival 對手任務 running 'CHANGELOG.md, src/api/x.ts'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：src/api/**↔src/api/x.ts、CHANGELOG.md↔CHANGELOG.md"* ]]
++  refute_grep -q '^INFO 並跑 rival' <<< "$output"
++}
++@test "並跑: 對方是 planning → 標「計畫中」" {
++  other_task later 之後的任務 planning 'src/web/**'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"WARN 並跑 later（計畫中）: 與本任務重疊：src/web/**↔src/web/**"* ]]
++}
++@test "並跑: 沒有重疊 → 「並跑：可（…）」列出每個進行中任務與狀態，最後仍是 OK" {
++  other_task a 任務甲 running 'lib/a/**'; other_task b 任務乙 planning 'lib/b/**'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"並跑：可（a（進行中）、b（計畫中））"* ]]
++  [ "${lines[$((${#lines[@]}-1))]}" = OK ]
++}
++@test "並跑: 對方 INDEX 狀態是 done／abandoned 不比；INDEX 沒有那一列也不比" {
++  other_task old1 舊任務一 done 'src/api/**'; other_task old2 舊任務二 abandoned 'src/api/**'
++  mkdir -p "$DK_ROOT/tasks/2026-12-01-ghost"; printf 'DK_SHORT="ghost"\nDK_DISPLAY="沒列的任務"\n' > "$DK_ROOT/tasks/2026-12-01-ghost/.task.env"
++  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
++}
++@test "並跑: 資料夾沒有 .task.env 不算任務" {
++  other_task noenv 無環境檔 running 'src/api/**'; rm "$DK_ROOT/tasks/2026-12-01-noenv/.task.env"
++  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
++}
++@test "並跑: 自己不跟自己比（自己的 INDEX 列是 running 也一樣）" {
++  printf '| 2026-12-01 | 使用者登入 | task | running | — |\n' >> "$DK_ROOT/tasks/INDEX.md"
++  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
++  run dk-brief-check "$b"; [ "$output" = OK ]
++}
++@test "並跑: 對方 brief 缺檔或沒有所有權列 → 「讀不到所有權表」WARN（無短名括號）" {
++  other_task gone 不見的任務 running 'src/api/**'; rm "$DK_ROOT/tasks/2026-12-01-gone/brief.md"
++  other_task bare 空殼任務 planning 'src/api/**'; printf '# 空殼\n' > "$DK_ROOT/tasks/2026-12-01-bare/brief.md"
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [[ "$output" == *"WARN 並跑 gone: 讀不到所有權表，無法比對"* ]]
++  [[ "$output" == *"WARN 並跑 bare: 讀不到所有權表，無法比對"* ]]
++  refute_grep -q '並跑：可' <<< "$output"
++}
++@test "並跑: 不 source 對方的 .task.env（裡頭的指令不會被執行）、不寫任何檔" {
++  other_task rival 對手任務 running 'lib/z/**'
++  echo "touch $PROJECT/pwned" >> "$DK_ROOT/tasks/2026-12-01-rival/.task.env"
++  before=$(find "$DK_ROOT/tasks" -type f -exec md5sum {} + | sort | md5sum)
++  run dk-brief-check; [ "$status" -eq 0 ]
++  [ ! -e "$PROJECT/pwned" ]
++  [ "$(find "$DK_ROOT/tasks" -type f -exec md5sum {} + | sort | md5sum)" = "$before" ]
++}
++@test "並跑: DK_DISPLAY 含 | 時 INDEX 那一列寫成 ／ 也對得到" {
++  other_task pipe 'A|B任務' running 'src/api/**'
++  run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 並跑 pipe（進行中）"* ]]
++}
++@test "並跑: settings.env 沒有 DK_HOTSPOTS 這個鍵 → 視為空（全部算 WARN）" {
++  sed -i '/^DK_HOTSPOTS=/d' "$DK_ROOT/settings.env"
++  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | CHANGELOG.md | src/web/** |#' "$b"
++  other_task rival 對手任務 running 'CHANGELOG.md'
++  run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 並跑 rival（進行中）: 與本任務重疊：CHANGELOG.md↔CHANGELOG.md"* ]]
++}
++@test "並跑: 多 repo 前綴不同不算重疊，前綴相同才算" {
++  setup_multirepo; rm "$d/.repos"   # 計畫階段（還沒有 .repos）：repo 名字取自 DK_REPOS
++  sed -i -e 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | api:src/x.ts | api:src/web/** |#' \
++         -e 's#^| frontend-cart | src/web/\*\* | src/api/types.ts |$#| frontend-cart | shared:lib/** | api:src/api/types.ts |#' \
++         -e 's#^| qa | tests/\*\* | — |$#| qa | shared:tests/** | — |#' "$b"
++  other_task rival 對手任務 running 'shared:src/x.ts, main:lib/a/**'
++  run dk-brief-check; [ "$status" -eq 0 ]
++  refute_grep -q '^WARN 並跑' <<< "$output"; [[ "$output" == *"並跑：可（rival（進行中））"* ]]
++  other_task rival2 對手二 running 'api:src/x.ts'
++  run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 並跑 rival2（進行中）: 與本任務重疊：api:src/x.ts↔api:src/x.ts"* ]]
++}
++@test "夾具: 來源 repo 的 HEAD 裡 commit 了一個 running 的任務，setup_project 之後 dk-brief-check 仍是 OK" {
++  src=$(mktemp -d)
++  cp -r "$REPO_ROOT/.dkbo" "$src/.dkbo"; rm -rf "$src"/.dkbo/tasks/2026-*; : > "$src/.dkbo/.sessions/.gitkeep"
++  mkdir -p "$src/tests"; cp -r "$REPO_ROOT/tests/stub" "$src/tests/stub"
++  printf '| 日期 | 名稱 | 型態 | 狀態 | 一句結論 |\n|---|---|---|---|---|\n| 2026-12-01 | 進行中的任務 | task | running | — |\n| 2026-12-02 | 規劃中的任務 | task | planning | — |\n| 2026-12-03 | 沒有資料夾的任務 | task | running | — |\n' > "$src/.dkbo/tasks/INDEX.md"
++  for t in 2026-12-01-live:進行中的任務 2026-12-02-plan:規劃中的任務; do
++    mkdir -p "$src/.dkbo/tasks/${t%%:*}"
++    printf 'DK_SHORT="x"\nDK_DISPLAY="%s"\n' "${t#*:}" > "$src/.dkbo/tasks/${t%%:*}/.task.env"
++    printf '## 檔案所有權\n| 成員 | 可改 | 只讀 |\n|---|---|---|\n| backend | src/api/** | — |\n' > "$src/.dkbo/tasks/${t%%:*}/brief.md"
++  done
++  git -C "$src" init -q; git -C "$src" add -A; git -C "$src" -c user.name=t -c user.email=t@t commit -q -m base
++  teardown_project
++  REPO_ROOT="$src" setup_project
++  [ ! -e "$DK_ROOT/tasks/2026-12-01-live" ]; [ ! -e "$DK_ROOT/tasks/2026-12-02-plan" ]
++  grep -q '進行中的任務' "$DK_ROOT/tasks/INDEX.md"      # INDEX 列不動：夾具的 INDEX 可能有沒有資料夾的 planning／running 列
++  d=$(fixture_task login 使用者登入); fixture_brief "$d"
++  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
++  rm -rf "$src"
++}
++@test "夾具: 已完成（done）的任務資料夾照樣帶進夾具" {
++  src=$(mktemp -d)
++  cp -r "$REPO_ROOT/.dkbo" "$src/.dkbo"; rm -rf "$src"/.dkbo/tasks/2026-*
++  mkdir -p "$src/tests"; cp -r "$REPO_ROOT/tests/stub" "$src/tests/stub"
++  printf '| 日期 | 名稱 | 型態 | 狀態 | 一句結論 |\n|---|---|---|---|---|\n| 2026-12-01 | 做完的任務 | task | done | merged abc |\n' > "$src/.dkbo/tasks/INDEX.md"
++  mkdir -p "$src/.dkbo/tasks/2026-12-01-fin"; printf 'DK_SHORT="fin"\nDK_DISPLAY="做完的任務"\n' > "$src/.dkbo/tasks/2026-12-01-fin/.task.env"
++  git -C "$src" init -q; git -C "$src" add -A; git -C "$src" -c user.name=t -c user.email=t@t commit -q -m base
++  teardown_project
++  REPO_ROOT="$src" setup_project
++  [ -f "$DK_ROOT/tasks/2026-12-01-fin/.task.env" ]
++  rm -rf "$src"
++}
+diff --git a/tests/unit/22_ownership.bats b/tests/unit/22_ownership.bats
+index 6980567..6214286 100644
+--- a/tests/unit/22_ownership.bats
++++ b/tests/unit/22_ownership.bats
+@@ -104,10 +104,85 @@ teardown() { teardown_project; }
+   run dk_owned "$b" backend 'src/a/y'; [ "$status" -eq 1 ]
+ }
+ 
+ @test "rest AC6: 所有權段之前的表格第一格等於成員名也不算（誘餌）" {
+   b="$d/brief.md"
+   sed -i 's#^登入 API 與表單。$#&\n\n| 成員 | 備註 |\n|---|---|\n| backend | bait/** |#' "$b"
+   grep -qx '| backend | bait/\*\* |' "$b"
+   run dk_owned "$b" backend 'bait/x'; [ "$status" -eq 1 ]
+   run dk_owned "$b" backend 'src/api/login.ts'; [ "$status" -eq 0 ]
+ }
++
++# ── dk_glob_overlap G1 G2（並跑 AC1）：任務內與跨任務共用的重疊判定，0＝重疊 ──────────
++@test "並跑 AC1: dk_glob_overlap 字面相等 → 重疊" {
++  run dk_glob_overlap src/a.ts src/a.ts; [ "$status" -eq 0 ]
++  run dk_glob_overlap 'src/api/**' 'src/api/**'; [ "$status" -eq 0 ]
++}
++@test "並跑 AC1: dk_glob_overlap dir/** 包住另一條（兩個方向都算，含目錄本身）" {
++  run dk_glob_overlap 'src/**' src/api/login.ts; [ "$status" -eq 0 ]
++  run dk_glob_overlap src/api/login.ts 'src/**'; [ "$status" -eq 0 ]
++  run dk_glob_overlap 'src/**' 'src/api/**'; [ "$status" -eq 0 ]
++  run dk_glob_overlap 'src/api/**' 'src/**'; [ "$status" -eq 0 ]
++  run dk_glob_overlap 'src/api/**' src/api; [ "$status" -eq 0 ]
++}
++@test "並跑 AC1: dk_glob_overlap 不重疊 → 非零（兄弟目錄、同前綴不同目錄名、不同檔）" {
++  run dk_glob_overlap 'src/api/**' 'src/web/**'; [ "$status" -eq 1 ]
++  run dk_glob_overlap 'src/api/**' 'src/api2/x.ts'; [ "$status" -eq 1 ]
++  run dk_glob_overlap src/a.ts src/b.ts; [ "$status" -eq 1 ]
++}
++@test "並跑 AC1: dk_glob_overlap 多 repo 前綴不同不算重疊，前綴相同照常比" {
++  run dk_glob_overlap 'api:src/**' 'web:src/**'; [ "$status" -eq 1 ]
++  run dk_glob_overlap 'api:src/x.ts' 'web:src/x.ts'; [ "$status" -eq 1 ]
++  run dk_glob_overlap 'api:src/**' 'api:src/x.ts'; [ "$status" -eq 0 ]
++  run dk_glob_overlap 'api:src/x.ts' 'src/x.ts'; [ "$status" -eq 1 ]
++}
++
++# ── changes_text <任務資料夾名> <錨字>（tests/helpers.bash；共用契約「測試 helper changes_text」）──────
++changes_fake_root() { # 在暫存目錄造一個假 REPO_ROOT，帶一份有三個版本節的 CHANGELOG.md
++  REPO_ROOT=$(mktemp -d); mkdir -p "$REPO_ROOT/changes"
++  cat > "$REPO_ROOT/CHANGELOG.md" <<'C'
++# Changelog
++
++## Unreleased
++- feat(anchor): 還沒出版的條目，不算版本節
++
++## 0.3.0 — 2026-12-03
++- feat(anchor): 第三版
++- 測試：30 bats（+10；x）
++
++## 0.2.0 — 2026-12-02
++- fix(other): 沒有錨字
++- 測試：20 bats（+10；x）
++
++## 0.1.0 — 2026-12-01
++- feat(anchor): 第一版（最舊）
++- 測試：10 bats（+10；x）
++C
++}
++@test "並跑 AC1: changes_text 小檔存在 → 印它的全文（優先於 CHANGELOG）" {
++  changes_fake_root
++  printf -- '- feat(anchor): 小檔條目\n  - 子條目\n- 測試：+3（a 3）\n' > "$REPO_ROOT/changes/2026-12-20-x.md"
++  run changes_text 2026-12-20-x 'feat(anchor)'; [ "$status" -eq 0 ]
++  [ "$output" = "$(cat "$REPO_ROOT/changes/2026-12-20-x.md")" ]
++  rm -rf "$REPO_ROOT"
++}
++@test "並跑 AC1: changes_text 沒有小檔 → 印 CHANGELOG 裡含錨字的版本節中最舊（最下面）的那一節，不含 Unreleased" {
++  changes_fake_root
++  run changes_text 2026-12-20-x 'feat(anchor)'; [ "$status" -eq 0 ]
++  [[ "$output" == "## 0.1.0 — 2026-12-01"* ]]; [[ "$output" == *"第一版（最舊）"* ]]
++  [[ "$output" != *"第三版"* ]]; [[ "$output" != *"還沒出版"* ]]; [[ "$output" != *"## 0.2.0"* ]]
++  rm -rf "$REPO_ROOT"
++}
++@test "並跑 AC1: changes_text 錨字只在一個版本節裡 → 印那一節；都沒有 → 非零、不印" {
++  changes_fake_root
++  run changes_text 2026-12-20-x 'fix(other)'; [ "$status" -eq 0 ]; [[ "$output" == "## 0.2.0"* ]]; [[ "$output" != *"0.1.0"* ]]
++  run changes_text 2026-12-20-x '不存在的錨字'; [ "$status" -ne 0 ]; [ -z "$output" ]
++  run changes_text 2026-12-20-x 'Unreleased 才有'; [ "$status" -ne 0 ]; [ -z "$output" ]
++  rm -rf "$REPO_ROOT"
++}
++@test "並跑 AC1: changes_text 錨字照字面比（含括號與點），CHANGELOG.md 不存在也非零" {
++  changes_fake_root
++  run changes_text 2026-12-20-x 'feat(anchor).'; [ "$status" -ne 0 ]
++  run changes_text 2026-12-20-x 'fea.(anchor)'; [ "$status" -ne 0 ]
++  rm "$REPO_ROOT/CHANGELOG.md"; run changes_text 2026-12-20-x 'feat(anchor)'; [ "$status" -ne 0 ]; [ -z "$output" ]
++  rm -rf "$REPO_ROOT"
++}
+diff --git a/tests/unit/23_leader_kind.bats b/tests/unit/23_leader_kind.bats
+index 738fd42..b9e81d7 100644
+--- a/tests/unit/23_leader_kind.bats
++++ b/tests/unit/23_leader_kind.bats
+@@ -31,20 +31,29 @@ teardown() { teardown_project; }
+ @test "init skill asks for the leader kind" {
+   grep -q 'DK_LEADER_KIND' "$DK_ROOT/skills/init/SKILL.md"
+ }
+ 
+ @test "the three READMEs state the leader CLI is selectable" {
+   for f in README.md README.en.md .dkbo/README.md; do grep -q 'DK_LEADER_KIND' "$REPO_ROOT/$f"; done
+ }
+ 
+ @test "settings.env 有整波逾時這個鍵" {
+   grep -q '^DK_WAVE_TIMEOUT_MIN=' "$DK_ROOT/settings.env"
+-  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 12 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE
++  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 13 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS
+ }
+ @test "dk_settings provides and exports DK_REVIEW_TIER, defaulting to L" {
+   rm -f "$DK_ROOT/settings.env"
+   run bash -c '. "$DK_ROOT/lib/common.sh"; dk_settings 2>/dev/null; env | grep "^DK_REVIEW_TIER="'
+   [ "$status" -eq 0 ]; [ "$output" = "DK_REVIEW_TIER=L" ]
+ }
+ @test "settings.env ships DK_REVIEW_TIER as the eighth key" {
+   grep -q '^DK_REVIEW_TIER=' "$DK_ROOT/settings.env"
+ }
++
++@test "並跑 AC2: DK_HOTSPOTS —— 本倉 settings.env 設熱點清單，seed 是空字串加一句註解" {
++  grep -q '^DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats"' "$REPO_ROOT/.dkbo/settings.env"
++  seed="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
++  grep -q '^DK_HOTSPOTS=""' "$seed"
++  line=$(grep '^DK_HOTSPOTS=' "$seed")
++  [[ "$line" == *"#"* ]]; [[ "$line" == *"空白分隔"* ]]; [[ "$line" == *"CHANGELOG.md locales/*.json"* ]]; [[ "$line" == *"WARN"* && "$line" == *"INFO"* ]]
++  [ "$(grep -c '^DK_HOTSPOTS=' "$seed")" -eq 1 ]
++}
+diff --git a/tests/unit/25_docs_parallel.bats b/tests/unit/25_docs_parallel.bats
+new file mode 100644
+index 0000000..4b70e24
+--- /dev/null
++++ b/tests/unit/25_docs_parallel.bats
+@@ -0,0 +1,86 @@
++load ../helpers
++setup() { setup_project; }
++teardown() { teardown_project; }
++
++# 並跑任務（重疊檢查、合併佇列、CHANGELOG 小檔）的文件斷言。
++# 之後的任務也照這個慣例：新檔 25_docs_<任務短名>.bats，條目一律用 changes_text 讀，出版之後照過。
++
++@test "parallel AC6: run SKILL 寫明取鎖、接主分支、exit 7 與 main-sync blocked，且沒超過 60 行" {
++  f="$REPO_ROOT/.dkbo/skills/run/SKILL.md"
++  for w in 'exit 7' '接主分支' 'merge.lock' 'main-sync blocked'; do
++    grep -qF -- "$w" "$f" || { echo "run SKILL 缺 $w"; false; }
++  done
++  [ "$(wc -l < "$f")" -le 60 ]
++}
++
++@test "parallel AC6: plan SKILL 區分 WARN 並跑與 INFO 並跑，自動合併條件改成接主分支後測試一次就綠" {
++  f="$REPO_ROOT/.dkbo/skills/plan/SKILL.md"
++  for w in 'WARN 並跑' 'INFO 並跑' '接主分支後測試一次就綠'; do
++    grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }
++  done
++  refute_grep -qF '開工後主分支沒動' "$f"
++  [ "$(wc -l < "$f")" -le 25 ]
++}
++
++@test "parallel AC6: .dkbo/README.md 寫合併佇列與並跑檢查的鍵、旗標、行首 token" {
++  f="$REPO_ROOT/.dkbo/README.md"
++  for w in 'DK_HOTSPOTS' 'DK_MERGE_LOCK_WAIT' '--no-sync' 'main-sync' 'rebase' 'merge.lock' 'exit 7'; do
++    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
++  done
++  refute_grep -qF '開工後主分支沒動過' "$f"
++}
++
++@test "parallel AC6: 兩份頂層 README 提到 changes/ 與 tools/changelog-release" {
++  for f in README.md README.en.md; do
++    for w in 'changes/' 'tools/changelog-release'; do
++      grep -qF -- "$w" "$REPO_ROOT/$f" || { echo "$f 缺 $w"; false; }
++    done
++  done
++}
++
++@test "parallel AC6: PROJECT.md 的 shellcheck 檔案集合含 tools/changelog-release 與 dk-guard，且沒超過 40 行" {
++  f="$REPO_ROOT/.dkbo/PROJECT.md"
++  grep -qF 'tools/changelog-release' "$f"
++  grep -qF '.dkbo/hooks/dk-guard' "$f"
++  [ "$(wc -l < "$f")" -le 40 ]
++}
++
++@test "parallel AC6: CHANGELOG 檔頭說明小檔與 tools/changelog-release，Unreleased 節不含本任務條目" {
++  head -n 6 "$REPO_ROOT/CHANGELOG.md" | grep -qF 'changes/'
++  head -n 6 "$REPO_ROOT/CHANGELOG.md" | grep -qF 'tools/changelog-release'
++  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
++  [[ "$sec" != *'feat(parallel)'* ]] || { echo "Unreleased 節不該有 feat(parallel)"; false; }
++}
++
++@test "parallel AC6: 本任務條目（小檔或出版後的版本節）含四個條目與升級提醒" {
++  txt=$(changes_text 2026-12-20-parallel 'feat(parallel)') || { echo "讀不到本任務條目"; false; }
++  for w in 'feat(parallel)' 'feat(queue)' 'docs(changelog)' '升級（並跑）' 'DK_HOTSPOTS' '尚未實跑'; do
++    [[ "$txt" == *"$w"* ]] || { echo "條目缺 $w"; false; }
++  done
++}
++
++@test "parallel AC6: 小檔還在時格式合規，恰有一條測試行" {
++  f="$REPO_ROOT/changes/2026-12-20-parallel.md"
++  [ -f "$f" ] || skip "小檔已在出版時合成"
++  bad=$(grep -vnE '^(- |  |$)' "$f" || true)
++  [ -z "$bad" ] || { echo "格式不合: $bad"; false; }
++  [ "$(grep -cE '^- 測試：\+[0-9]+（' "$f")" -eq 1 ]
++  [ "$(grep -c '^- 測試：' "$f")" -eq 1 ]
++}
++
++@test "parallel 修復: 中斷後補跑測試、detached HEAD 不結案、重跑例外與讀不到所有權表的處理" {
++  d="$REPO_ROOT/.dkbo/README.md"; r="$REPO_ROOT/.dkbo/skills/run/SKILL.md"
++  for f in "$d" "$r"; do
++    for w in '補跑' 'detached HEAD'; do
++      grep -qF -- "$w" "$f" || { echo "$f 缺 $w"; false; }
++    done
++  done
++  grep -F '照常合併並拿掉那一行' "$d" | grep -qF 'main-sync blocked' || { echo "不帶 --auto 重跑的例外沒寫"; false; }
++  grep -qF '讀不到所有權表' "$REPO_ROOT/.dkbo/skills/plan/SKILL.md" || { echo "plan SKILL 沒說讀不到所有權表怎麼處理"; false; }
++  refute_grep -qF '本倉的 CHANGELOG' "$d"
++  grep -F '| `dk-task-close` exit 3 |' "$d" | grep -qF '手動解完重跑會先補跑測試' || { echo "exit 3 那列沒寫手動解完會補跑"; false; }
++  txt=$(changes_text 2026-12-20-parallel 'feat(parallel)') || { echo "讀不到本任務條目"; false; }
++  for w in '補跑' 'detached HEAD' '手動解完重跑會先補跑測試'; do
++    [[ "$txt" == *"$w"* ]] || { echo "本任務條目缺 $w"; false; }
++  done
++}
+diff --git a/tests/unit/37_shellcheck.bats b/tests/unit/37_shellcheck.bats
+index cf155b5..818e172 100644
+--- a/tests/unit/37_shellcheck.bats
++++ b/tests/unit/37_shellcheck.bats
+@@ -1,21 +1,21 @@
+ load ../helpers
+ # shellcheck 零警告是全域約束，但過去只靠人記得另外跑。這一檔把它收進 tests/run.sh 的完整套件。
+ # 不必 setup_project：shellcheck 只讀檔，不碰 herdr、不 source common.sh。
+ setup() {
+   command -v shellcheck >/dev/null 2>&1 || skip "shellcheck 未安裝，跳過（CI 與開發機請裝）"
+ }
+ 
+ # 檔案集合只寫這一處（同全域約束那一行）。相對 REPO_ROOT 展開；沒命中的 glob 會原樣留下，
+ # 由 sc_run 交給 shellcheck 報「不存在」—— 不會靜悄悄少掃一類檔。
+ sc_targets() {
+-  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tests/run.sh )
++  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh )
+ }
+ # ②③ 共用的呼叫：零警告回 0，否則回非零並把 shellcheck 原文印出來（bats 失敗時會顯示）。
+ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
+   ( cd "$REPO_ROOT" && shellcheck "$@" )
+ }
+ 
+ @test "全域約束的檔案集合 shellcheck 零警告" {
+   local files=() f
+   while IFS= read -r f; do files+=("$f"); done < <(sc_targets)
+   [ "${#files[@]}" -gt 5 ]
+@@ -23,20 +23,21 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
+   [ "$status" -eq 0 ] || { echo "$output"; false; }
+ }
+ 
+ @test "檔案集合涵蓋 bin、lib、install.sh、kinds、hooks/dk-guard 與 tests/run.sh" {
+   local t; t=$(sc_targets)
+   echo "$t" | grep -qx '.dkbo/bin/dk-msg'
+   echo "$t" | grep -qx '.dkbo/lib/common.sh'
+   echo "$t" | grep -qx '.dkbo/install.sh'
+   echo "$t" | grep -q '^\.dkbo/kinds/.*\.sh$'
+   echo "$t" | grep -qx '.dkbo/hooks/dk-guard'
++  echo "$t" | grep -qx 'tools/changelog-release'
+   echo "$t" | grep -qx 'tests/run.sh'
+ }
+ 
+ @test "自我驗證：同一個 sc_run 對含 SC2086（未加引號的 \$x）的腳本回非零、印出原文" {
+   local t; t=$(mktemp)
+   printf '#!/usr/bin/env bash\nx="a b"\necho $x\n' > "$t"
+   run sc_run "$t"
+   rm -f "$t"
+   [ "$status" -ne 0 ]
+   [[ "$output" == *SC2086* ]]
+diff --git a/tests/unit/42_changelog_release.bats b/tests/unit/42_changelog_release.bats
+new file mode 100644
+index 0000000..f4d707b
+--- /dev/null
++++ b/tests/unit/42_changelog_release.bats
+@@ -0,0 +1,238 @@
++load ../helpers
++# tools/changelog-release 的行為測試。全程在暫存目錄造假 repo（CHANGELOG.md、changes/、.dkbo/VERSION、
++# tests/unit/），把腳本 cp 進假 repo 的 tools/ 跑 —— 腳本以自身位置推 repo 根，不碰真的 CHANGELOG 與 changes/。
++# 不需要 setup_project：不碰 herdr、不 source common.sh。
++TOOL_SRC="$REPO_ROOT/tools/changelog-release"
++
++setup() {
++  T="$(mktemp -d)"; O="$(mktemp -d)"
++  mkdir -p "$T/tools" "$T/changes" "$T/tests/unit" "$T/.dkbo"
++  cp "$TOOL_SRC" "$T/tools/changelog-release"
++  chmod +x "$T/tools/changelog-release"
++  printf '0.22.0\n' > "$T/.dkbo/VERSION"
++  printf '%s\n' '小檔格式說明（不參與合成）' > "$T/changes/README.md"
++}
++teardown() { rm -rf "$T" "$O"; }
++
++# 整個假 repo 的檔案指紋：錯誤路徑要證明「不改任何檔」，比 cmp 單一檔更嚴。
++snap() { ( cd "$T" && find . -type f -exec cksum {} + | LC_ALL=C sort ); }
++# 跑腳本：stdout 進 $O/out、stderr 進 $O/err、退出碼進 $rc（不在 bats 的 run 裡，才分得開兩個流）。
++rel() { rc=0; "$T/tools/changelog-release" "$@" > "$O/out" 2> "$O/err" || rc=$?; }
++# 兩個版本節（0.21.0 的測試行 806、0.20.0 的 800）加一個 Unreleased 節。Unreleased 自帶一條舊的測試行，合成時要被丟掉。
++mk_changelog() { # [no-unreleased]
++  {
++    printf '%s\n' '# Changelog' '' '新條目寫進 changes/，出版時合成。' ''
++    if [ "${1:-}" != no-unreleased ]; then
++      printf '%s\n' '## Unreleased' '' \
++        '- feat(a): 甲' '  - 子條目' '- 測試：999 bats（+1；舊的、要被丟掉）' ''
++    fi
++    printf '%s\n' '## 0.21.0 — 2026-10-24' '' '- feat(layout): x' '- 測試：806 bats（+6；x 1）' '' \
++      '## 0.20.0 — 2026-10-04' '' '- 測試：800 bats（+1；y）'
++  } > "$T/CHANGELOG.md"
++}
++mk_small() { # 檔名 內容行…
++  local f="$1"; shift; printf '%s\n' "$@" > "$T/changes/$f"
++}
++mk_two_smalls() {
++  mk_small 2026-12-21-chore-foo.md '- fix(foo): 修' '- 測試：+3（11_chore 3）'
++  mk_small 2026-12-20-parallel.md '- feat(parallel): 並跑' '  - 細節' '- 測試：+37（42_x 12、16_y 25）'
++}
++
++@test "兩個小檔加 Unreleased 合成：整份 CHANGELOG 逐字等於預期（排序、測試行、差值）" {
++  mk_changelog; mk_two_smalls
++  rel 0.22.0 --tests 850 --date 2026-12-25
++  [ "$rc" -eq 0 ] || { cat "$O/err"; false; }
++  cat > "$O/expected" <<'EOF'
++# Changelog
++
++新條目寫進 changes/，出版時合成。
++
++## 0.22.0 — 2026-12-25
++
++- feat(a): 甲
++  - 子條目
++- feat(parallel): 並跑
++  - 細節
++- fix(foo): 修
++- 測試：850 bats（+44；parallel +37：42_x 12、16_y 25；chore-foo +3：11_chore 3）
++
++## 0.21.0 — 2026-10-24
++
++- feat(layout): x
++- 測試：806 bats（+6；x 1）
++
++## 0.20.0 — 2026-10-04
++
++- 測試：800 bats（+1；y）
++EOF
++  diff "$O/expected" "$T/CHANGELOG.md"
++}
++
++@test "合成後：小檔刪掉、README 留著、Unreleased 不見、新節是標題之後第一個 ## 節" {
++  mk_changelog; mk_two_smalls
++  rel 0.22.0 --tests 850 --date 2026-12-25
++  [ "$rc" -eq 0 ]
++  [ -f "$T/changes/README.md" ]
++  [ -z "$(ls "$T/changes" | grep -v '^README.md$' || true)" ]
++  refute_grep -q '^## Unreleased' "$T/CHANGELOG.md"
++  [ "$(grep -m1 '^## ' "$T/CHANGELOG.md")" = '## 0.22.0 — 2026-12-25' ]
++  [ "$(grep -m1 '^#' "$T/CHANGELOG.md")" = '# Changelog' ]
++  [ "$(grep -c '^## ' "$T/CHANGELOG.md")" -eq 3 ]
++}
++
++@test "沒有 Unreleased 節、只有小檔也行" {
++  mk_changelog no-unreleased; mk_two_smalls
++  rel 0.22.0 --tests 850 --date 2026-12-25
++  [ "$rc" -eq 0 ] || { cat "$O/err"; false; }
++  sec=$(awk '/^## /{n++} n==1' "$T/CHANGELOG.md")
++  [[ "$sec" == '## 0.22.0 — 2026-12-25'* ]]
++  [[ "$sec" == *'- feat(parallel): 並跑'* ]]
++  [[ "$sec" == *'- 測試：850 bats（+44；parallel +37：'* ]]
++}
++
++@test "只有 Unreleased、沒有任何小檔也行；沒有小檔測試行寫『無小檔測試明細』" {
++  mk_changelog
++  rel 0.22.0 --tests 810 --date 2026-12-25
++  [ "$rc" -eq 0 ] || { cat "$O/err"; false; }
++  grep -qxF -- '- 測試：810 bats（+4；無小檔測試明細）' "$T/CHANGELOG.md"
++  grep -qxF -- '- feat(a): 甲' "$T/CHANGELOG.md"
++  refute_grep -qF '舊的、要被丟掉' "$T/CHANGELOG.md"
++}
++
++@test "小檔沒有測試行時：只列有測試行的小檔；全沒有就寫無小檔測試明細" {
++  mk_changelog; mk_small 2026-12-20-nodoc.md '- docs(x): 只有文件'
++  rel 0.22.0 --tests 806 --date 2026-12-25
++  [ "$rc" -eq 0 ]
++  grep -qxF -- '- 測試：806 bats（+0；無小檔測試明細）' "$T/CHANGELOG.md"
++  grep -qxF -- '- docs(x): 只有文件' "$T/CHANGELOG.md"
++}
++
++@test "21_version 的兩條判定式在合成後的假 repo 上成立（有與沒有小檔測試行）" {
++  local variant
++  for variant in with without; do
++    rm -rf "$T/changes"; mkdir -p "$T/changes"
++    printf '%s\n' x > "$T/changes/README.md"
++    mk_changelog
++    if [ "$variant" = with ]; then mk_two_smalls; else mk_small 2026-12-20-nodoc.md '- docs(x): 只有文件'; fi
++    rel 0.22.0 --tests 850 --date 2026-12-25
++    [ "$rc" -eq 0 ]
++    v=$(tr -d '[:space:]' < "$T/.dkbo/VERSION")
++    top=$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$T/CHANGELOG.md" | awk '{print $2}')
++    [ "$top" = "$v" ] || { echo "[$variant] 最新節 $top != $v"; false; }
++    sec=$(awk '/^## [0-9]/{n++} n==1' "$T/CHANGELOG.md")
++    grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+；' <<< "$sec" || { echo "[$variant] 首節測試行形狀不對"; false; }
++  done
++}
++
++@test "日期預設今天" {
++  mk_changelog; mk_two_smalls
++  rel 0.22.0 --tests 850
++  [ "$rc" -eq 0 ]
++  [ "$(grep -m1 '^## ' "$T/CHANGELOG.md")" = "## 0.22.0 — $(date +%Y-%m-%d)" ]
++}
++
++@test "--dry-run：整份合成結果印到 stdout，不改任何檔、不刪小檔；內容與真跑一致" {
++  mk_changelog; mk_two_smalls
++  before=$(snap)
++  rel 0.22.0 --tests 850 --date 2026-12-25 --dry-run
++  [ "$rc" -eq 0 ]
++  [ "$(snap)" = "$before" ]
++  cp "$O/out" "$O/dry"
++  grep -qxF '## 0.22.0 — 2026-12-25' "$O/dry"
++  rel 0.22.0 --tests 850 --date 2026-12-25
++  [ "$rc" -eq 0 ]
++  cmp "$O/dry" "$T/CHANGELOG.md"
++}
++
++# ── 錯誤：一律 exit 1、不改任何檔 ───────────────────────────────────────────
++err_case() { # 描述用的 stderr 關鍵字 腳本參數…
++  local want="$1"; shift
++  before=$(snap)
++  rel "$@"
++  [ "$rc" -eq 1 ] || { echo "預期 exit 1，實際 $rc"; cat "$O/err"; false; }
++  [ "$(snap)" = "$before" ] || { echo "出錯卻改了檔"; false; }
++  grep -qF -- "$want" "$O/err" || { echo "stderr 沒有「$want」："; cat "$O/err"; false; }
++}
++
++@test "錯誤：.dkbo/VERSION 不等於 <版本>" {
++  mk_changelog; mk_two_smalls
++  err_case '0.22.0' 0.23.0 --tests 850
++}
++@test "錯誤：CHANGELOG 已有 ## <版本> 節" {
++  mk_changelog; mk_two_smalls; printf '0.21.0\n' > "$T/.dkbo/VERSION"
++  err_case '0.21.0' 0.21.0 --tests 850
++}
++@test "錯誤：--tests 缺" {
++  mk_changelog; mk_two_smalls
++  err_case '--tests' 0.22.0
++}
++@test "錯誤：--tests 不是整數" {
++  mk_changelog; mk_two_smalls
++  err_case '--tests' 0.22.0 --tests 85x
++  err_case '--tests' 0.22.0 --tests ''
++}
++@test "錯誤：--tests 小於上一版（差值會是負的，21_version 的形狀就破了）" {
++  mk_changelog; mk_two_smalls
++  err_case '806' 0.22.0 --tests 800
++}
++@test "錯誤：找不到上一個版本節的測試行" {
++  mk_changelog; mk_two_smalls
++  sed -i '/^- 測試：806 bats/d' "$T/CHANGELOG.md"
++  err_case '測試' 0.22.0 --tests 850
++}
++@test "錯誤：沒有任何 Unreleased 條目也沒有任何小檔" {
++  mk_changelog no-unreleased
++  err_case '沒有' 0.22.0 --tests 850
++  mk_changelog   # Unreleased 只剩測試行也算沒有條目
++  sed -i '/^- feat(a)/d; /^  - 子條目/d' "$T/CHANGELOG.md"
++  err_case '沒有' 0.22.0 --tests 850
++}
++@test "錯誤：小檔有 - 與兩格縮排以外的非空行（印出檔名與行號）" {
++  mk_changelog
++  mk_small 2026-12-20-bad.md '- feat(x): 好' '' '沒有橫線的一行'
++  err_case '2026-12-20-bad.md:3' 0.22.0 --tests 850
++  mk_small 2026-12-20-bad.md '- feat(x): 好' ' - 只縮一格'
++  err_case '2026-12-20-bad.md:2' 0.22.0 --tests 850
++  mk_small 2026-12-20-bad.md '## 標題不行'
++  err_case '2026-12-20-bad.md:1' 0.22.0 --tests 850
++}
++@test "錯誤：小檔有兩條以上的測試行" {
++  mk_changelog
++  mk_small 2026-12-20-two.md '- feat(x): 好' '- 測試：+1（a 1）' '- 測試：+2（b 2）'
++  err_case '2026-12-20-two.md' 0.22.0 --tests 850
++}
++@test "錯誤：小檔的測試行沒有 +<M>" {
++  mk_changelog
++  mk_small 2026-12-20-nom.md '- feat(x): 好' '- 測試：很多（a 1）'
++  err_case '2026-12-20-nom.md' 0.22.0 --tests 850
++}
++@test "錯誤：缺版本、未知旗標、--date 形狀不對" {
++  mk_changelog; mk_two_smalls
++  err_case '用法' --tests 850
++  err_case '--bogus' 0.22.0 --tests 850 --bogus
++  err_case '--date' 0.22.0 --tests 850 --date 2026/12/25
++}
++
++# ── stderr 提醒：用 /^## Unreleased/ 取節的測試 ────────────────────────────
++@test "stderr 提醒列出用 /^## Unreleased/ 取節的 bats 檔：行（排除 42 自己、不含沒用到的檔）" {
++  mk_changelog; mk_two_smalls
++  printf '%s\n' '@test "a" {' '  true' "  sec=\$(awk '/^## Unreleased/{f=1;next} f' CHANGELOG.md)" '}' > "$T/tests/unit/50_docs.bats"
++  printf '%s\n' "awk '/^## Unreleased/{f=1}'" > "$T/tests/unit/42_changelog_release.bats"
++  printf '%s\n' '@test "b" { true; }' > "$T/tests/unit/51_other.bats"
++  rel 0.22.0 --tests 850 --date 2026-12-25
++  [ "$rc" -eq 0 ]
++  grep -qF 'tests/unit/50_docs.bats:3' "$O/err" || { cat "$O/err"; false; }
++  refute_grep -qF '42_changelog_release.bats' "$O/err"
++  refute_grep -qF '51_other.bats' "$O/err"
++}
++@test "stderr 提醒在 --dry-run 也印；沒有這類測試就不印" {
++  mk_changelog; mk_two_smalls
++  printf '%s\n' "awk '/^## Unreleased/{f=1}'" > "$T/tests/unit/50_docs.bats"
++  rel 0.22.0 --tests 850 --date 2026-12-25 --dry-run
++  [ "$rc" -eq 0 ]
++  grep -qF 'tests/unit/50_docs.bats:1' "$O/err"
++  rm "$T/tests/unit/50_docs.bats"
++  rel 0.22.0 --tests 850 --date 2026-12-25 --dry-run
++  [ "$rc" -eq 0 ]
++  [ ! -s "$O/err" ] || { echo "沒有這類測試卻有 stderr："; cat "$O/err"; false; }
++}
+diff --git a/tools/changelog-release b/tools/changelog-release
+new file mode 100755
+index 0000000..a320c73
+--- /dev/null
++++ b/tools/changelog-release
+@@ -0,0 +1,141 @@
++#!/usr/bin/env bash
++# tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
++#
++# 把 CHANGELOG.md 的 `## Unreleased` 節（若有）與 changes/ 底下所有小檔合成一個新版本節。
++# 只動 CHANGELOG.md 與 changes/ 的小檔：不跑測試、不 commit、不打 tag、不連網。
++# repo 根取自本腳本的位置（<根>/tools/changelog-release），不吃環境變數、不看 cwd。
++#
++# 新節 `## <版本> — <日期>` 放在標題區之後、所有 `## ` 節之前；內容依序是：Unreleased 條目、
++# 各小檔（檔名排序）的條目（兩者都先去掉 `- 測試：` 行），最後一行
++#   - 測試：<N> bats（+<N 減上一版節的 N>；<短名> +<M>：<小檔測試行括號內文字>；…）
++# 沒有任何小檔測試行時寫 `（+<差值>；無小檔測試明細）`。合成後刪掉 Unreleased 節與已合成的小檔，
++# changes/README.md 保留。任何錯誤都是 exit 1，而且在寫任何檔之前就退出。--dry-run 把整份合成後的
++# CHANGELOG 印到 stdout，不寫檔、不刪檔。
++#
++# 退出碼：0 成功；1 任何錯誤（用法、版本對不上、小檔格式、…）。
++set -euo pipefail
++
++die() { echo "changelog-release: $*" >&2; exit 1; }
++USAGE='用法: tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]'
++
++ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
++CL="$ROOT/CHANGELOG.md"
++CH="$ROOT/changes"
++
++version=""; tests=""; tests_set=0; rdate=""; dry=0
++while [ $# -gt 0 ]; do
++  case "$1" in
++    --tests)   [ $# -ge 2 ] || die "--tests 需要一個整數。$USAGE"; tests="$2"; tests_set=1; shift 2 ;;
++    --date)    [ $# -ge 2 ] || die "--date 需要 YYYY-MM-DD。$USAGE"; rdate="$2"; shift 2 ;;
++    --dry-run) dry=1; shift ;;
++    -*)        die "未知旗標 $1。$USAGE" ;;
++    *)         [ -z "$version" ] || die "多餘的引數 $1。$USAGE"; version="$1"; shift ;;
++  esac
++done
++[ -n "$version" ] || die "$USAGE"
++[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "版本要寫成 x.y.z，收到 '$version'"
++[ "$tests_set" -eq 1 ] || die "缺 --tests <N>（出版後的 bats 總條數）。$USAGE"
++[[ "$tests" =~ ^[0-9]+$ ]] || die "--tests 要是整數，收到 '$tests'"
++[ -n "$rdate" ] || rdate="$(date +%Y-%m-%d)"
++[[ "$rdate" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--date 要寫成 YYYY-MM-DD，收到 '$rdate'"
++
++[ -f "$CL" ] || die "找不到 $CL"
++[ -f "$ROOT/.dkbo/VERSION" ] || die "找不到 .dkbo/VERSION"
++cur="$(tr -d '[:space:]' < "$ROOT/.dkbo/VERSION")"
++[ "$cur" = "$version" ] || die ".dkbo/VERSION 是 $cur，不等於要出版的 $version（先升 VERSION 與 README 的 VER=）"
++if grep -qE "^## $(printf '%s' "$version" | sed 's/\./\\./g')( |\$)" "$CL"; then
++  die "CHANGELOG.md 已有 ## $version 節"
++fi
++
++trim_blank() { # stdin → 去掉頭尾的空白行（中間原樣）
++  awk '{ a[NR] = $0 }
++       END { s = 1; while (s <= NR && a[s] ~ /^[[:space:]]*$/) s++
++             e = NR; while (e >= s && a[e] ~ /^[[:space:]]*$/) e--
++             for (i = s; i <= e; i++) print a[i] }'
++}
++
++# 上一個版本節（第一個 `## x.y.z`）的 `- 測試：<N> bats` 行
++prev_line="$(awk '/^## / { if (insec) exit; insec = ($0 ~ /^## [0-9]+\.[0-9]+\.[0-9]+/); next }
++                 insec && /^- 測試：[0-9]+ bats/ { print; exit }' "$CL")"
++[ -n "$prev_line" ] || die "找不到上一個版本節的「- 測試：<N> bats」行，無法算差值"
++prev_n="$(printf '%s\n' "$prev_line" | sed -E 's/^- 測試：([0-9]+) bats.*/\1/')"
++[ "$tests" -ge "$prev_n" ] || die "--tests $tests 小於上一版的 $prev_n，差值會是負的"
++diff_n=$((tests - prev_n))
++
++# Unreleased 條目（去掉測試行）
++unrel="$(awk '/^## / { f = ($0 ~ /^## Unreleased/); next } f' "$CL" | sed '/^- 測試：/d' | trim_blank)"
++
++# 小檔：changes/*.md 去掉 README.md，依檔名（C locale）排序
++files=(); nfiles=0
++while IFS= read -r f; do
++  [ -n "$f" ] || continue
++  files[nfiles]="$f"; nfiles=$((nfiles + 1))
++done < <(find "$CH" -maxdepth 1 -type f -name '*.md' ! -name README.md 2>/dev/null | LC_ALL=C sort | sed 's#.*/##')
++
++[ -n "$unrel" ] || [ "$nfiles" -gt 0 ] || die "沒有任何 Unreleased 條目，changes/ 也沒有任何小檔，沒東西可合成"
++
++entries="$unrel"
++details=""
++i=0
++while [ "$i" -lt "$nfiles" ]; do
++  f="${files[i]}"; i=$((i + 1))
++  p="$CH/$f"
++  bad="$(awk -v n="changes/$f" '!/^[[:space:]]*$/ && !/^- / && !/^  / { printf "%s:%d: %s\n", n, NR, $0 }' "$p")"
++  [ -z "$bad" ] || { printf '%s\n' "$bad" >&2; die "小檔只能有「- 」開頭的條目與兩格縮排的續行（上列行不合）"; }
++  nt="$(grep -c '^- 測試：' "$p" || true)"
++  [ "$nt" -le 1 ] || die "changes/$f 有 $nt 條「- 測試：」行，至多一條"
++  if [ "$nt" -eq 1 ]; then
++    tline="$(grep '^- 測試：' "$p")"
++    re='^- 測試：\+([0-9]+)(（(.*)）)?[[:space:]]*$'
++    [[ "$tline" =~ $re ]] || die "changes/$f 的測試行要寫成「- 測試：+<M>（<檔> <條數>、…）」，收到：$tline"
++    short="${f%.md}"
++    short="$(printf '%s' "$short" | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}-//')"
++    d="$short +${BASH_REMATCH[1]}"
++    [ -z "${BASH_REMATCH[3]}" ] || d="$d：${BASH_REMATCH[3]}"
++    details="${details:+$details；}$d"
++  fi
++  body="$(sed '/^- 測試：/d' "$p" | trim_blank)"
++  [ -z "$body" ] || entries="${entries:+$entries
++}$body"
++done
++[ -n "$details" ] || details="無小檔測試明細"
++
++new="$(mktemp)"
++trap 'rm -f "$new"' EXIT
++{
++  awk '/^## / { exit } { print }' "$CL" | trim_blank
++  echo
++  echo "## $version — $rdate"
++  echo
++  [ -z "$entries" ] || printf '%s\n' "$entries"
++  echo "- 測試：$tests bats（+$diff_n；$details）"
++  echo
++  awk '/^## / { go = 1; skip = ($0 ~ /^## Unreleased/) } go && !skip { print }' "$CL" | trim_blank
++} > "$new"
++
++if [ "$dry" -eq 1 ]; then
++  cat "$new"
++else
++  cat "$new" > "$CL"
++  i=0
++  while [ "$i" -lt "$nfiles" ]; do rm -f "$CH/${files[i]}"; i=$((i + 1)); done
++fi
++
++# 提醒：用 /^## Unreleased/ 取節的測試，出版後讀不到那一節
++hits=""
++for t in "$ROOT"/tests/unit/*.bats; do
++  [ -f "$t" ] || continue
++  b="$(basename "$t")"
++  [ "$b" != 42_changelog_release.bats ] || continue
++  while IFS= read -r ln; do
++    [ -n "$ln" ] || continue
++    hits="${hits:+$hits
++}tests/unit/$b:$ln"
++  done < <(grep -nF '/^## Unreleased/' "$t" | cut -d: -f1 || true)
++done
++if [ -n "$hits" ]; then
++  {
++    echo "提醒：下列測試用 /^## Unreleased/ 取節，出版後讀不到那一節；要在同一個出版 commit 改指新版本節，或確認斷言仍成立："
++    printf '%s\n' "$hits" | sed 's/^/  /'
++  } >&2
++fi
+
