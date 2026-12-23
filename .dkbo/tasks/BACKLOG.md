@@ -10,3 +10,8 @@
 | 2026-12-20 | brloop 整枝評議第 2 輪 Minor 1 | 舊制任務（無 round 行）verdict 後補派、未裁定就 `--recheck` 且原成員 dk-msg 送不出時，`dk_brief_members` 的條件 (3) 把補派者當成替補踢出第 1 輪（實測重現：應 `1 5 p1 p2` 印成 `1 2 p1`）；四條件同時成立才會發生 | 舊制任務第一次 `--recheck` 時先補記 `round 1 <舊成員>`，就不必再推斷 |
 | 2026-12-20 | metrics 整枝評議 Minor 4／6 | `dk-metrics` 設 `DK_KIND_LOADED=1` 依賴 `lib/review.sh` 的內部守門變數名（改名不壞功能，只會多 source 一次 kinds.sh）；錯誤訊息是英文（與 dk-timeline 一致） | 改 review.sh 守門變數時一起改；錯誤訊息中英統一另案處理 |
 | 2026-12-23 | tierstats 整枝評議 Minor 5 | `dk-process`、`dk-metrics` 有變數名直接接全形字（`$hint；`、`$g_timp（`），bash 3.2 某些 locale 可能併進變數名（推測，未驗；倉內既有同樣寫法） | 有 bash 3.2 環境時實測，成立就全倉改 `${var}` |
+| 2026-12-23 | minorfix 整枝評議 Minor 2 與疑慮 | `dk-metrics` 在 `dk-timeline` 失敗時會跑它兩次，`--all` 用不到錯誤訊息也多付一次（唯讀，不影響結果）；`testred` 靠字樣判斷，測試指令文字同時含 ` failed (` 與 `, forced)` 而全綠時會誤判成紅 | 下次動 dk-metrics 時順手改 |
+| 2026-12-23 | minorfix3 整枝評議 Minor 1 | `dk-watch` 輪詢與訂閱都在對方記 `notified` 之前讀過標記時，會各通知一次審批、各記一行 `blocked`（讀碼推論，未實測） | 比照 `task_block_clear` 用 `mv` 認領通知權 |
+| 2026-12-23 | minorfix3 整枝評議 Minor 2 | `dk-spawn` 的 `--report`、`--tier`、`--kind` 放最後又漏了值時 exit 1 而沒有訊息（讀碼推論） | 比照 `--model` 補「要帶值」的錯誤訊息 |
+| 2026-12-23 | minorfix3 計畫審查 r2 Minor 1 | `dk-resume` 提示補派 reviewer 時若沒帶 `--kinds <k>`，會照預設清單派，只壞一位時可能多派人 | 先確認現行提示有沒有帶；沒有就取該 agent 最後一條 `model` 行的 kind 補上 |
+| 2026-12-23 | 自動修 issue 收尾時實測 | 對已結案的任務跑 `dk-resume <任務>` 會重啟守望、改寫已 commit 的 `.task.env`、在 `process.md` 多記四行 `watch …`／`events …`，主樹因此變髒（守望隨後自己退出） | `dk-resume` 叫回守望前先看 `.panes` 在不在（`dk-msg` 的 `wake_watch` 已有同一個判斷） |
