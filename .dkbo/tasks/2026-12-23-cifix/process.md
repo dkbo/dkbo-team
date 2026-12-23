@@ -38,3 +38,5 @@
 2026-12-24T00:28 wave-close 1 tests ok (tests/run.sh) 2 agents closed
 2026-12-24T00:28 wave 1 耗時 69m（dev 47m、審查 2m）
 2026-12-24T00:28 commit b4da780 wave 1
+2026-12-24T00:29 task-close merged 9ff3298
+2026-12-24T00:29 task tab close scheduled wC:t7
