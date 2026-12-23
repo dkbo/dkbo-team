@@ -1,0 +1,11 @@
+main	.dkbo/bin/dk-brief-review	2366282282968
+main	.dkbo/bin/dk-msg	28205608121421
+main	.dkbo/bin/dk-spawn	9606705493333
+main	.dkbo/bin/dk-task-close	7073744223468
+main	.dkbo/bin/dk-task-new	37011488564693
+main	.dkbo/bin/dk-watch	17265733643682
+main	.dkbo/tasks/BACKLOG.md	1242145486730
+main	.github/workflows/ci.yml	1694285891015
+main	changes/2026-12-23-cigreen.md	539461648882
+main	tests/unit/25_docs_policy.bats	19719117982036
+main	tests/unit/37_shellcheck.bats	37278640532982

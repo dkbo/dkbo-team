@@ -1,0 +1,8 @@
+2026-12-23T12:09 cigreen-reviewer-p1 -> leader-cigreen [DONE] brief-review: 要改 2 處，見 report
+2026-12-23T12:09 leader-cigreen [ACK]
+2026-12-23T12:10 leader-cigreen -> cigreen-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-23T12:10 cigreen-reviewer-p1 -> leader-cigreen [DONE] brief-review r2: 可以開工，見 report
+2026-12-23T12:10 leader-cigreen [ACK]
+2026-12-23T12:33 cigreen-backend -> leader-cigreen [DONE] AC1–AC6 完成：本機仿 CI tests/run.sh 1140/1140、0 skip，shellcheck 0.12.0 零警告；CI 轉綠待 push 後確認。見 state/backend.report.md
+2026-12-23T12:36 cigreen-reviewer-a -> leader-cigreen [DONE] review 波 1: Important 0 條，見 report
+2026-12-23T12:36 leader-cigreen [ACK]

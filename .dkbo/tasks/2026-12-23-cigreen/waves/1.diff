@@ -1,0 +1,458 @@
+# CI 修綠 — wave 1 since 9c9f78e — 2026-12-23T12:33
+# files changed: 11 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/bin/dk-brief-review      |  4 ++--
+ .dkbo/bin/dk-msg               |  2 +-
+ .dkbo/bin/dk-spawn             |  4 ++--
+ .dkbo/bin/dk-task-close        |  4 ++--
+ .dkbo/bin/dk-task-new          |  6 +++---
+ .dkbo/bin/dk-watch             |  4 ++--
+ .dkbo/tasks/BACKLOG.md         |  2 --
+ .github/workflows/ci.yml       |  2 +-
+ changes/2026-12-23-cigreen.md  |  3 +++
+ tests/unit/25_docs_policy.bats |  5 +++--
+ tests/unit/37_shellcheck.bats  | 17 ++++++++++++++++-
+ 11 files changed, 35 insertions(+), 18 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/bin/dk-brief-review b/.dkbo/bin/dk-brief-review
+index 3b764f8..c78ab59 100755
+--- a/.dkbo/bin/dk-brief-review
++++ b/.dkbo/bin/dk-brief-review
+@@ -84,21 +84,21 @@ spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的
+   printf '%s' "$new"
+ }
+ exec 3>&1
+ 
+ if [ "$recheck" = 0 ]; then
+   # 第 1 輪，或最後一輪還沒裁定時的輪內補派（舊制任務沒有 round 行，照舊當第 1 輪補派）
+   n=1; members=""
+   if [ -n "$rounds" ]; then
+     lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=" ${lr#* * }"
+     dec=$(dk_brief_decisions "$dir" "$n")
+-    printf '%s\n' "$dec" | grep -q '^verdict' \
++    grep -q '^verdict' <<< "$dec" \
+       && dk_die "第 $n 輪已裁定，要複看用 dk-brief-review --recheck（改完 brief、重跑 dk-brief-check 之後；同一批 reviewer 續看）"
+     alldone=1
+     for a in $members; do [ -n "$(dk_brief_conclusion "$(dk_brief_report "$dir" "$n" "$a")")" ] || alldone=0; done
+     [ "$alldone" = 0 ] \
+       || dk_die "第 $n 輪每位 reviewer 都已交出結論：先記第 $n 輪的 verdict（dk-process \"brief-review verdict p1: 要改 N 處（…）\"），要再審就 --recheck"
+   fi
+   [ -n "$kinds" ] || kinds="$DK_REVIEW_KINDS"
+   use=$(dk_review_kinds "$kinds" dk-brief-review "brief-review") || exit 1
+   # shellcheck disable=SC2086  # split kinds on purpose
+   pool_check "$(count $use)"
+@@ -106,21 +106,21 @@ if [ "$recheck" = 0 ]; then
+   new=$(spawn_new "$use" "$aliases" "$n")
+   [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+   dk_process "brief-review round $n${members}$new"
+   exit 0
+ fi
+ 
+ # --recheck：開第 N+1 輪
+ [ -n "$rounds" ] || dk_die "還沒有第 1 輪：先不帶 --recheck 跑 dk-brief-review"
+ lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=${lr#* * }
+ dec=$(dk_brief_decisions "$dir" "$n")
+-printf '%s\n' "$dec" | grep -Eq '^(verdict|skipped)' \
++grep -Eq '^(verdict|skipped)' <<< "$dec" \
+   || dk_die "第 $n 輪還沒裁定：等該輪全員交報告或確定失敗，先記一條只交代第 $n 輪 reviewer 的 dk-process \"brief-review verdict …\"，再 --recheck"
+ trend=$(dk_brief_trend "$dir")
+ # 已收斂也放行：收斂後動到必改等級的內容要再審一輪（不用雜湊判 brief 改過沒，靠領導自律）；上限只對未收斂生效
+ if [ "$converged" = 1 ]; then
+   [ "$overcap" = 0 ] || dk_die "已收斂（${trend:-沒有有效輪}），不用 --over-cap；收斂後要再審直接 --recheck"
+   echo "dk-brief-review: 已收斂，這一輪是收斂後的再審（${trend:-沒有有效輪}）" >&2
+ elif [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
+   [ "$overcap" = 1 ] || dk_die "第 $n 輪仍未收斂。$(dk_brief_cap_msg "$trend")"
+ else
+   [ "$overcap" = 0 ] || dk_die "只有 $nvalid 個有效輪，未到上限，不用 --over-cap，直接 --recheck"
+diff --git a/.dkbo/bin/dk-msg b/.dkbo/bin/dk-msg
+index 383f4e3..a801113 100755
+--- a/.dkbo/bin/dk-msg
++++ b/.dkbo/bin/dk-msg
+@@ -254,21 +254,21 @@ queue_wait() { # QUEUE — 回傳時自己已是佇列頭（最多等 DK_MSG_QUE
+         fi
+         echo "$h"; break
+       done) 9>"$q.lock")
+     # 前景還沒來得及寫下這一份的 pid（空佇列）也算還沒輪到；佇列檔整個不見（任務被收掉）就不排了
+     [ "$head" = "$$" ] && return 0
+     [ -f "$q" ] || return 0
+     [ "$waited" -ge $(( ${DK_MSG_QUEUE_SEC:-3600} * 5 )) ] && return 0
+     sleep 0.2; waited=$((waited+1))
+   done
+ }
+-# shellcheck disable=SC2317  # 只經 trap EXIT 呼叫
++# shellcheck disable=SC2317,SC2329  # 只經 trap EXIT 呼叫
+ queue_leave() { # QUEUE
+   # 只剩自己時 grep -vx 沒輸出、回 1：set -e 下不吞掉它，subshell 會在 mv 之前退出、把自己的 pid 留在佇列頭
+   ( flock -w 5 9 || true; { grep -vx "$$" "$1" 2>/dev/null || true; } > "$1.tmp"; mv "$1.tmp" "$1" ) 9>"$1.lock"
+ }
+ # 只有前景真的替它排了隊（DK_MSG_QUEUED）才進佇列。只看佇列檔在不在的話，檔一建就永遠在，
+ # dev→qa 的背景 [DONE] 與測試裡的 DK_MSG_BG=1 都會空等到 DK_MSG_QUEUE_SEC 才送（review I1）。
+ bgq=""
+ if [ -n "${DK_MSG_QUEUED:-}" ] && [ "$chore" = 0 ]; then
+   bgq="$dir/.blocked/msgq-$target"; queue_wait "$bgq"; trap 'queue_leave "$bgq"' EXIT
+ fi
+diff --git a/.dkbo/bin/dk-spawn b/.dkbo/bin/dk-spawn
+index dcf308c..48ba7ba 100755
+--- a/.dkbo/bin/dk-spawn
++++ b/.dkbo/bin/dk-spawn
+@@ -86,21 +86,21 @@ if [ -n "${DK_WORKTREE:-}" ]; then
+   if [ -n "$first_glob" ]; then
+     mrepo=$(dk_glob_split "$first_glob" | cut -f1)
+     mrepo_wt=""
+     [ -z "$mrepo" ] || mrepo_wt=$(dk_repo_field "$dir" "$mrepo" wt)
+     if [ -n "$mrepo_wt" ]; then mcwd="$mrepo_wt"; else mrepo=""; fi
+   fi
+ fi
+ 
+ upstream=""   # 只有真的被排進這一波的 review 成員要等人；reviewer 不在波次表裡，它讀的是收齊後的 diff pack
+ if [ "$group" = review ] && [ -n "${DK_WAVE:-}" ] && [ -f "$dir/brief.md" ] \
+-   && dk_brief_wave_members "$dir/brief.md" "$DK_WAVE" | sed 's/(.*//' | grep -qx "$sname"; then
++   && wm=$(dk_brief_wave_members "$dir/brief.md" "$DK_WAVE" | sed 's/(.*//') && grep -qx "$sname" <<< "$wm"; then
+   upstream=$(dk_brief_wave_upstream "$dir/brief.md" "$DK_WAVE" | tr '\n' ' ' | sed 's/ *$//')
+ fi
+ 
+ if [ "$resume" = 1 ]; then
+   old=$(awk -v a="$agent" '$1==a{print $2}' "$dir/.panes" | tail -1 || true)
+   if [ -n "$old" ]; then
+     herdr pane close "$old" >/dev/null 2>&1 </dev/null || true
+     mkdir -p "$dir/.blocked"   # 改寫 .panes 一律拿 .blocked/panes.lock（與 dk-msg redispatch、dk-wave-close 同一把）
+     ( flock -w 5 9 || true
+       grep -v "^$agent " "$dir/.panes" > "$dir/.panes.tmp" || true
+@@ -166,21 +166,21 @@ fi
+ # 語義不同。員工的 state 由員工自己寫，dkbo 不碰它 —— 快照落在任務目錄，不是 state 裡。
+ mkdir -p "$dir/.blocked"
+ if [ -f "$state" ]; then cksum < "$state"; else printf ''; fi > "$dir/.blocked/$agent.spawn"
+ 
+ # 換腦袋這一步一定有 ruling，是結構保證不是事後驗:理由由呼叫端給，格式由腳本補完。
+ # 落在 pane 與 agent 真的起來之後：早落盤的話，這裡上面任何一步 dk_die 都會留下
+ # 一行「換人」的假裁定，而那次換手其實沒發生。
+ [ -z "$handoff" ] || dk_process "ruling: 換 $kind/$tier${model:+ $model}${effort:+ $effort} 接手 $agent 的修復 — $handoff — 若換人也修不好，下一輪就是 ESCALATE，代價是多一輪 pane"
+ 
+ dk_kind_load "$kind"; have=$(kind_mcp_list || true); missing=""
+-for m in $(dk_fm_list "$rf" mcp); do echo "$have" | grep -qx "$m" || missing="$missing $m"; done
++for m in $(dk_fm_list "$rf" mcp); do grep -qx "$m" <<< "$have" || missing="$missing $m"; done
+ if [ -n "$missing" ]; then echo "dk-spawn: mcp missing for $kind:$missing" >&2; dk_process "mcp-missing $agent:$missing"; fi
+ 
+ "$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
+ # 實際模型緊接在 spawn 行之後另記一行（spawn 行一字不改），dk-metrics 靠它分模型算首次通過率。
+ # $spec 是傳給 dk_kind_args 的最終值，換 kind 與 --model／--effort 覆寫都已經算進去。
+ model_mark=""
+ if [ -n "$handoff" ]; then model_mark=" handoff"; elif [ "$resume" = 1 ]; then model_mark=" resume"; fi
+ model_line="model ${DK_WAVE:--} $agent $group $kind $tier $spec$model_mark"
+ # --until working：確認提示被接受且 agent 開始跑。預設的 --wait 是等「這一輪結束」
+ # （herdr: matches idle, done or blocked），第一輪超過逾時就會被誤判成提示沒送到。
+diff --git a/.dkbo/bin/dk-task-close b/.dkbo/bin/dk-task-close
+index 6f828de..ff17563 100755
+--- a/.dkbo/bin/dk-task-close
++++ b/.dkbo/bin/dk-task-close
+@@ -142,21 +142,21 @@ auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ 
+     *) decline "沒有通過的整枝評議";;
+   esac
+   # ⑤ 審查後有改動：任何一條 review-drift 行都算，之後補的複看 verdict 不解除
+   t=$(sed -nE 's/^[^ ]+ review-drift ([0-9]+).*/\1/p' "$p" 2>/dev/null | sort -un)
+   for n in $t; do
+     decline "波 $n 審查後有改動"
+   done
+   # ⑥ 每個開過的波都有 wave-close N tests 行，且所有這種行都不含 failed、不是沒有測試
+   for n in $(printf '%s\n%s\n' "$waves" "$(sed -nE 's/^[^ ]+ wave-close ([0-9]+) tests .*/\1/p' "$p" 2>/dev/null)" | grep . | sort -un); do
+     t=$(grep -E "^[^ ]+ wave-close $n tests " "$p" 2>/dev/null || true)
+-    if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'failed|tests skipped \(no DK_TEST_CMD\)'; then
++    if [ -z "$t" ] || grep -qE 'failed|tests skipped \(no DK_TEST_CMD\)' <<< "$t"; then
+       decline "波 $n 測試紅過或沒有測試"
+     fi
+   done
+   # ⑥ 補（parallel AC4）：接主分支後紅過一次就等人，之後開修復波修好也一樣（與「紅過就退回」一致）
+   if grep -qE '^[^ ]+ main-sync tests failed' "$p" 2>/dev/null; then decline "接主分支後測試紅過"; fi
+   # ⑦ brief 的驗收標準段沒有帶【未達成】標記的 AC 行
+   if awk '/^## /{s=($0 ~ /^## 驗收標準/); next} s && /^- \[[ x]\] AC/ && index($0, "【未達成】"){f=1} END{exit !f}' "$dir/brief.md" 2>/dev/null; then
+     decline "有驗收項未達成"
+   fi
+   check_tip
+@@ -311,21 +311,21 @@ done
+ [ -n "$reason" ] || reason="（未填原因）"
+ [ "$abandon" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --auto 與 --abandon 不能同時給"
+ [ "$nosync" = 1 ] && [ "$auto" = 1 ] && dk_die "dk-task-close: --no-sync 只給人手動用，不能與 --auto 同時給"
+ [ "$nosync" = 1 ] && [ "$abandon" = 1 ] && dk_die "dk-task-close: --no-sync 與 --abandon 不能同時給"
+ if [ "$abandon" = 0 ]; then [ -f "$dir/report.md" ] || { echo "dk-task-close: write $dir/report.md first (gate 3)"; exit 1; }; fi
+ # 軟警告，不擋:一條風格意見不該卡住結案（同 dk-wave-close 的 unreported change）。
+ if [ "$abandon" = 0 ] && [ -n "$(dk_minor_lines "$dir/process.md")" ]; then
+   mn=$(dk_minor_count "$dir/process.md")
+   # 範本自己的指引行（templates/report.md 的「未完成 / 遺留」段）本身就含「Minor」三個
+   # 字，逐字比對會被它自己消掉；忽略 `（` 開頭的指引行再比對。
+-  grep -v '^（' "$dir/report.md" 2>/dev/null | grep -qi 'minor' \
++  rbody=$(grep -v '^（' "$dir/report.md" 2>/dev/null) && grep -qi 'minor' <<< "$rbody" \
+     || echo "dk-task-close: process.md 有 $mn 條 minor，但 report.md 沒提到 —— 整枝評議 triage 過的話，把沒修的寫進「未完成 / 遺留」段" >&2
+ fi
+ [ ! -s "$dir/.panes" ] || { echo "dk-task-close: live panes remain; run dk-wave-close first"; exit 1; }
+ 
+ legacy=0; if dk_legacy_task; then legacy=1; echo "dk-task-close: legacy task (no DK_BASE); removing the worktree via herdr" >&2; fi
+ cleanup() {
+   local rname rroot rwt t
+   [ -n "${DK_WATCH_PID:-}" ] && kill "$DK_WATCH_PID" 2>/dev/null || true
+   [ -n "${DK_EVENTS_PID:-}" ] && kill "$DK_EVENTS_PID" 2>/dev/null || true
+   if [ "$legacy" = 1 ]; then
+diff --git a/.dkbo/bin/dk-task-new b/.dkbo/bin/dk-task-new
+index cda4938..b6b1161 100755
+--- a/.dkbo/bin/dk-task-new
++++ b/.dkbo/bin/dk-task-new
+@@ -26,45 +26,45 @@ if [ "$gate1" = 1 ]; then
+     || dk_die "關卡①：process.md 沒有計畫審查的結果。跑 dk-brief-review，每一輪收齊後記一條只交代該輪 reviewer 的 dk-process \"brief-review verdict p1: 要改 N 處（…）\"；真的不審就記 dk-process \"brief-review skipped: <理由>\""
+   # process.md 是 append-only：verdict 之後可能又補了一行 skipped（例如派完才熔斷），
+   # 這時最新的決定是「跳過」而不是那份陳舊的 verdict，逐別名檢查要看最後一行決定，
+   # 不能看最後一行 verdict——否則閘 1 放行、閘 2 卻拿舊 verdict 去挑錯，兩道閘互相矛盾。
+   last=$(grep -E '^[^ ]+ brief-review (verdict|skipped:)' "$p" | tail -1)
+   # 判斷「最後一行決定是不是 verdict」要重新錨定去比對 $last 本身，不能用
+   # `case ... *" brief-review verdict"*)` 這種子字串比對——skipped 行的自由文字
+   # 只要剛好提到這幾個字（例如理由寫「忘記寫 brief-review verdict」）就會誤判成
+   # verdict，逐別名檢查對 skipped 的自由文字當然找不到 token，等於把兩道閘互相
+   # 矛盾的死結用另一種觸發條件裝回去。
+-  if printf '%s\n' "$last" | grep -Eq '^[^ ]+ brief-review verdict'; then   # 派了三個 kind 卻只讀一個的意見，等於第二意見白花（同 dk-wave-close 的 gate a2）
++  if grep -Eq '^[^ ]+ brief-review verdict' <<< "$last"; then   # 派了三個 kind 卻只讀一個的意見，等於第二意見白花（同 dk-wave-close 的 gate a2）
+     # 收斂迴圈：看最後一條 verdict 所屬那一輪的成員，每位都要在屬於該輪的某一條 verdict 裡被錨定提到
+     # （`verdict <別名>:` 或 `/ <別名>:`）。後補一條不提它的 verdict 解不了套；舊制累積寫法照樣通過。
+     vr=$(dk_brief_events "$existing" | awk '$2 == "verdict" { r = $1 } END { print r }')
+     vlines=$(dk_brief_decisions "$existing" "$vr" | grep '^verdict' || true)
+     for al in $(dk_brief_members "$existing" | awk -v n="$vr" '$1 == n { $1 = ""; print }'); do
+       [ -n "$(printf '%s\n' "$vlines" | dk_brief_mentions "$al")" ] \
+         || dk_die "brief-review verdict 沒有交代 reviewer $al（第 $vr 輪；寫它的結果，或 '$al: skipped (<理由>)'）"
+     done
+   fi
+   live=$(grep -oE "^$DK_SHORT-reviewer-p[0-9]+" "$existing/.panes" 2>/dev/null | sort -u | tr '\n' ' ' || true)
+   [ -z "${live// /}" ] || dk_die "計畫審查的 pane 還開著：${live% } —— 先 dk-wave-close --agent <agent> 逐個關掉。留著它們會佔版面格子、被守望當活人算逾時，而且第一波的 dk-wave-close 會因為它們沒 done 而永遠關不掉。還沒收斂的話不要關，先 dk-brief-review --recheck（關了就只能派替補）。"
+   # (a) 未結束的一輪：最後一輪沒有屬於它的 verdict。沒有 skipped → 一律擋；有 skipped 但有人已交出結論 → 仍擋
+   # （那份結論還沒人裁定）；全員都沒結論又有 skipped（派完就全熔斷）→ 放行給 (b) 用前面的有效輪判。
+   rounds=$(dk_brief_rounds "$existing")
+   if [ -n "$rounds" ]; then
+     lr=$(printf '%s\n' "$rounds" | tail -1); ln=${lr%% *}; lals=${lr#* * }
+     ldec=$(dk_brief_decisions "$existing" "$ln")
+-    if ! printf '%s\n' "$ldec" | grep -q '^verdict'; then
++    if ! grep -q '^verdict' <<< "$ldec"; then
+       done_als=""; todo_als=""
+       for al in $lals; do
+         if [ -n "$(dk_brief_conclusion "$(dk_brief_report "$existing" "$ln" "$al")")" ]; then done_als="$done_als $al"
+         else todo_als="$todo_als $al"; fi
+       done
+-      if ! printf '%s\n' "$ldec" | grep -q '^skipped' || [ -n "$done_als" ]; then
++      if ! grep -q '^skipped' <<< "$ldec" || [ -n "$done_als" ]; then
+         dk_die "關卡①：第 $ln 輪還沒裁定（還沒報告：${todo_als:- 無}；已有結論：${done_als:- 無}）—— 等該輪全員交報告或確定失敗，記一條只交代第 $ln 輪 reviewer 的 dk-process \"brief-review verdict …\""
+       fi
+     fi
+   fi
+   # (b) 收斂：最後一個有效輪的必改數是 0（一個有效輪都沒有＝沒審，沿用 skipped 的放行）。
+   # 最後一條決定是 skipped 也照樣用最後一個有效輪判：skipped 蓋不過一輪有必改的審查。
+   read -r nvalid lmust lnum <<< "$(printf '%s\n' "$rounds" | dk_brief_tally)"
+   if [ "$nvalid" -gt 0 ] && [ "$lmust" != 0 ]; then
+     trend=$(dk_brief_trend "$existing")
+     if [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
+diff --git a/.dkbo/bin/dk-watch b/.dkbo/bin/dk-watch
+index 104ea16..1c2a627 100755
+--- a/.dkbo/bin/dk-watch
++++ b/.dkbo/bin/dk-watch
+@@ -9,21 +9,21 @@ once=0; interval=""; ensure=0; chores=0; events=0
+ while [ $# -gt 0 ]; do case "$1" in
+   --once) once=1; shift;; --interval) interval="$2"; shift 2;;
+   --ensure) ensure=1; shift;; --chores) chores=1; shift;; --events) events=1; shift;;
+   *) dk_die "unknown flag $1";; esac; done
+ [ -n "$interval" ] || { if [ "$events" = 1 ]; then interval=2; else interval=30; fi; }
+ cdir="$DK_ROOT/tasks/_chores"                       # chore mode: no .task.env, so pid and markers live in
+ cmark="$DK_ROOT/.sessions/chores.blocked"           # .sessions, which is gitignored and already holds transient state
+ cpid="$DK_ROOT/.sessions/chores.watch.pid"
+ crdir="$DK_ROOT/.sessions/chores"                   # 一件雜務一個記錄檔；存在 ⟺ 它還在跑
+ wlog="$DK_ROOT/.sessions/chores.watch.log"          # 背景守望的遺言；任務模式下面改成 <任務目錄名>.watch.log
+-alive() { [[ "${1:-}" =~ ^[0-9]+$ ]] && ps -p "$1" -o args= 2>/dev/null | grep -q "${2:-dk-watch}"; }
++alive() { local a; [[ "${1:-}" =~ ^[0-9]+$ ]] && a=$(ps -p "$1" -o args= 2>/dev/null) && grep -q "${2:-dk-watch}" <<< "$a"; }
+ # the full command line, not kill -0: pids get recycled and kill -0 would call a stranger alive
+ 
+ # 守望曾經無聲死掉、沒人發現（BACKLOG）。三件事一起補：stdout／stderr 追加到 watch.log 而不是丟
+ # /dev/null（.sessions/ 已 gitignore、結案不刪）；有 setsid 就用它起，脫離呼叫者的 session，關掉
+ # 那個 pane 送的 HUP 打不到它，沒有（macOS）照舊 nohup；--ensure 看到死 pid 先記一行 watch died。
+ # 不得用 `setsid -f`：它一定 fork，$! 會變成 setsid 自己。非互動 shell 的 & 不是行程組長，
+ # setsid 不必 fork、直接 exec，所以 $! 就是 dk-watch 本身。
+ # 非 job control 的 & 會讓子行程忽略 INT，而進場前就被忽略的訊號 bash 不准 trap —— 守望的 INT trap
+ # 形同虛設。GNU env 的 --default-signal 把它還原；同 setsid，有才用（macOS 沒有），env 也是 exec，pid 不變。
+ # 用 setsid 時連 HUP 一起還原：呼叫者本身可能是 nohup 起的（dk-msg 背景那一份），HUP 會以「已忽略」
+@@ -126,21 +126,21 @@ agent_kind() { # agent → 它 spawn 時的 kind；process.md 是唯一記著這
+   sed -n "s/^[^ ]* spawn $1 (\([a-z0-9_-]*\) .*/\1/p" "$dir/process.md" 2>/dev/null | tail -1 || true
+ }
+ pane_text() { # agent → 畫面純文字。herdr 失敗或 pane 已關時回空字串（＝什麼都不觸發）
+   local raw txt
+   raw=$(herdr agent read "$1" --lines "${DK_READ_LINES:-30}" 2>/dev/null </dev/null || true)
+   txt=$(printf '%s' "$raw" | jq -r '.result.read.text // .result.text // empty' 2>/dev/null || true)
+   printf '%s' "${txt:-$raw}"
+ }
+ screen_hits() { # TEXT RE — 空 TEXT 一律不算命中
+   [ -n "$1" ] || return 1
+-  printf '%s' "$1" | grep -qiE "$2"
++  grep -qiE "$2" <<< "$1"
+ }
+ 
+ # 審批寬限：claude 的審批多半會在幾十秒內自己被拒絕（KIND_BLOCK_GRACE_SEC，見 kinds/claude.sh），
+ # 立刻通知領導只會換來一次不必要的重派。寬限 > 0 的 kind 第一次看到只記標記，等滿寬限仍卡著才通知；
+ # 沒設（codex、agy）或讀不到一律 0，行為與沒有這個機制時完全相同。讀法同 dk_kind_re：子殼 source。
+ block_grace() { # KIND → 秒數（沒設、不是數字、kind 檔不存在都是 0）
+   local kind="${1:-}" v=""
+   if [ -n "$kind" ] && [ -f "$DK_ROOT/kinds/$kind.sh" ]; then
+     v=$(
+       # shellcheck disable=SC1090
+diff --git a/.dkbo/tasks/BACKLOG.md b/.dkbo/tasks/BACKLOG.md
+index c490d65..d886d5e 100644
+--- a/.dkbo/tasks/BACKLOG.md
++++ b/.dkbo/tasks/BACKLOG.md
+@@ -4,21 +4,19 @@
+ | 2026-09-20 | multirepo 結案（2026-09-24 改寫） | 單 repo 的 `dk-leader --run` 交棒已在真 herdr 實跑三次：2026-09-22 tasktab（主樹仍是 0.10.0，走 `workspace create`）、2026-09-23 ops（0.11.0 起開 tab，`materialize … tab wB:tJ`）與 2026-09-24 testtrust（`materialize … tab wB:tK`）；**多 repo** 的交棒路徑（逐 repo 切 worktree、逐 repo 跑 `DK_SETUP_CMD_<名>`）仍沒在真 herdr 上走過 | 第一個設了 `DK_REPOS` 的專案就是第一次實跑；跑之前先 `dk-resume` 看 `.repos`，交棒失敗時 pane 會留著，`herdr pane read` 看它 |
+ | 2026-09-20 | multirepo 結案 | `setup.<名>.log`（`DK_SETUP_CMD` 的輸出）落在 `tasks/<t>/` 進任務記憶，一次 `pnpm install` 的輸出就進版控 | 觀察體積；太大就改寫到 `.sessions/` 並加 gitignore，一行的事 |
+ | 2026-09-23 | ops 整枝評議第三輪 Minor | codex 在重置時間是同一天時可能只印 `try again at 3:15 PM`（不帶日期），目前會落 guess＝現在＋5h；未實測 | 下次 codex 撞額度時收一份真樣本；若屬實，`dk_kind_parse_codex_reset` 補「只有時分」的分支（今天，已過則明天） |
+ | 2026-12-19 | noprompt 整枝評議 Minor 4 | 輪詢與訂閱並行時，同一次寬限內自解可能各記一行 `block self-cleared`（dk-watch 的 task_block_clear 檢查→記錄→刪除無鎖）；目前無程式讀這行 | 日後若有程式讀 self-cleared 行，先在 task_block_clear 加 flock |
+ 
+ 已修好的條目在修掉它的同一個 commit 裡整列刪掉，不留「已修」標記；表頭固定佔前兩行（`dk-resume` 讀 `head -n 2`），說明只能寫在表格之後。
+ | 2026-12-20 | autofinish 整枝評議 Minor 3 | `dk-task-close --auto` 依 `/` 切 verdict 段，附註含 `/`（如 `a: ok (複看：全套 772/772)`）的乾淨任務會被退回（實測）；修 Minor 1 後附註含 ASCII 冒號（`README.md:109`、`10:21`）也會被當成第二個別名而退回（Minor 8，實測） | 依實跑數據放寬時一起看：改成只在 ` / ` 切段、別名限制成 `^[a-z][0-9]*:`，或 run SKILL 規定 verdict 附註不寫 `/` 與 `file:line` |
+ | 2026-12-20 | autofinish 整枝評議 Minor 5 | 結案方式的取值邏輯在 `dk-task-new` 與 `dk-brief-check` 各寫一份（兩處註解已互相提醒） | 收進 `lib/brief.sh` 共用 |
+ | 2026-12-20 | brloop 整枝評議 Minor 2 | `dk-brief-review --recheck` 派的替補，`dk-spawn` 首段提示寫死第 1 輪報告路徑 `state/reviewer-<別名>.report.md`，與複看切片的 `.r<N>.report.md` 不一致；目前只靠複看範本括註「以切片為準」 | 讓 `dk-spawn` 接受報告路徑參數，或由切片覆寫首段提示 |
+ | 2026-12-20 | brloop 整枝評議第 2 輪 Minor 1 | 舊制任務（無 round 行）verdict 後補派、未裁定就 `--recheck` 且原成員 dk-msg 送不出時，`dk_brief_members` 的條件 (3) 把補派者當成替補踢出第 1 輪（實測重現：應 `1 5 p1 p2` 印成 `1 2 p1`）；四條件同時成立才會發生 | 舊制任務第一次 `--recheck` 時先補記 `round 1 <舊成員>`，就不必再推斷 |
+-| 2026-12-20 | brloop 整枝評議第 2 輪 Minor 2 | `25_docs_policy` 的 CHANGELOG 全形括號配對斷言用 `${line//[^（]/}`，`LC_ALL=C` 下逐位元組比對會紅（實測 38 vs 32），C.UTF-8 為綠 | 改成 `grep -o '（' <<< "$line" \| wc -l`，或該條測試設 `LC_ALL=C.UTF-8` |
+ | 2026-12-20 | metrics 整枝評議 Minor 2／3／5 | 41 的錨定測試沒斷言逾時熔斷 0 與大類額度 0；guard 擋下用 `grep -c .`、逐樣式表濾 <3 欄的行（guard 寫不出壞行，讀碼確認）；`timeline()` 用 `2>&1`，dk-timeline 的警告會混進時間節 | 下次動 dk-metrics 時順手補斷言、時間節改 `2>/dev/null` 並另印錯誤摘要 |
+ | 2026-12-20 | metrics 整枝評議 Minor 4／6 | `dk-metrics` 設 `DK_KIND_LOADED=1` 依賴 `lib/review.sh` 的內部守門變數名（改名不壞功能，只會多 source 一次 kinds.sh）；錯誤訊息是英文（與 dk-timeline 一致） | 改 review.sh 守門變數時一起改；錯誤訊息中英統一另案處理 |
+ | 2026-12-20 | metrics 修復波 2 Minor 1／2 | `41_metrics.bats:253` 彙總斷言的 `\|\|` 退路多餘、`總數：N` 子字串未錨行尾；`:246`／`:252` Important 期望值取自單一任務表加總而非寫死（reviewer 實測舊碼 3、新碼 1，目前分得開） | 下次動 41 時錨行尾、寫死 flowgap 的逐波 Important |
+ | 2026-12-22 | parallel 執行中發現 | 重開機或 herdr 重啟後，herdr 還原的員工 pane 沒有 `DK_*` 環境變數：`dk-whoami` 認成 leader、`dk-msg` 送不出、guard 沒掛，員工停住不動（實測兩次） | `dk-resume` 偵測在線員工的 pane 是否還有 `DK_AGENT`，沒有就提示 `dk-spawn <角色> <別名> --resume` |
+-| 2026-12-22 | parallel 整枝評議 Minor 5 | `.github/workflows/ci.yml:31` 的 shellcheck 清單沒有 `tools/changelog-release` 與 `hooks/dk-guard`（`37_shellcheck.bats` 有涵蓋） | 下次動 CI 時補上，或讓 CI 與 37 共用同一份清單 |
+ | 2026-12-22 | parallel 整枝評議第 3 輪 Minor 1 | `dk-task-close` 的 `sync_state`：最後一條結波 sha 在 repo 裡找不到時停在 exit 1，訊息沒說是哪個 sha（讀碼推論，未實測） | 下次動 dk-task-close 時把 sha 印進訊息 |
+ | 2026-12-23 | tierstats 整枝評議 Minor 1 | 多 repo 專案第一次結波就 `--force` 且測試紅，`wave-close` 行第 4 欄是 repo 名，`dk-metrics` 不觸發待歸屬，該席印成「通過」（reviewer 實測） | 待歸屬條件 (b) 的比對也收 `wave-close <N> tests <repo> failed` 開頭的行，補一條多 repo 測試 |
+ | 2026-12-23 | tierstats 整枝評議 Minor 2／3 | run SKILL 沒寫「先記 `rework` 再 `--handoff`」（順序反了返工數到接手席）；`dk-task-close` exit 7「照同樣處理」沒說 `rework … tests` 的波號填哪個 | 下次動 run SKILL 時各補半句（行數上限 60） |
+ | 2026-12-23 | tierstats 整枝評議 Minor 4 | 領導送 `[BUG]` 給 pm 也印返工提醒，但 pm 不成席，照做只會多一條「對不上席次的返工行」 | 下次動 dk-msg 時提醒那段比照自動記的那段排除 pm |
+ | 2026-12-23 | tierstats 整枝評議 Minor 5 | `dk-process`、`dk-metrics` 有變數名直接接全形字（`$hint；`、`$g_timp（`），bash 3.2 某些 locale 可能併進變數名（推測，未驗；倉內既有同樣寫法） | 有 bash 3.2 環境時實測，成立就全倉改 `${var}` |
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 65da92b..10ce79e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -21,21 +21,21 @@ jobs:
+       - uses: actions/checkout@v7
+       # tests/run.sh clones bats-core itself and uses tests/stub as a fake herdr,
+       # so jq, flock, git and bash 5 from the runner image are all it needs.
+       - run: tests/run.sh
+ 
+   shellcheck:
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v7
+       - run: shellcheck --version
+-      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh
++      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh
+ 
+   release:
+     name: tag matches VERSION
+     if: startsWith(github.ref, 'refs/tags/v')
+     needs: [test, shellcheck]
+     runs-on: ubuntu-latest
+     steps:
+       - uses: actions/checkout@v7
+       - run: |
+           tag="${GITHUB_REF_NAME#v}"
+diff --git a/changes/2026-12-23-cigreen.md b/changes/2026-12-23-cigreen.md
+new file mode 100644
+index 0000000..0e732ff
+--- /dev/null
++++ b/changes/2026-12-23-cigreen.md
+@@ -0,0 +1,3 @@
++- fix(ci): 修掉 shellcheck 0.12.0 的 12 條警告。11 條是 `pipefail` 下「管線接 `grep -q`」的競態（`dk-brief-review`、`dk-spawn`、`dk-task-close`、`dk-task-new`、`dk-watch`），改成 here-string，對外行為與訊息不變；`dk-msg` 的 `queue_leave` 是誤報，disable 註解補上 SC2329。CI 的 shellcheck 清單補上 `hooks/dk-guard`、`tools/changelog-release`、`tests/run.sh`。
++- test: `37_shellcheck` 新增一條守住 `ci.yml` 的 shellcheck 清單與 `sc_targets` 是同一個集合（沒裝 shellcheck 也跑）；`25_docs_policy` 的全形括號配對斷言改成不受 locale 影響，`LC_ALL=C` 下不再誤紅。
++- 測試：+1（37_shellcheck 1）
+diff --git a/tests/unit/25_docs_policy.bats b/tests/unit/25_docs_policy.bats
+index f3fb997..508d38f 100644
+--- a/tests/unit/25_docs_policy.bats
++++ b/tests/unit/25_docs_policy.bats
+@@ -256,22 +256,23 @@ teardown() { teardown_project; }
+   grep -qF -- '`--recheck` asks the same batch to look again' "$REPO_ROOT/README.en.md"
+   grep -qF -- '同一位 reviewer 續看' "$REPO_ROOT/README.md"
+   grep -qF -- 'the same reviewers to look again' "$REPO_ROOT/README.en.md"
+   sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+   for w in 'feat(brief-review)' '升級（計畫審查迴圈）' '尚未實跑' '--over-cap' '必改數走勢'; do
+     [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+   done
+   grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
+   [[ "$sec" == *'收斂後仍可 `--recheck` 再審'* ]] || { echo "CHANGELOG feat 條缺 收斂後仍可 --recheck 再審"; false; }
+   line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
+-  o=${line//[^（]/}; c=${line//[^）]/}
+-  [ "${#o}" -eq "${#c}" ] || { echo "CHANGELOG 測試那行全形括號不成對: ${#o} vs ${#c}"; false; }
++  # 不用 ${line//[^（]/}：LC_ALL=C 下字元類逐位元組比對，會算錯；grep -o 比字串本身，任何 locale 都對
++  o=$(grep -o '（' <<< "$line" | wc -l); c=$(grep -o '）' <<< "$line" | wc -l)
++  [ "$o" -eq "$c" ] || { echo "CHANGELOG 測試那行全形括號不成對: $o vs $c"; false; }
+ }
+ 
+ @test "metrics AC5: .dkbo/README.md、兩份頂層 README 的指令表與 run SKILL 講 dk-metrics" {
+   f="$REPO_ROOT/.dkbo/README.md"
+   for w in 'dk-metrics' 'guard.log' '--all' '## 中斷' '修復波' '自動合併' '送不到' '[UNDELIVERED]' '無紀錄'; do
+     grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+   done
+   for r in README.md README.en.md; do
+     grep -qE '^\| `dk-metrics' "$REPO_ROOT/$r" || { echo "$r 指令表缺 dk-metrics 列"; false; }
+   done
+diff --git a/tests/unit/37_shellcheck.bats b/tests/unit/37_shellcheck.bats
+index 818e172..118b515 100644
+--- a/tests/unit/37_shellcheck.bats
++++ b/tests/unit/37_shellcheck.bats
+@@ -1,44 +1,59 @@
+ load ../helpers
+ # shellcheck 零警告是全域約束，但過去只靠人記得另外跑。這一檔把它收進 tests/run.sh 的完整套件。
+ # 不必 setup_project：shellcheck 只讀檔，不碰 herdr、不 source common.sh。
+-setup() {
++# skip 不放 setup：最後那條只讀檔，沒裝 shellcheck 也要跑。
++need_shellcheck() {
+   command -v shellcheck >/dev/null 2>&1 || skip "shellcheck 未安裝，跳過（CI 與開發機請裝）"
+ }
+ 
+ # 檔案集合只寫這一處（同全域約束那一行）。相對 REPO_ROOT 展開；沒命中的 glob 會原樣留下，
+ # 由 sc_run 交給 shellcheck 報「不存在」—— 不會靜悄悄少掃一類檔。
+ sc_targets() {
+   ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh )
+ }
+ # ②③ 共用的呼叫：零警告回 0，否則回非零並把 shellcheck 原文印出來（bats 失敗時會顯示）。
+ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
+   ( cd "$REPO_ROOT" && shellcheck "$@" )
+ }
+ 
+ @test "全域約束的檔案集合 shellcheck 零警告" {
++  need_shellcheck
+   local files=() f
+   while IFS= read -r f; do files+=("$f"); done < <(sc_targets)
+   [ "${#files[@]}" -gt 5 ]
+   run sc_run "${files[@]}"
+   [ "$status" -eq 0 ] || { echo "$output"; false; }
+ }
+ 
+ @test "檔案集合涵蓋 bin、lib、install.sh、kinds、hooks/dk-guard 與 tests/run.sh" {
++  need_shellcheck
+   local t; t=$(sc_targets)
+   echo "$t" | grep -qx '.dkbo/bin/dk-msg'
+   echo "$t" | grep -qx '.dkbo/lib/common.sh'
+   echo "$t" | grep -qx '.dkbo/install.sh'
+   echo "$t" | grep -q '^\.dkbo/kinds/.*\.sh$'
+   echo "$t" | grep -qx '.dkbo/hooks/dk-guard'
+   echo "$t" | grep -qx 'tools/changelog-release'
+   echo "$t" | grep -qx 'tests/run.sh'
+ }
+ 
+ @test "自我驗證：同一個 sc_run 對含 SC2086（未加引號的 \$x）的腳本回非零、印出原文" {
++  need_shellcheck
+   local t; t=$(mktemp)
+   printf '#!/usr/bin/env bash\nx="a b"\necho $x\n' > "$t"
+   run sc_run "$t"
+   rm -f "$t"
+   [ "$status" -ne 0 ]
+   [[ "$output" == *SC2086* ]]
+ }
++
++# ci.yml 的 shellcheck 指令是另一份手寫清單；漏列一個檔，本機綠而 CI 少掃。
++@test "ci.yml 的 shellcheck 清單與 sc_targets 同一個集合" {
++  local line ci want
++  line=$(sed -nE 's/^[[:space:]]*(- )?run: shellcheck //p' "$REPO_ROOT/.github/workflows/ci.yml" | grep -v '^--version')
++  [ -n "$line" ]
++  [ "$(wc -l <<< "$line")" -eq 1 ]
++  ci=$(cd "$REPO_ROOT" && printf '%s\n' $line | LC_ALL=C sort)   # 不加引號：就是要分詞並展開 glob
++  want=$(sc_targets | LC_ALL=C sort)
++  [ "$ci" = "$want" ] || { echo "sc_targets（<）與 ci.yml（>）不一致："; diff <(echo "$want") <(echo "$ci"); false; }
++}
+
