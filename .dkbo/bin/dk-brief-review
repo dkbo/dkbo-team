@@ -91,7 +91,7 @@ if [ "$recheck" = 0 ]; then
   if [ -n "$rounds" ]; then
     lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=" ${lr#* * }"
     dec=$(dk_brief_decisions "$dir" "$n")
-    printf '%s\n' "$dec" | grep -q '^verdict' \
+    grep -q '^verdict' <<< "$dec" \
       && dk_die "第 $n 輪已裁定，要複看用 dk-brief-review --recheck（改完 brief、重跑 dk-brief-check 之後；同一批 reviewer 續看）"
     alldone=1
     for a in $members; do [ -n "$(dk_brief_conclusion "$(dk_brief_report "$dir" "$n" "$a")")" ] || alldone=0; done
@@ -113,7 +113,7 @@ fi
 [ -n "$rounds" ] || dk_die "還沒有第 1 輪：先不帶 --recheck 跑 dk-brief-review"
 lr=$(printf '%s\n' "$rounds" | tail -1); n=${lr%% *}; members=${lr#* * }
 dec=$(dk_brief_decisions "$dir" "$n")
-printf '%s\n' "$dec" | grep -Eq '^(verdict|skipped)' \
+grep -Eq '^(verdict|skipped)' <<< "$dec" \
   || dk_die "第 $n 輪還沒裁定：等該輪全員交報告或確定失敗，先記一條只交代第 $n 輪 reviewer 的 dk-process \"brief-review verdict …\"，再 --recheck"
 trend=$(dk_brief_trend "$dir")
 # 已收斂也放行：收斂後動到必改等級的內容要再審一輪（不用雜湊判 brief 改過沒，靠領導自律）；上限只對未收斂生效

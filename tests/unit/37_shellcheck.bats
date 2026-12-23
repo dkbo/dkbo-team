@@ -1,7 +1,8 @@
 load ../helpers
 # shellcheck 零警告是全域約束，但過去只靠人記得另外跑。這一檔把它收進 tests/run.sh 的完整套件。
 # 不必 setup_project：shellcheck 只讀檔，不碰 herdr、不 source common.sh。
-setup() {
+# skip 不放 setup：最後那條只讀檔，沒裝 shellcheck 也要跑。
+need_shellcheck() {
   command -v shellcheck >/dev/null 2>&1 || skip "shellcheck 未安裝，跳過（CI 與開發機請裝）"
 }
 
@@ -16,6 +17,7 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
 }
 
 @test "全域約束的檔案集合 shellcheck 零警告" {
+  need_shellcheck
   local files=() f
   while IFS= read -r f; do files+=("$f"); done < <(sc_targets)
   [ "${#files[@]}" -gt 5 ]
@@ -24,6 +26,7 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
 }
 
 @test "檔案集合涵蓋 bin、lib、install.sh、kinds、hooks/dk-guard 與 tests/run.sh" {
+  need_shellcheck
   local t; t=$(sc_targets)
   echo "$t" | grep -qx '.dkbo/bin/dk-msg'
   echo "$t" | grep -qx '.dkbo/lib/common.sh'
@@ -35,10 +38,22 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
 }
 
 @test "自我驗證：同一個 sc_run 對含 SC2086（未加引號的 \$x）的腳本回非零、印出原文" {
+  need_shellcheck
   local t; t=$(mktemp)
   printf '#!/usr/bin/env bash\nx="a b"\necho $x\n' > "$t"
   run sc_run "$t"
   rm -f "$t"
   [ "$status" -ne 0 ]
   [[ "$output" == *SC2086* ]]
+}
+
+# ci.yml 的 shellcheck 指令是另一份手寫清單；漏列一個檔，本機綠而 CI 少掃。
+@test "ci.yml 的 shellcheck 清單與 sc_targets 同一個集合" {
+  local line ci want
+  line=$(sed -nE 's/^[[:space:]]*(- )?run: shellcheck //p' "$REPO_ROOT/.github/workflows/ci.yml" | grep -v '^--version')
+  [ -n "$line" ]
+  [ "$(wc -l <<< "$line")" -eq 1 ]
+  ci=$(cd "$REPO_ROOT" && printf '%s\n' $line | LC_ALL=C sort)   # 不加引號：就是要分詞並展開 glob
+  want=$(sc_targets | LC_ALL=C sort)
+  [ "$ci" = "$want" ] || { echo "sc_targets（<）與 ci.yml（>）不一致："; diff <(echo "$want") <(echo "$ci"); false; }
 }
