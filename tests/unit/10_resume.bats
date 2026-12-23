@@ -153,3 +153,49 @@ R
   run dk-resume; [ "$status" -eq 0 ]
   printf '%s\n' "$output" | grep -qx 'tab: wB:t2'
 }
+
+# ---- minorfix3 AC5：herdr 還原的 pane 沒有 DK_* -----------------------------------------------
+proc_with() { # [KEY=VALUE…] → 起一個只帶這些環境變數的真背景行程，pid 放進 $pid
+  env -i "$@" "$(command -v sleep)" 60 > /dev/null 2>&1 3>&- &
+  pid=$!; echo "$pid" >> "$PROJECT/procs"
+  local i=0
+  while [[ "$(tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline")" != *"sleep 60 " ]] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done
+}
+pane_proc() { # PANE PID
+  printf '{"result":{"process_info":{"pane_id":"%s","shell_pid":%s}}}\n' "$1" "$2" > "$HERDR_STUB_RESPONSES/pane_process-info.$1.json"
+}
+stop_procs() { local p; [ ! -f "$PROJECT/procs" ] || while read -r p; do kill "$p" 2>/dev/null || true; done < "$PROJECT/procs"; }
+
+@test "minorfix3 AC5: pane 有 DK_AGENT 不提示；查不到（herdr 失敗、沒有 pid、行程不在）也不提示、不報錯" {
+  [ -d /proc/self ] || skip "沒有 /proc"
+  proc_with DK_AGENT=login-frontend; pane_proc wC:p2 "$pid"
+  pane_proc wB:p10 999999999                     # 行程不在；wC:p3 走 stub 預設回應（沒有 shell_pid）
+  run dk-resume; stop_procs; [ "$status" -eq 0 ]
+  [[ "$output" != *"DK_AGENT 環境變數"* ]]
+  [ "$(grep -c '^pane process-info --pane ' "$HERDR_STUB_LOG")" -eq 3 ]
+  HERDR_STUB_FAIL="pane process-info" run dk-resume; [ "$status" -eq 0 ]
+  [[ "$output" != *"DK_AGENT 環境變數"* ]]; [[ "$output" != *"stubbed_failure"* ]]
+}
+@test "minorfix3 AC5: 沒有 DK_AGENT 的 pane 印提示與重派法：dev（有、沒有 model 行）、計畫 reviewer、波 reviewer" {
+  [ -d /proc/self ] || skip "沒有 /proc"
+  printf 'login-reviewer-p2 wB:p11 %s review 2 2\nlogin-frontend-cart wB:p12 %s dev 1 1\n' "$(date +%s)" "$(date +%s)" >> "$d/.panes"
+  printf '2026-09-10T11:04 model 1 login-frontend dev claude M sonnet/high\n2026-09-10T11:05 model 1 login-frontend dev codex L gpt-5.5/high resume\n' >> "$d/process.md"
+  proc_with PATH=/usr/bin
+  local p; for p in wC:p2 wB:p10 wB:p11 wB:p12; do pane_proc "$p" "$pid"; done
+  run dk-resume; stop_procs; [ "$status" -eq 0 ]
+  local head_="：pane 沒有 DK_AGENT 環境變數（多半是 herdr 重啟後還原的），dk-msg 與 guard 都不會動 —— "
+  grep -qxF "⚠ login-frontend${head_}dk-spawn frontend --resume --kind codex --tier L --model gpt-5.5 --effort high" <<< "$output"
+  grep -qxF "⚠ login-frontend-cart${head_}dk-spawn frontend cart --resume（原本帶過 --kind／--tier 等參數的要一起補）" <<< "$output"
+  grep -qxF "⚠ login-reviewer-p2${head_}先 dk-wave-close --agent login-reviewer-p2，再 dk-brief-review 補派（該輪已裁定則 --recheck）" <<< "$output"
+  grep -qxF "⚠ login-reviewer-a${head_}先 dk-wave-close --agent login-reviewer-a，再 dk-review 1 補派" <<< "$output"
+  [[ "$output" != *"dk-spawn reviewer"* ]]; [[ "$output" != *"⚠ login-qa"* ]]
+  [ "${#lines[@]}" -le 150 ]
+  [ "$(printf '%s\n' "$output" | grep -n '^## 在線員工' | cut -d: -f1)" -lt "$(printf '%s\n' "$output" | grep -n '^⚠ ' | head -1 | cut -d: -f1)" ]
+}
+@test "minorfix3 AC5: 沒有開著的波時，波 reviewer 的重派寫 dk-review --task" {
+  [ -d /proc/self ] || skip "沒有 /proc"
+  sed -i 's/^DK_WAVE=.*/DK_WAVE=""/' "$d/.task.env"
+  proc_with PATH=/usr/bin; pane_proc wB:p10 "$pid"
+  run dk-resume; stop_procs; [ "$status" -eq 0 ]
+  [[ "$output" == *"再 dk-review --task 補派"* ]]
+}

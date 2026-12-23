@@ -41,7 +41,7 @@ function important(s,   n, seg, i, t, sum, got, m) { # verdict 之後的文字 �
 # 「failed (<cmd>, forced)」，多 repo 時前面是 repo 名、不一定排第一。兩個字樣都要有，指令文字裡只有 failed 不算。
 # shellcheck disable=SC2016
 testred_awk='
-function testred(r) { return r ~ /^wave-close [0-9]+ tests failed/ || r ~ /^wave-close [0-9]+ tests .* failed \(.*, forced\)/ }
+function testred(r) { return r ~ /^wave-close [0-9]+ tests failed \(/ || r ~ /^wave-close [0-9]+ tests .* failed \(.*, forced\)/ }
 '
 # shellcheck disable=SC2016
 scan_awk="$important_awk$testred_awk"'

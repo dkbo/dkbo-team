@@ -68,5 +68,9 @@ fi
 if [ "$cmd" = agent ] && [ "$sub" = get ] && [ -f "${HERDR_STUB_RESPONSES:?}/agent_get.${3:-}.json" ]; then
   cat "${HERDR_STUB_RESPONSES:?}/agent_get.${3:-}.json"; exit 0
 fi
+# pane process-info 逐 pane 回不同答案（dk-resume 認還原的 pane 靠 shell_pid）：$4 是 --pane 的值
+if [ "$cmd" = pane ] && [ "$sub" = process-info ] && [ -f "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json" ]; then
+  cat "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json"; exit 0
+fi
 f="${HERDR_STUB_RESPONSES:?}/${key}.json"
 if [ -f "$f" ]; then cat "$f"; else echo "{\"id\":\"cli:$cmd:$sub\",\"result\":{}}"; fi
