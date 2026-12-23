@@ -18,11 +18,7 @@ esc=$(printf '\034')
 unesc() { printf '%s' "${1//$esc/\\|}"; }
 
 # ── 結案方式（標頭那一行；沒有這一行＝舊 brief，視為等人，不 FAIL 也不 WARN）
-# 值是 `結案方式：` 之後到三個連續空白或行尾，去頭尾空白。只看標頭（第一個 `## ` 之前），
-# 內文裡剛好有同樣開頭的行不算。dk-task-new --gate1 讀同一個格式，改這裡要一起改。
-fin_line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$brief")
-if [ -n "$fin_line" ]; then
-  fin=$(printf '%s\n' "${fin_line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+if fin=$(dk_brief_finish "$brief"); then
   case "$fin" in 等人|自動合併|"自動合併並關 tab") ;;
     *) fail 結案方式 "值須為 等人、自動合併、自動合併並關 tab 三者之一，得到 '$fin'";; esac
 fi

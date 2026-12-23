@@ -660,3 +660,12 @@ EOF
   metrics bad; [ "$status" -eq 0 ]
   eq "$(section 時間 | grep .)" 'dk-timeline 失敗：壞掉-第一行'
 }
+
+@test "minorfix3 AC1 repo 名以 failed 開頭的全綠結波行不算測試紅" {
+  mk 2026-09-01-name <<'EOF'
+2026-09-01T10:00 wave-open 1 base aaa members a(M)
+2026-09-01T10:01 wave-close 1 tests failedjobs ok (t.sh) api ok (t.sh) 2 agents closed
+EOF
+  metrics name; [ "$status" -eq 0 ]
+  eq "$(section 波審查 | awk -F' *[|] *' '$2 ~ /^[0-9]+$/ { print $2, $6 }')" '1 0'
+}

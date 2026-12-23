@@ -352,3 +352,93 @@ hit() { printf '{"id":"cli:pane:wait-output","result":{"matched_line":"Do you wa
   [ ! -f "$d/.blocked/login-qa" ]
   grep -Eq ' block self-cleared login-qa (99|10[0-9])s$' "$d/process.md"
 }
+
+# ---- minorfix3 AC2：清標記的兩個寫者 ---------------------------------------------------------
+marker_hold() { # PATH 替身：第一個碰到 login-qa 審批標記的 rm／mv 停住，等 $PROJECT/release；flock 一律沒有
+  local c real
+  mkdir -p "$PROJECT/stubbin"
+  for c in rm mv; do
+    real=$(command -v "$c")
+    cat > "$PROJECT/stubbin/$c" <<S
+#!/bin/sh
+for a in "\$@"; do case "\$a" in */.blocked/login-qa|*/.blocked/login-qa.claim.*)
+  if mkdir "$PROJECT/held" 2>/dev/null; then
+    i=0; while [ ! -e "$PROJECT/release" ] && [ \$i -lt 300 ]; do sleep 0.1; i=\$((i+1)); done
+  fi;; esac; done
+exec $real "\$@"
+S
+  done
+  printf '#!/bin/sh\nexit 127\n' > "$PROJECT/stubbin/flock"
+  chmod +x "$PROJECT"/stubbin/*
+}
+@test "minorfix3 AC2: 輪詢與訂閱同時清同一個標記，self-cleared 只記一行（沒有 flock 也一樣）" {
+  as_claude login-qa; screen 'thinking...'
+  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
+  marker_hold
+  PATH="$PROJECT/stubbin:$PATH" dk-watch --once > "$PROJECT/poll.log" 2>&1 3>&- &
+  local pid=$! i=0
+  while [ ! -d "$PROJECT/held" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+  [ -d "$PROJECT/held" ]   # 輪詢那邊停在清標記的窗口裡
+  PATH="$PROJECT/stubbin:$PATH" HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
+  : > "$PROJECT/release"; wait "$pid"
+  [ "$(grep -c ' block self-cleared login-qa ' "$d/process.md")" -eq 1 ]
+  [ ! -f "$d/.blocked/login-qa" ]
+  [ -z "$(find "$d/.blocked" -name 'login-qa.claim.*')" ]
+}
+@test "minorfix3 AC2: 通知進行中另一邊來清標記：不記 self-cleared、不留下首行是 notified 的標記" {
+  as_claude login-qa; screen 'thinking...'
+  cp -r "$HERDR_STUB_RESPONSES" "$PROJECT/idle-responses"
+  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
+  mkdir -p "$d/.blocked" "$PROJECT/stubbin"; aged 200 > "$d/.blocked/login-qa"
+  cat > "$PROJECT/stubbin/herdr" <<S
+#!/bin/sh
+if [ "\$1 \$2" = "notification show" ] && mkdir "$PROJECT/hooked" 2>/dev/null; then
+  HERDR_STUB_RESPONSES="$PROJECT/idle-responses" HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once >/dev/null 2>&1
+fi
+exec "$REPO_ROOT/tests/stub/herdr" "\$@"
+S
+  chmod +x "$PROJECT/stubbin/herdr"
+  PATH="$PROJECT/stubbin:$PATH" dk-watch --once
+  [ -d "$PROJECT/hooked" ]
+  [ "$(grep -c ' blocked login-qa$' "$d/process.md")" -eq 1 ]
+  refute_grep 'block self-cleared' "$d/process.md"
+  if [ -f "$d/.blocked/login-qa" ]; then grep -Eq '^[0-9]+$' <<< "$(head -1 "$d/.blocked/login-qa")"; fi
+}
+@test "minorfix3 AC2: 要記 notified 時標記剛被清掉（自解贏了）：不通知、不重建標記" {
+  as_claude login-qa; screen 'thinking...'
+  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
+  mkdir -p "$d/.blocked" "$PROJECT/stubbin"; aged 200 > "$d/.blocked/login-qa"
+  cat > "$PROJECT/stubbin/mv" <<S
+#!/bin/sh
+case "\$1" in */.blocked/login-qa) mkdir "$PROJECT/hooked" 2>/dev/null && $(command -v rm) -f "\$1";; esac
+exec $(command -v mv) "\$@"
+S
+  chmod +x "$PROJECT/stubbin/mv"
+  PATH="$PROJECT/stubbin:$PATH" dk-watch --once
+  refute_grep ' blocked login-qa$' "$d/process.md"
+  refute_grep '^notification show' "$HERDR_STUB_LOG"
+  [ ! -f "$d/.blocked/login-qa" ]
+}
+@test "minorfix3 AC2: 看到標記不在、建立之前另一邊把通知過的標記放回來：不覆寫、之後不記 self-cleared" {
+  as_claude login-qa; screen 'thinking...'
+  cp "$HERDR_STUB_RESPONSES/agent_list.json" "$PROJECT/idle_list.json"
+  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
+  local m="$d/.blocked/login-qa" since; since=$(aged 200); mkdir -p "$d/.blocked"
+  # dk-watch 的 `[ ! -f 標記 ]` 與建立之間沒有外部指令可換：用 BASH_ENV 包住 `[`，判定「不在」的
+  # 當下演另一個行程的 marker_add 放回標記
+  cat > "$PROJECT/hook.sh" <<S
+[() {
+  local rc=0; builtin [ "\$@" || rc=\$?
+  if builtin [ "\$*" = "! -f $m ]" ] && builtin [ \$rc = 0 ] && mkdir "$PROJECT/hooked" 2>/dev/null; then
+    printf '%s\nnotified\n' $since > "$m"
+  fi
+  return \$rc
+}
+S
+  BASH_ENV="$PROJECT/hook.sh" dk-watch --once
+  [ -d "$PROJECT/hooked" ]
+  [ "$(cat "$m")" = "$since"$'\n'notified ]
+  cp "$PROJECT/idle_list.json" "$HERDR_STUB_RESPONSES/agent_list.json"; dk-watch --once
+  [ ! -f "$m" ]
+  refute_grep 'block self-cleared' "$d/process.md"
+}

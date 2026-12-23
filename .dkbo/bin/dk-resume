@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dk-resume [<task-folder|short>] — print a ≤150-line recovery pack for the leader.
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/brief.sh"
 if [ -n "${1:-}" ]; then
   t="$1"; [ -d "$DK_ROOT/tasks/$t" ] || t=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true); t="${t##*/}"
   [ -n "$t" ] && [ -d "$DK_ROOT/tasks/$t" ] || dk_die "no task '$1'"
@@ -18,6 +18,38 @@ if [ -n "${DK_WAVE:-}" ]; then
   ts=$(dk_ts_pick "$dir/process.md" wave-open "$DK_WAVE")
   if [ -n "$ts" ]; then wave_min=$(dk_ts_minutes "$ts" || true); fi
 fi
+# herdr 重啟後還原的員工 pane 沒有 DK_* 環境變數（whoami 認成 leader、dk-msg 送不出、guard 沒掛），
+# 只提示、不修。任何一步拿不到（herdr 失敗、沒有 /proc、讀不到、沒有 pid）都當作不知道，不印。
+respawn_hint() { # AGENT → 這位該怎麼重派
+  local sname role alias ra kind tier spec
+  sname="${1#"$DK_SHORT"-}"
+  ra=$(dk_member_role "$sname") || ra="$sname "
+  role=${ra%% *}; alias=${ra#* }
+  if [ "$role" = reviewer ]; then
+    if [[ "$alias" =~ ^p[0-9]+$ ]]; then printf '先 dk-wave-close --agent %s，再 dk-brief-review 補派（該輪已裁定則 --recheck）' "$1"
+    else printf '先 dk-wave-close --agent %s，再 dk-review %s 補派' "$1" "${DK_WAVE:---task}"; fi
+    return 0
+  fi
+  printf 'dk-spawn %s%s --resume' "$role" "${alias:+ $alias}"
+  # dk-spawn --resume 不沿用原本的派工參數：照最後一條 model 行全帶，貼上就是同一組合
+  read -r kind tier spec <<< "$(awk -v a="$1" '$2=="model" && $4==a {v=$6 " " $7 " " $8} END{print v}' "$dir/process.md")" || true
+  if [ -n "${spec:-}" ]; then printf ' --kind %s --tier %s --model %s --effort %s' "$kind" "$tier" "${spec%/*}" "${spec##*/}"
+  else printf '（原本帶過 --kind／--tier 等參數的要一起補）'; fi
+}
+stale_panes() {
+  local agent pane pid envs
+  [ -s "$dir/.panes" ] || return 0
+  while read -r agent pane _; do
+    [ -n "$agent" ] && [ -n "$pane" ] || continue
+    pid=$(herdr pane process-info --pane "$pane" 2>/dev/null </dev/null | jq -r '.result.process_info.shell_pid // empty' 2>/dev/null) || continue
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    envs=$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ") || continue
+    [ -n "$envs" ] || continue
+    grep -q '^DK_AGENT=' <<< "$envs" && continue
+    printf '⚠ %s：pane 沒有 DK_AGENT 環境變數（多半是 herdr 重啟後還原的），dk-msg 與 guard 都不會動 —— %s\n' "$agent" "$(respawn_hint "$agent")"
+  done < "$dir/.panes"
+}
+stale=$(stale_panes || true)
 render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
   echo "## 你是 $(dk_leader_name)（任務 $(basename "$dir")）"
   echo "本任務的執行規範是 .dkbo/skills/run/SKILL.md（Claude Code：/dkbo-run）。若你要接手推進，先讀它與 .dkbo/LEADER.md。任務目錄 $dir"
@@ -75,6 +107,7 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
        row[t]=row[t] " " $1 "(" (($1 in st)?st[$1]:"?") w ")"; if(!(t in seen)){seen[t]=1; order[++k]=t}}
       END{for(i=1;i<=k;i++) printf "tab %s:%s\n", order[i], row[order[i]]}' "$dir/.panes"
   else printf '%s\n' "$list" | grep "^$DK_SHORT-" || echo "（無）"; fi
+  [ -z "$stale" ] || printf '%s\n' "$stale"
   # BACKLOG 是跨任務記憶，只會長不會短；整份 cat 會把 150 行的預算吃掉（0.11.0 結案補四條就把
   # 恢復包撐爆、CI 紅掉）。只印表頭與最後 8 條，其餘留一行指路。
   bl="$DK_ROOT/tasks/BACKLOG.md"

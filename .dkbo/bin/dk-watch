@@ -156,14 +156,26 @@ block_grace() { # KIND → 秒數（沒設、不是數字、kind 檔不存在都
 block_selfcleared_secs() { # MARKER GRACE NOW
   [ "$2" -gt 0 ] && [ -f "$1" ] || return 1
   grep -q '^notified$' "$1" && return 1
-  printf '%s\n' $(( $3 - $(head -1 "$1") ))
+  local since; since=$(head -1 "$1")
+  [[ "$since" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' $(( $3 - since ))
+}
+# 任務模式的審批標記有兩個寫者（輪詢與訂閱兩個行程），改它或清它之前先 mv 到自己專屬的暫存名認領：
+# 同一個來源 rename 只有一方成功，不靠 flock。標記不在（被別人認領或清掉）就回非零、絕不重建 ——
+# 直接 `>>` 會造出首行是 notified／delivered 的標記。
+marker_add() { # MARKER LINE
+  local claim="$1.claim.$$"
+  mv "$1" "$claim" 2>/dev/null || return 1
+  echo "$2" >> "$claim"; mv "$claim" "$1"
 }
 task_block_clear() { # agent — 任務模式：畫面不再卡審批時清標記；寬限內恢復的記一行 block self-cleared
-  local agent="$1" m="$dir/.blocked/$1" g secs
+  local agent="$1" m="$dir/.blocked/$1" claim g secs
   [ -f "$m" ] || return 0
   g=$(block_grace "$(agent_kind "$agent")")
-  if secs=$(block_selfcleared_secs "$m" "$g" "$(date +%s)"); then dk_process "block self-cleared $agent ${secs}s"; fi
-  rm -f "$m"
+  claim="$m.claim.$$"
+  mv "$m" "$claim" 2>/dev/null || return 0   # 另一個行程先認領了：那一行由它記
+  if secs=$(block_selfcleared_secs "$claim" "$g" "$(date +%s)"); then dk_process "block self-cleared $agent ${secs}s"; fi
+  rm -f "$claim"
 }
 
 handle_block() { # agent immediate — immediate=1 時不等 DK_BLOCK_SEC：畫面上有審批 UI 是
@@ -173,11 +185,13 @@ handle_block() { # agent immediate — immediate=1 時不等 DK_BLOCK_SEC：畫�
   m="$dir/.blocked/$agent"
   grace=$(block_grace "$(agent_kind "$agent")")
   if [ ! -f "$m" ]; then
-    echo "$now" > "$m"
+    # 不覆寫（set -C）：上一行判定不在之後，另一個行程的 marker_add 可能剛把通知過的標記放回來
+    ( set -C; echo "$now" > "$m" ) 2>/dev/null || true
     [ "${2:-0}" = 1 ] && [ "$grace" -eq 0 ] || return 0
   fi
-  grep -q '^delivered$' "$m" && return 0
-  since=$(head -1 "$m")
+  grep -q '^delivered$' "$m" 2>/dev/null && return 0
+  since=$(head -1 "$m" 2>/dev/null) || return 0   # 剛被另一個行程認領走了：下一輪再看
+  [[ "$since" =~ ^[0-9]+$ ]] || return 0
   if [ "$grace" -gt 0 ]; then
     need="$grace"; [ "${2:-0}" = 1 ] || [ "$thr" -le "$grace" ] || need="$thr"
     [ $((now - since)) -ge "$need" ] || return 0
@@ -185,11 +199,13 @@ handle_block() { # agent immediate — immediate=1 時不等 DK_BLOCK_SEC：畫�
   else
     [ "${2:-0}" = 1 ] || [ $((now - since)) -ge "$thr" ] || return 0
   fi
-  if ! grep -q '^notified$' "$m"; then
+  if ! grep -q '^notified$' "$m" 2>/dev/null; then
+    # 先記 notified 再通知：通知的當下另一邊可能正在清標記，晚記就會被它當成寬限內自解
+    marker_add "$m" notified || return 0
     herdr notification show "dkbo: $agent blocked" --body "需要人按審批" --sound request >/dev/null 2>&1 </dev/null || true
-    dk_process "blocked $agent"; echo notified >> "$m"
+    dk_process "blocked $agent"
   fi
-  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then echo delivered >> "$m"; fi
+  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then marker_add "$m" delivered || true; fi
 }
 
 handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：那行字在撞到的當下就在畫面上了

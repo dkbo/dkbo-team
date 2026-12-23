@@ -64,7 +64,8 @@ render_recheck() { # ALIAS ROUND → briefs/reviewer-<別名>.r<N>.md（複看�
 }
 spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的別名」（前導空白）；一位都沒派出印空
   # 第 1 輪用原範本（逐字不變）；N≥2 的切片是複看切片，dk-spawn 只認 briefs/reviewer-<別名>.md，同一份也放那裡。
-  local k="$1" als="$2" n="$3" a before after out="" new=""
+  local k="$1" als="$2" n="$3" a before after out="" new="" round=""
+  [ "$n" = 1 ] || round="$n"
   for a in $als; do
     if [ "$n" = 1 ]; then
       dk_render "$DK_ROOT/templates/brief-reviewer-plan.md" "DISPLAY=$DK_DISPLAY" "REQUEST=$req" \
@@ -75,7 +76,7 @@ spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的�
   done
   before=" $(dk_review_prev brief-review) "
   # 子殼：dk_review_spawn 全滅時 dk_die，只結束子殼；呼叫端自己決定要不要死
-  out=$(dk_review_spawn "$k" "$als" "$tier" dk-brief-review brief-review) || true
+  out=$(dk_review_spawn "$k" "$als" "$tier" dk-brief-review brief-review "" "$round") || true
   [ -z "$out" ] || echo "$out" >&3
   after=" $(dk_review_prev brief-review) "
   for a in $als; do

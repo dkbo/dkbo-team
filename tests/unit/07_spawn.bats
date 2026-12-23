@@ -474,3 +474,18 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
   [ "$(printf '%s\n' "$with" | head -2 | tr '\n' ' ')" = "claude codex " ]
   [ "$(printf '%s\n' "$with" | grep -c .)" -eq 5 ]
 }
+
+@test "minorfix3 AC4: --report 換掉首段提示的報告路徑，既有 spawn／model 行不變" {
+  run dk-spawn qa --report "$d/state/qa.r2.report.md"; [ "$status" -eq 0 ]
+  p=$(grep '^agent prompt login-qa' "$HERDR_STUB_LOG")
+  [[ "$p" == *"報告檔是 $d/state/qa.r2.report.md（"* ]]
+  grep -Eq '^[^ ]+ spawn login-qa \(claude M\)$' "$d/process.md"
+  refute_grep -F -- '--report' "$d/process.md"; refute_grep -F 'r2.report' "$d/process.md"
+}
+@test "minorfix3 AC4: --report 不在任務資料夾的 state/ 底下就擋，一個 pane 都不開" {
+  local bad
+  for bad in "$PROJECT/x.report.md" "$d/x.report.md" "$d/state/" "$d/state/../x.report.md" state/x.report.md ""; do
+    run dk-spawn qa --report "$bad"; [ "$status" -eq 1 ]; [[ "$output" == *"--report"* ]]
+  done
+  refute_grep '^pane split' "$HERDR_STUB_LOG"; refute_grep '^agent start' "$HERDR_STUB_LOG"
+}

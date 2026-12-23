@@ -393,3 +393,24 @@ four_rounds() { # 第 1 輪真的派 p1，之後三輪手寫：4 → 4 → 3 →
   grep -q 'status: working' "$t"; grep -qF '[DONE] brief-review r{{ROUND}}' "$t"
   grep -q '替補' "$t"; refute_grep '也不只核對你上一輪的清單' "$t"
 }
+
+# ---- minorfix3 AC4：複看替補的首段提示報告路徑 -------------------------------------------------
+prompt_of() { grep "^agent prompt login-reviewer-$1 " "$HERDR_STUB_LOG"; }
+@test "minorfix3 AC4: 第 1 輪首段提示照舊；--recheck 派的替補拿到 r2 報告路徑，切片一致" {
+  have_request; dk-brief-review --kinds claude >/dev/null
+  [[ "$(prompt_of p1)" == *"報告檔是 $d/state/reviewer-p1.report.md（"* ]]
+  rep p1 1 '要改 2 處'; bl "verdict p1: 要改 2 處"; close_pane p1
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]
+  [[ "$(prompt_of p2)" == *"報告檔是 $d/state/reviewer-p2.r2.report.md（"* ]]
+  grep -qF "$d/state/reviewer-p2.r2.report.md" "$d/briefs/reviewer-p2.md"
+  refute_grep -F '也不是首段提示裡的路徑' "$d/briefs/reviewer-p2.md"
+  grep -qF '以這裡的路徑為準' "$d/briefs/reviewer-p2.md"
+  refute_grep -F -- '--report' "$d/process.md"
+}
+@test "minorfix3 AC4: 第 2 輪的輪內補派也拿到 r2 報告路徑" {
+  round1 "claude codex"
+  HERDR_STUB_MISSING="login-reviewer-p2 $(pane_of p2)" run dk-brief-review --recheck; [ "$status" -eq 1 ]
+  close_pane p2
+  run dk-brief-review --kinds codex; [ "$status" -eq 0 ]
+  [[ "$(prompt_of p3)" == *"報告檔是 $d/state/reviewer-p3.r2.report.md（"* ]]
+}

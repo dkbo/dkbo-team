@@ -95,3 +95,18 @@ T
   [ "$(printf '%s\n' 'a|b\|c|d' | dk_brief_ncols)" = 3 ]
   [ "$(printf '%s\n' 'a|b\|c|d' 'x|y' | dk_brief_ncols 1 2)" = "$(printf '3\ta\tb\\|c\n2\tx\ty')" ]
 }
+@test "minorfix3 AC3: dk_brief_finish 取標頭的結案方式" {
+  local v
+  for v in 等人 自動合併 "自動合併並關 tab"; do
+    fixture_brief "$d"; sed -i "3a 結案方式：$v" "$b"
+    run dk_brief_finish "$b"; [ "$status" -eq 0 ]; [ "$output" = "$v" ]
+    fixture_brief "$d"; sed -i "3a 結案方式： $v   （行尾說明）" "$b"
+    run dk_brief_finish "$b"; [ "$status" -eq 0 ]; [ "$output" = "$v" ]
+  done
+  fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"
+  run dk_brief_finish "$b"; [ "$status" -ne 0 ]; [ -z "$output" ]
+  fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"; sed -i '3a 結案方式：' "$b"
+  run dk_brief_finish "$b"; [ "$status" -eq 0 ]; [ -z "$output" ]
+  fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"; printf '結案方式：自動合併\n' >> "$b"   # 第一個 ## 之後的不算
+  run dk_brief_finish "$b"; [ "$status" -ne 0 ]; [ -z "$output" ]
+}
