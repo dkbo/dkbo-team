@@ -74,3 +74,4 @@
 2026-12-23T22:52 wave-close 1 tests ok (tests/run.sh) 4 agents closed
 2026-12-23T22:52 wave 1 耗時 221m（dev 196m、審查 36m）
 2026-12-23T22:52 commit 6e8cd8e wave 1
+2026-12-23T22:52 auto-declined: 波 1 審查後有改動

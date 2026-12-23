@@ -1,4 +1,5 @@
 # 自動佇列與待決清單 結案
+⚠ 未自動合併：波 1 審查後有改動
 結果：merged | abandoned   分支：dk/autoq   波數：1
 摘要：（由 dk-task-close 填入，不要手填）
 ## 完成
