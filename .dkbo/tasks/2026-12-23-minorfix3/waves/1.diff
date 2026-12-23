@@ -1,0 +1,891 @@
+# BACKLOG 小修第三批 — wave 1 since 96c7adb — 2026-12-23T14:48
+# files changed: 20 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/README.md                           |  1 +
+ .dkbo/bin/dk-brief-check                  |  6 +--
+ .dkbo/bin/dk-brief-review                 |  5 +-
+ .dkbo/bin/dk-metrics                      |  2 +-
+ .dkbo/bin/dk-resume                       | 35 +++++++++++-
+ .dkbo/bin/dk-spawn                        | 16 ++++--
+ .dkbo/bin/dk-task-new                     | 10 ++--
+ .dkbo/bin/dk-watch                        | 36 +++++++++----
+ .dkbo/lib/brief.sh                        |  7 +++
+ .dkbo/lib/review.sh                       | 12 +++--
+ .dkbo/tasks/BACKLOG.md                    |  4 --
+ .dkbo/templates/brief-reviewer-recheck.md |  2 +-
+ changes/2026-12-23-minorfix3.md           |  7 +++
+ tests/stub/herdr                          |  4 ++
+ tests/unit/07_spawn.bats                  | 15 ++++++
+ tests/unit/10_resume.bats                 | 46 ++++++++++++++++
+ tests/unit/15_brief_lib.bats              | 15 ++++++
+ tests/unit/26_watch_events.bats           | 90 +++++++++++++++++++++++++++++++
+ tests/unit/28_brief_review.bats           | 21 ++++++++
+ tests/unit/41_metrics.bats                |  9 ++++
+ 20 files changed, 304 insertions(+), 39 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/README.md b/.dkbo/README.md
+index 0f76a0f..3c82746 100644
+--- a/.dkbo/README.md
++++ b/.dkbo/README.md
+@@ -129,20 +129,21 @@ rsync -a --exclude=tasks --exclude=PROJECT.md --exclude=decisions.md --exclude='
+ rsync -a --ignore-existing "$tmp/.dkbo/roles/" ./.dkbo/roles/   # 只補新角色，不覆蓋既有
+ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update dkbo"
+ ```
+ 
+ ## 疑難排解
+ | 症狀 | 原因 / 處理 |
+ |---|---|
+ | `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。 |
+ | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
+ | 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
++| 重開機或 herdr 重啟後，員工停住不動、`dk-whoami` 認成 leader | herdr 還原的 pane 沒有 `DK_*` 環境變數，`dk-msg` 送不出、guard 沒掛。`dk-resume` 在「在線員工」段後面逐位印 `⚠ …沒有 DK_AGENT 環境變數` 與重派指令，照做即可。偵測靠 `.panes` 記的 pane id，還原後 id 變了就查不到、不會印。 |
+ | `herdr 0.8.x is older than the 0.9.0 dkbo needs` | dkbo 對 herdr 的 JSON 形狀與 `--ratio`／`--amount` 語義是實測 0.9.0 得到的，舊版會讓版面歪掉、watcher 靜靜失效，所以直接拒跑。升級 herdr。 |
+ | `herdr X is newer than the 0.9.x series dkbo verified` | 只是提醒，照跑。跑一次 `tests/integration/herdr-real.sh`（零 token）確認形狀沒變，沒問題就把 `.dkbo/lib/common.sh` 的 `DK_HERDR_VERIFIED` 往上調。 |
+ | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |
+ | 新任務一派 reviewer 就跳過某個 kind | `dk-watch` 判定撞額度、專案層熔斷還沒恢復。`dk-kind` 看清單與恢復時間，`dk-kind up <k>` 解除；不要叫員工自己跑，命中行會印在他畫面上。 |
+ | codex / agy 不照協定回訊 | 確認 `AGENTS.md` 最後一行是入口行，且該 worktree 分支含這個 commit。 |
+ | 領導自己開始寫程式 | 提醒它讀 `.dkbo/LEADER.md` 與當前階段那篇（`skills/{brain,plan,run}/SKILL.md`）；必要時 `/clear` 後重新叫該 skill。 |
+ | 領導收到 `[TIMEOUT]` | reviewer 超過 `DK_REVIEW_TIMEOUT_MIN` 沒 DONE，多半是該 CLI 用量到頂（訊息含 rate limit / quota / 429 / usage limit 會標 `(quota?)`）。訊息寫「逾時但仍在工作（未熔斷）」的是它還在寫，照常等；一般的 `[TIMEOUT]` 表示該 kind 本任務內熔斷，領導 `dk-wave-close --agent <reviewer>` 後照 `skills/run/SKILL.md` 補位（再跑 `dk-review --kinds <k>`）。「閒置 N 分鐘未交」是 dev／qa 停著沒交，不熔斷，先看 messages.log 有沒有它在等的訊息。 |
+ | 領導收到 `[LIMIT]` | `dk-watch` 判定撞額度：先讀 `.blocked/<員工>.limit` 的 `hit:` 行（或 `herdr agent read`）確認不是誤判；真的撞到會同時寫進跨任務的專案層熔斷檔，讓下一個任務自動跳過該 kind，誤判用 `dk-kind up <k>` 解除。 |
+ | `dk-wave-close` 拒絕 | 印出的每一條都是缺的東西：裁定行、dev 的 `## 測試`、測試失敗、`unowned change`（本波改了沒人擁有的檔）。補齊再跑；真要跳過用 `--force` 並在 process 記理由。 |
+ | 跑了 `git clean -xdf` 之後雜務關不掉 | `.dkbo/.sessions/chores/<agent>` 是正在跑的雜務的身分證，因為是 gitignored 所以 `git clean -xdf` 會把它連同其他忽略檔一起清掉；雜務本身（pane、worktree、branch）沒事，但 `dk-chore-close` 從此找不到它。復原：`dk-chore-close <agent> --abandon`（清掉 pane、worktree、branch，不 merge）。 |
+diff --git a/.dkbo/bin/dk-brief-check b/.dkbo/bin/dk-brief-check
+index 7f09e23..87bccaa 100755
+--- a/.dkbo/bin/dk-brief-check
++++ b/.dkbo/bin/dk-brief-check
+@@ -11,25 +11,21 @@ brief="${1:-}"; [ -n "$brief" ] || brief="$(dk_task_dir)/brief.md"
+ tdir=$(dirname "$brief")
+ fails=0; warns=0
+ fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
+ warn() { echo "WARN $1: $2"; warns=$((warns+1)); }
+ # dk_brief_* 的輸出把欄內的字面管線留成 \|：下面的 IFS='|' read 先把它換成哨兵再切，
+ # 用到欄位內容時再換回來。少了這一步，「做什麼」欄寫個 a\|b 難度與審查欄就全部錯位一格。
+ esc=$(printf '\034')
+ unesc() { printf '%s' "${1//$esc/\\|}"; }
+ 
+ # ── 結案方式（標頭那一行；沒有這一行＝舊 brief，視為等人，不 FAIL 也不 WARN）
+-# 值是 `結案方式：` 之後到三個連續空白或行尾，去頭尾空白。只看標頭（第一個 `## ` 之前），
+-# 內文裡剛好有同樣開頭的行不算。dk-task-new --gate1 讀同一個格式，改這裡要一起改。
+-fin_line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$brief")
+-if [ -n "$fin_line" ]; then
+-  fin=$(printf '%s\n' "${fin_line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
++if fin=$(dk_brief_finish "$brief"); then
+   case "$fin" in 等人|自動合併|"自動合併並關 tab") ;;
+     *) fail 結案方式 "值須為 等人、自動合併、自動合併並關 tab 三者之一，得到 '$fin'";; esac
+ fi
+ 
+ # ── 檔案所有權
+ owners=$(dk_brief_owners "$brief"); [ -n "$owners" ] || fail 所有權 "沒有任何成員列"
+ members=" "
+ while IFS='|' read -r m globs ro _res; do
+   [ -n "$m" ] || continue
+   globs=$(unesc "$globs"); ro=$(unesc "$ro")
+diff --git a/.dkbo/bin/dk-brief-review b/.dkbo/bin/dk-brief-review
+index c78ab59..bfb0caf 100755
+--- a/.dkbo/bin/dk-brief-review
++++ b/.dkbo/bin/dk-brief-review
+@@ -57,32 +57,33 @@ render_recheck() { # ALIAS ROUND → briefs/reviewer-<別名>.r<N>.md（複看
+     for x in $rals; do f=$(dk_brief_report "$dir" "$rn" "$x"); [ ! -f "$f" ] || prev="$prev${prev:+$'\n'}   - $f"; done
+   done <<< "$(dk_brief_members "$dir")"
+   out="$dir/briefs/reviewer-$a.r$n.md"
+   dk_render "$DK_ROOT/templates/brief-reviewer-recheck.md" "DISPLAY=$DK_DISPLAY" "ROUND=$n" "REQUEST=$req" \
+     "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "PREV=${prev:-   （前幾輪沒有留下報告檔）}" \
+     "REPORT=$(dk_brief_report "$dir" "$n" "$a")" > "$out"
+   printf '%s' "$out"
+ }
+ spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的別名」（前導空白）；一位都沒派出印空
+   # 第 1 輪用原範本（逐字不變）；N≥2 的切片是複看切片，dk-spawn 只認 briefs/reviewer-<別名>.md，同一份也放那裡。
+-  local k="$1" als="$2" n="$3" a before after out="" new=""
++  local k="$1" als="$2" n="$3" a before after out="" new="" round=""
++  [ "$n" = 1 ] || round="$n"
+   for a in $als; do
+     if [ "$n" = 1 ]; then
+       dk_render "$DK_ROOT/templates/brief-reviewer-plan.md" "DISPLAY=$DK_DISPLAY" "REQUEST=$req" \
+         "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "REPORT=$dir/state/reviewer-$a.report.md" > "$dir/briefs/reviewer-$a.md"
+     else
+       cp "$(render_recheck "$a" "$n")" "$dir/briefs/reviewer-$a.md"
+     fi
+   done
+   before=" $(dk_review_prev brief-review) "
+   # 子殼：dk_review_spawn 全滅時 dk_die，只結束子殼；呼叫端自己決定要不要死
+-  out=$(dk_review_spawn "$k" "$als" "$tier" dk-brief-review brief-review) || true
++  out=$(dk_review_spawn "$k" "$als" "$tier" dk-brief-review brief-review "" "$round") || true
+   [ -z "$out" ] || echo "$out" >&3
+   after=" $(dk_review_prev brief-review) "
+   for a in $als; do
+     [[ "$after" == *"-reviewer-$a("* && "$before" != *"-reviewer-$a("* ]] && new="$new $a"
+   done
+   printf '%s' "$new"
+ }
+ exec 3>&1
+ 
+ if [ "$recheck" = 0 ]; then
+diff --git a/.dkbo/bin/dk-metrics b/.dkbo/bin/dk-metrics
+index cc101db..15527d0 100755
+--- a/.dkbo/bin/dk-metrics
++++ b/.dkbo/bin/dk-metrics
+@@ -34,21 +34,21 @@ function important(s,   n, seg, i, t, sum, got, m) { # verdict 之後的文字 
+     if (match(t, /^important +[0-9]+/)) { m = substr(t, 1, RLENGTH); sub(/^important +/, "", m); sum += m; got = 1 }
+     else if (t ~ /^ok([^A-Za-z0-9]|$)/) got = 1
+   }
+   return got ? sum : -1
+ }
+ '
+ # 結波行（wave-close <N> tests …）測試紅不紅。沒 --force 的紅是「tests failed (…)」；--force 的紅帶
+ # 「failed (<cmd>, forced)」，多 repo 時前面是 repo 名、不一定排第一。兩個字樣都要有，指令文字裡只有 failed 不算。
+ # shellcheck disable=SC2016
+ testred_awk='
+-function testred(r) { return r ~ /^wave-close [0-9]+ tests failed/ || r ~ /^wave-close [0-9]+ tests .* failed \(.*, forced\)/ }
++function testred(r) { return r ~ /^wave-close [0-9]+ tests failed \(/ || r ~ /^wave-close [0-9]+ tests .* failed \(.*, forced\)/ }
+ '
+ # shellcheck disable=SC2016
+ scan_awk="$important_awk$testred_awk"'
+ {
+   sp = index($0, " "); if (sp < 2) next
+   ts = substr($0, 1, sp - 1); r = substr($0, sp + 1)
+ }
+ r ~ /^blocked [^ ]+$/ { blocked++; next }
+ r ~ /^block self-cleared [^ ]+ [0-9]+s$/ { selfclr++; next }
+ r ~ /^limit [^ ]+ → kind [^ ]+ down$/ { limit++; next }
+diff --git a/.dkbo/bin/dk-resume b/.dkbo/bin/dk-resume
+index af59c7c..07e92d7 100755
+--- a/.dkbo/bin/dk-resume
++++ b/.dkbo/bin/dk-resume
+@@ -1,30 +1,62 @@
+ #!/usr/bin/env bash
+ # dk-resume [<task-folder|short>] — print a ≤150-line recovery pack for the leader.
+ set -euo pipefail
+-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"
++. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/brief.sh"
+ if [ -n "${1:-}" ]; then
+   t="$1"; [ -d "$DK_ROOT/tasks/$t" ] || t=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true); t="${t##*/}"
+   [ -n "$t" ] && [ -d "$DK_ROOT/tasks/$t" ] || dk_die "no task '$1'"
+   mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
+ fi
+ dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+ # once, before render: render may run up to four times to fit the 150-line budget
+ watch=$("$DK_ROOT/bin/dk-watch" --ensure 2>/dev/null || echo "watch: unknown")
+ # 時間也只算一次：render 重跑四次的話，每次重算會讓同一份輸出裡的兩段數字對不起來。
+ now_min=$(dk_ts_minutes "$(dk_now)"); now_s=$(date +%s); task_min=""; wave_min=""
+ ts=$(awk '$2=="task-new"{print $1; exit}' "$dir/process.md")
+ if [ -n "$ts" ]; then task_min=$(dk_ts_minutes "$ts" || true); fi
+ if [ -n "${DK_WAVE:-}" ]; then
+   ts=$(dk_ts_pick "$dir/process.md" wave-open "$DK_WAVE")
+   if [ -n "$ts" ]; then wave_min=$(dk_ts_minutes "$ts" || true); fi
+ fi
++# herdr 重啟後還原的員工 pane 沒有 DK_* 環境變數（whoami 認成 leader、dk-msg 送不出、guard 沒掛），
++# 只提示、不修。任何一步拿不到（herdr 失敗、沒有 /proc、讀不到、沒有 pid）都當作不知道，不印。
++respawn_hint() { # AGENT → 這位該怎麼重派
++  local sname role alias ra kind tier spec
++  sname="${1#"$DK_SHORT"-}"
++  ra=$(dk_member_role "$sname") || ra="$sname "
++  role=${ra%% *}; alias=${ra#* }
++  if [ "$role" = reviewer ]; then
++    if [[ "$alias" =~ ^p[0-9]+$ ]]; then printf '先 dk-wave-close --agent %s，再 dk-brief-review 補派（該輪已裁定則 --recheck）' "$1"
++    else printf '先 dk-wave-close --agent %s，再 dk-review %s 補派' "$1" "${DK_WAVE:---task}"; fi
++    return 0
++  fi
++  printf 'dk-spawn %s%s --resume' "$role" "${alias:+ $alias}"
++  # dk-spawn --resume 不沿用原本的派工參數：照最後一條 model 行全帶，貼上就是同一組合
++  read -r kind tier spec <<< "$(awk -v a="$1" '$2=="model" && $4==a {v=$6 " " $7 " " $8} END{print v}' "$dir/process.md")" || true
++  if [ -n "${spec:-}" ]; then printf ' --kind %s --tier %s --model %s --effort %s' "$kind" "$tier" "${spec%/*}" "${spec##*/}"
++  else printf '（原本帶過 --kind／--tier 等參數的要一起補）'; fi
++}
++stale_panes() {
++  local agent pane pid envs
++  [ -s "$dir/.panes" ] || return 0
++  while read -r agent pane _; do
++    [ -n "$agent" ] && [ -n "$pane" ] || continue
++    pid=$(herdr pane process-info --pane "$pane" 2>/dev/null </dev/null | jq -r '.result.process_info.shell_pid // empty' 2>/dev/null) || continue
++    [[ "$pid" =~ ^[0-9]+$ ]] || continue
++    envs=$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ") || continue
++    [ -n "$envs" ] || continue
++    grep -q '^DK_AGENT=' <<< "$envs" && continue
++    printf '⚠ %s：pane 沒有 DK_AGENT 環境變數（多半是 herdr 重啟後還原的），dk-msg 與 guard 都不會動 —— %s\n' "$agent" "$(respawn_hint "$agent")"
++  done < "$dir/.panes"
++}
++stale=$(stale_panes || true)
+ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
+   echo "## 你是 $(dk_leader_name)（任務 $(basename "$dir")）"
+   echo "本任務的執行規範是 .dkbo/skills/run/SKILL.md（Claude Code：/dkbo-run）。若你要接手推進，先讀它與 .dkbo/LEADER.md。任務目錄 $dir"
+   echo "## brief"; cat "$dir/brief.md"
+   # .repos 在不在就是「實體化了沒」。領導接手的第一件事是知道自己有幾個 worktree 可以
+   # 派人進去；還沒交棒的話，這一段就是那句「先去 --run」。單 repo 模式不印名字欄
+   # （面向人的輸出在單 repo 模式一律不帶 repo 前綴）。
+   echo "## 倉庫"
+   if [ -f "$dir/.repos" ]; then
+     if dk_repos_multi; then dk_repos_rows "$dir" | awk '{printf "%s → %s\n", $1, $3}'
+@@ -68,20 +100,21 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
+   echo "## state 摘要（每檔前 $2 行）"
+   for f in "$dir"/state/*.md; do [ -f "$f" ] || continue; case "$f" in *.report.md) continue;; esac; n=$(basename "$f" .md); head -n "$2" "$f" | sed "s/^/$n: /"; done
+   echo "## 在線員工（每 tab 一行）"
+   list=$(herdr agent list 2>/dev/null | jq -r '(.result.agents // [])[] | select(.name != null) | "\(.name) \(.agent_status)"' 2>/dev/null || true)
+   if [ -s "$dir/.panes" ]; then
+     awk -v L="$list" -v now="$now_s" 'BEGIN{n=split(L, a, "\n"); for(i=1;i<=n;i++){split(a[i], kv, " "); st[kv[1]]=kv[2]}}
+       {t=(NF>=6)?$5:"?"; w=($3 ~ /^[0-9]+$/) ? sprintf(" 等了 %d min", (now-$3)/60) : ""
+        row[t]=row[t] " " $1 "(" (($1 in st)?st[$1]:"?") w ")"; if(!(t in seen)){seen[t]=1; order[++k]=t}}
+       END{for(i=1;i<=k;i++) printf "tab %s:%s\n", order[i], row[order[i]]}' "$dir/.panes"
+   else printf '%s\n' "$list" | grep "^$DK_SHORT-" || echo "（無）"; fi
++  [ -z "$stale" ] || printf '%s\n' "$stale"
+   # BACKLOG 是跨任務記憶，只會長不會短；整份 cat 會把 150 行的預算吃掉（0.11.0 結案補四條就把
+   # 恢復包撐爆、CI 紅掉）。只印表頭與最後 8 條，其餘留一行指路。
+   bl="$DK_ROOT/tasks/BACKLOG.md"
+   echo "## BACKLOG（最後 8 條；全文 $bl）"
+   if [ -f "$bl" ]; then
+     total=$(grep -c '^| [0-9]' "$bl" || true)
+     head -n 2 "$bl"; grep '^| [0-9]' "$bl" | tail -n 8 || true
+     [ "${total:-0}" -le 8 ] || echo "（另有 $((total-8)) 條較早的，見 $bl）"
+   fi
+ }
+diff --git a/.dkbo/bin/dk-spawn b/.dkbo/bin/dk-spawn
+index 48ba7ba..5f00f9c 100755
+--- a/.dkbo/bin/dk-spawn
++++ b/.dkbo/bin/dk-spawn
+@@ -1,28 +1,36 @@
+ #!/usr/bin/env bash
+-# dk-spawn <role> [alias] [--tier S|M|L] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down]
++# dk-spawn <role> [alias] [--tier S|M|L] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down] [--report <絕對路徑>]
+ set -euo pipefail
+ . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+ . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/repos.sh"
+ dk_require_herdr
+ dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+-role="${1:-}"; shift || true; [ -n "$role" ] || dk_die "usage: dk-spawn <role> [alias] [--tier T] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down]"
+-alias=""; tier=M; kind=""; isolated=0; resume=0; notes=""; split_override=""; handoff=""; kind_explicit=0; model=""; effort=""
++role="${1:-}"; shift || true; [ -n "$role" ] || dk_die "usage: dk-spawn <role> [alias] [--tier T] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down] [--report <絕對路徑>]"
++alias=""; tier=M; kind=""; isolated=0; resume=0; notes=""; split_override=""; handoff=""; kind_explicit=0; model=""; effort=""; report_arg=""; report_set=0
+ while [ $# -gt 0 ]; do case "$1" in
+   --tier) tier="$2"; shift 2;; --kind) kind="$2"; kind_explicit=1; notes="$notes override-kind"; shift 2;;
+   --model) model="${2:-}"; [ -n "$model" ] || dk_die "--model 要帶模型名，例：--model sonnet"; notes="$notes override-model $model"; shift 2;;
+   --effort) effort="${2:-}"; [ -n "$effort" ] || dk_die "--effort 要帶 effort，例：--effort medium"; notes="$notes override-effort $effort"; shift 2;;
+   --isolated) isolated=1; notes="$notes isolated"; shift;; --resume) resume=1; notes="$notes resume"; shift;;
+   --split) split_override="$2"; [[ "$split_override" =~ ^(right|down)$ ]] || dk_die "--split must be right or down"; shift 2;;
+   --handoff) handoff="${2:-}"; [ -n "$handoff" ] || dk_die "--handoff 要帶原因：dk-spawn <role> [alias] --handoff \"<為什麼換人>\""
+              resume=1; notes="$notes handoff"; shift 2;;
++  --report) report_arg="${2:-}"; report_set=1; shift 2;;
+   --*) dk_die "unknown flag $1";; *) alias="$1"; shift;; esac; done
++if [ "$report_set" = 1 ]; then   # 只收本任務 state/ 底下的檔：路徑會原樣進首段提示
++  case "$report_arg" in
++    */../*|*/..) dk_die "--report 不得含 ..：'$report_arg'";;
++    "$dir/state/"?*) ;;
++    *) dk_die "--report 要是 $dir/state/ 底下的絕對路徑，得到 '$report_arg'";;
++  esac
++fi
+ rf="$DK_ROOT/roles/$role.md"; [ -f "$rf" ] || dk_die "no role file $rf (use add-role skill first)"
+ # 別名是角色的後綴：dk-spawn babylon hud → babylon-hud。寫成 babylon-hud 的話 state 名變成
+ # babylon-babylon-hud，對不上切片與波次表（下游專案 B 的 tankart 波 2 因此關掉重派）。
+ case "$alias" in "$role"-?*)
+   echo "dk-spawn: 別名是角色的後綴，'$alias' 改成 '${alias#"$role"-}'（state 名 $role-${alias#"$role"-}）" >&2
+   alias="${alias#"$role"-}";; esac
+ [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
+ spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
+ if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
+ # --model／--effort 各換 spec 的一半，沒給的那半照檔位（--tier S --model sonnet → sonnet/<S 的 effort>）。
+@@ -66,21 +74,21 @@ if [ -f "$dir/briefs/$sname.md" ] && [ -f "$dir/brief.md" ] \
+     dk_die "沒有開著的波（DK_WAVE 是空的），$sname 手上的切片是第 ${sw:-?} 波留下的：先 dk-wave-open <N>，成功了再派"
+   elif [ -n "$sw" ] && [ "$sw" != "$DK_WAVE" ]; then
+     dk_die "$sname 的切片是第 $sw 波的，現在開的是第 $DK_WAVE 波：它在本波就先 dk-wave-open $DK_WAVE --refresh 重產切片，不在本波就別派它"
+   fi
+ fi
+ # CLI 那側的 session 顯示名：pane 上看到的是 <任務>-<角色>，不是 CLI 自己取的標題（領導已經是 dk/<short>）。
+ # 名字合 [a-z0-9_-]、不含空白，可以跟 $args 一起不加引號展開。codex、agy 沒有對應旗標，回空字串。
+ dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args="$args $sess"
+ guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard；dk-leader 不接
+ brief_for="$dir/brief.md"; [ -f "$dir/briefs/$sname.md" ] && brief_for="$dir/briefs/$sname.md"
+-report="$dir/state/$sname.report.md"
++report="${report_arg:-$dir/state/$sname.report.md}"
+ 
+ # 成員的家 = 它第一個可改 glob 所在 repo 的 worktree（決策⑧：不另立欄位，第一個 glob 就是宣告）。
+ # DK_WORKTREE 為空＝任務還沒實體化（計畫階段的 reviewer），那時只有主樹可用。
+ mcwd="${DK_WORKTREE:-$DK_PROJECT_ROOT}"; mrepo=""; mrepo_wt=""
+ if [ -n "${DK_WORKTREE:-}" ]; then
+   # 跳脫感知切欄（同 dk_owned）：可改欄的 \| 不是分隔，切完才還原成字面 |。
+   # awk 變數不能叫 m、c、p、i、j、v、nf、line：DK__BRIEF_SPLIT 自己用它們，會被蓋掉。
+   first_glob=$(dk_brief_owners "$dir/brief.md" 2>/dev/null | awk -v who="$sname" "$DK__BRIEF_SPLIT"'c[1]==who{print c[2]; exit}' \
+     | cut -d, -f1 | sed 's/^ *//; s/ *$//; s/\\|/|/g')
+   if [ -n "$first_glob" ]; then
+diff --git a/.dkbo/bin/dk-task-new b/.dkbo/bin/dk-task-new
+index b6b1161..2c3e22e 100755
+--- a/.dkbo/bin/dk-task-new
++++ b/.dkbo/bin/dk-task-new
+@@ -1,15 +1,15 @@
+ #!/usr/bin/env bash
+ # dk-task-new <short> "<display>" [--from <plan>] [--no-worktree]
+ # dk-task-new <short> --gate1 [--over-cap "<人的原話>"]
+ set -euo pipefail
+-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"
++. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"
+ dk_require_herdr
+ short="${1:-}"; shift || true
+ [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars: '$short'"
+ display=""; from="人的口頭需求"; worktree=1; gate1=0; overcap=0; overcap_text=""
+ while [ $# -gt 0 ]; do case "$1" in
+   --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;;
+   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
+   --*) dk_die "unknown flag $1";; *) display="$1"; shift;; esac; done
+ if [ "$overcap" = 1 ]; then
+   [ "$gate1" = 1 ] || dk_die "--over-cap 只能跟 --gate1 一起用（到上限時人決定照現狀開工）"
+@@ -77,27 +77,25 @@ if [ "$gate1" = 1 ]; then
+         for al in $rals; do f=$(dk_brief_report "$existing" "$rn" "$al"); [ ! -f "$f" ] || paths="$paths"$'\n'"  $f"; done
+       done <<< "$rounds"
+       dk_die "關卡①：計畫審查沒收斂。$trend（最後一個有效輪必改 $lmust 處）。各有效輪的報告：$paths
+ 改完 brief、重跑 dk-brief-check、dk-brief-review --recheck 開第 $((lnum + 1)) 輪，請同一批 reviewer 整份重讀"
+     fi
+   elif [ "$overcap" = 1 ]; then
+     dk_die "關卡①：計畫審查已收斂（或沒審），不用 --over-cap，直接 dk-task-new $short --gate1"
+   fi
+   # 結案方式：在關卡①由人決定、凍結成 .task.env 的 DK_FINISH。凍結的理由：執行領導會改 brief，
+   # 不能讓它自己把「等人」改成「自動合併」；之後 dk-task-close --auto 只認 DK_FINISH，不再讀 brief。
+-  # 值的取法同 dk-brief-check（`結案方式：` 之後到三個連續空白或行尾、去頭尾空白）；沒有這一行（舊 brief）＝等人。
++  # 沒有這一行（舊 brief）＝等人。
+   # 值不合法要在記 gate1 approved 之前就死，否則關卡過了、結案方式卻沒定。
++  [ -r "$existing/brief.md" ] || dk_die "關卡①：讀不到 $existing/brief.md"
+   fin=等人
+-  fin_line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$existing/brief.md")
+-  if [ -n "$fin_line" ]; then
+-    fin=$(printf '%s\n' "${fin_line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//')
+-  fi
++  if v=$(dk_brief_finish "$existing/brief.md"); then fin="$v"; fi
+   case "$fin" in
+     等人) fin_val="wait";; 自動合併) fin_val="merge";; "自動合併並關 tab") fin_val="merge-close";;
+     *) dk_die "關卡①：brief 的「結案方式：」值不合法（'$fin'）。只能是 等人、自動合併、自動合併並關 tab 三者之一";;
+   esac
+   dk_env_set DK_FINISH "$fin_val"
+   [ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 所有閘都過了才寫，緊接在 gate1 approved 之前
+   dk_process "gate1 approved"
+   dk_process "finish $fin_val"
+   dk_index_set "$DK_DISPLAY" running "—" || echo "dk-task-new: INDEX 沒有名稱為「$DK_DISPLAY」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
+   exit 0
+diff --git a/.dkbo/bin/dk-watch b/.dkbo/bin/dk-watch
+index 1c2a627..c6cf5da 100755
+--- a/.dkbo/bin/dk-watch
++++ b/.dkbo/bin/dk-watch
+@@ -149,54 +149,70 @@ block_grace() { # KIND → 秒數（沒設、不是數字、kind 檔不存在都
+     )
+   fi
+   [[ "$v" =~ ^[0-9]+$ ]] || v=0
+   printf '%s\n' "$v"
+ }
+ # 標記是寬限內自己解開的嗎：寬限 > 0、標記還在、且沒通知過（通知過領導就不叫自解）。
+ # 印出等了幾秒；不是就回非零。呼叫端各自記錄（任務寫 process.md，雜務寫 messages.log）。
+ block_selfcleared_secs() { # MARKER GRACE NOW
+   [ "$2" -gt 0 ] && [ -f "$1" ] || return 1
+   grep -q '^notified$' "$1" && return 1
+-  printf '%s\n' $(( $3 - $(head -1 "$1") ))
++  local since; since=$(head -1 "$1")
++  [[ "$since" =~ ^[0-9]+$ ]] || return 1
++  printf '%s\n' $(( $3 - since ))
++}
++# 任務模式的審批標記有兩個寫者（輪詢與訂閱兩個行程），改它或清它之前先 mv 到自己專屬的暫存名認領：
++# 同一個來源 rename 只有一方成功，不靠 flock。標記不在（被別人認領或清掉）就回非零、絕不重建 ——
++# 直接 `>>` 會造出首行是 notified／delivered 的標記。
++marker_add() { # MARKER LINE
++  local claim="$1.claim.$$"
++  mv "$1" "$claim" 2>/dev/null || return 1
++  echo "$2" >> "$claim"; mv "$claim" "$1"
+ }
+ task_block_clear() { # agent — 任務模式：畫面不再卡審批時清標記；寬限內恢復的記一行 block self-cleared
+-  local agent="$1" m="$dir/.blocked/$1" g secs
++  local agent="$1" m="$dir/.blocked/$1" claim g secs
+   [ -f "$m" ] || return 0
+   g=$(block_grace "$(agent_kind "$agent")")
+-  if secs=$(block_selfcleared_secs "$m" "$g" "$(date +%s)"); then dk_process "block self-cleared $agent ${secs}s"; fi
+-  rm -f "$m"
++  claim="$m.claim.$$"
++  mv "$m" "$claim" 2>/dev/null || return 0   # 另一個行程先認領了：那一行由它記
++  if secs=$(block_selfcleared_secs "$claim" "$g" "$(date +%s)"); then dk_process "block self-cleared $agent ${secs}s"; fi
++  rm -f "$claim"
+ }
+ 
+ handle_block() { # agent immediate — immediate=1 時不等 DK_BLOCK_SEC：畫面上有審批 UI 是
+   # 確定的事實，不是狀態機的推測，沒有理由再壓 60 秒才說。寬限 > 0 的 kind 兩條路都要等滿寬限
+   # （herdr 狀態那條路取 DK_BLOCK_SEC 與寬限的較大值）。
+   local agent="$1" m since grace need="" waited=""
+   m="$dir/.blocked/$agent"
+   grace=$(block_grace "$(agent_kind "$agent")")
+   if [ ! -f "$m" ]; then
+-    echo "$now" > "$m"
++    # 不覆寫（set -C）：上一行判定不在之後，另一個行程的 marker_add 可能剛把通知過的標記放回來
++    ( set -C; echo "$now" > "$m" ) 2>/dev/null || true
+     [ "${2:-0}" = 1 ] && [ "$grace" -eq 0 ] || return 0
+   fi
+-  grep -q '^delivered$' "$m" && return 0
+-  since=$(head -1 "$m")
++  grep -q '^delivered$' "$m" 2>/dev/null && return 0
++  since=$(head -1 "$m" 2>/dev/null) || return 0   # 剛被另一個行程認領走了：下一輪再看
++  [[ "$since" =~ ^[0-9]+$ ]] || return 0
+   if [ "$grace" -gt 0 ]; then
+     need="$grace"; [ "${2:-0}" = 1 ] || [ "$thr" -le "$grace" ] || need="$thr"
+     [ $((now - since)) -ge "$need" ] || return 0
+     waited="（已等 $((now - since)) 秒未自解）"
+   else
+     [ "${2:-0}" = 1 ] || [ $((now - since)) -ge "$thr" ] || return 0
+   fi
+-  if ! grep -q '^notified$' "$m"; then
++  if ! grep -q '^notified$' "$m" 2>/dev/null; then
++    # 先記 notified 再通知：通知的當下另一邊可能正在清標記，晚記就會被它當成寬限內自解
++    marker_add "$m" notified || return 0
+     herdr notification show "dkbo: $agent blocked" --body "需要人按審批" --sound request >/dev/null 2>&1 </dev/null || true
+-    dk_process "blocked $agent"; echo notified >> "$m"
++    dk_process "blocked $agent"
+   fi
+-  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then echo delivered >> "$m"; fi
++  if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[BLOCKED] from dk-watch: $agent 卡在審批$waited"; then marker_add "$m" delivered || true; fi
+ }
+ 
+ handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：那行字在撞到的當下就在畫面上了
+   local agent="$1" txt="${2:-}" kind m hits first_hit epoch tag msg
+   m="$dir/.blocked/$agent.limit"
+   if [ ! -f "$m" ]; then
+     kind=$(agent_kind "$agent")
+     # AC5：畫面上撞額度的原文是唯一證據——通知只說「撞額度」三個字，領導得回去讀畫面才知道真假。
+     # 留最多 5 行命中的畫面原文在 .limit 檔（去頭尾空白、每行截 160 字），第一條也附進送給領導的訊息。
+     # 截斷用 dk_utf8_trunc（按字元）不用 `cut -c`（按位元組，會切出半個 UTF-8 字元讓 herdr 拒收）。
+diff --git a/.dkbo/lib/brief.sh b/.dkbo/lib/brief.sh
+index 84daac6..12d320b 100644
+--- a/.dkbo/lib/brief.sh
++++ b/.dkbo/lib/brief.sh
+@@ -15,20 +15,27 @@ dk__brief_rows() { # BRIEF HEADING → data rows as trimmed "|"-joined cells (ou
+   # 還原用 split 加字串串接而不是 gsub —— POSIX 沒有規定替換字串裡 \ 接非 & 字元的行為。
+   dk_brief_section "$1" "$2" | awk '/^\|/ && !/^\|[- |]*$/ {
+     line = $0; gsub(/\\\|/, SUBSEP, line); n = split(line, a, "|"); out = ""
+     for (i = 2; i < n; i++) {
+       f = a[i]; gsub(/^ +| +$/, "", f)
+       m = split(f, p, SUBSEP); f = p[1]; for (j = 2; j <= m; j++) f = f "\\|" p[j]
+       out = out (i > 2 ? "|" : "") f
+     } print out }' \
+     | tail -n +2 | grep -v '^（範例）' || true
+ }
++dk_brief_finish() { # BRIEF → 標頭（第一個 `## ` 之前）「結案方式：」的值：到三個連續空白或行尾、去頭尾空白。
++  # 沒有那一行印空、回非零；有那一行而值是空的印空、回 0。值合不合法由呼叫端判斷。
++  local line
++  line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$1")
++  [ -n "$line" ] || return 1
++  printf '%s\n' "${line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//'
++}
+ dk_brief_owners() { dk__brief_rows "$1" "## 檔案所有權"; }   # member|globs|readonly[|exclusive]
+ dk_brief_waves()  { dk__brief_rows "$1" "## 波次表"; }       # wave|type|member|what|tier|done|review
+ # 上面兩支的輸出仍把欄內的字面管線留成 \|，所以下游不能再拿裸 awk -F'|' 切 —— 「做什麼」欄
+ # 寫一個 a\|b，後面的難度、審查欄就全部錯位一格，而且不報錯（BACKLOG #5）。下游一律走這裡。
+ # shellcheck disable=SC2016  # awk 程式片段，$0 是 awk 的欄位不是 shell 變數
+ DK__BRIEF_SPLIT='{ line = $0; gsub(/\\\|/, SUBSEP, line); nf = split(line, c, "|")
+   for (i = 1; i <= nf; i++) { m = split(c[i], p, SUBSEP); v = p[1]; for (j = 2; j <= m; j++) v = v "\\|" p[j]; c[i] = v } }'
+ dk_brief_md_rows() { # NCOLS [COL VALUE]... ← dk_brief_* 的列（stdin）→ 各欄都相符的列，只取前 NCOLS 欄，拼回 `| a | b |` 的 markdown 列
+   local n="$1" conds; shift
+   conds=$(printf '%s\034' "$@")   # 條件值可以含空白；\034 不會出現在 brief 的欄位裡
+diff --git a/.dkbo/lib/review.sh b/.dkbo/lib/review.sh
+index 9c03814..4113b65 100644
+--- a/.dkbo/lib/review.sh
++++ b/.dkbo/lib/review.sh
+@@ -52,31 +52,33 @@ dk_review_aliases() { # ALL_ALIASES KINDS [LABEL] → 前 N 個別名（N = kind
+     out="${out:+$out }$al"; n=$((n-1))
+   done
+   [ "$n" -eq 0 ] || dk_die "reviewer 別名用完了（池：$all；${3:-} 已派：${used:-無}）—— 關 pane 不會把別名還回來（已派名單只增不減），只能記 dk-process \"${3:-review} skipped: <理由>\" 收掉這一輪"
+   printf '%s' "$out"
+ }
+ 
+ # 兩支審查腳本的差別只在「審什麼」：切片用哪份範本、別名怎麼取、訊息裡叫什麼名字。
+ # 派工本身（逐位 spawn、rc 與空輸出的三種下場、spawned 累積、全滅才死）完全一樣。
+ # 切法是兩段：呼叫端自己跑 render 迴圈把切片產齊，這一支只管派 —— 它假設
+ # briefs/reviewer-<別名>.md 已經在那裡。沒有回呼、沒有 eval，bash 3.2 相容。
+-dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] — ALIASES 與 KINDS 一一對應（見 dk_review_aliases）；
+-  # 切片須已產在 briefs/reviewer-<別名>.md。EFFORT 非空就照傳 dk-spawn --effort（檔位照實記）
+-  local kinds="$1" tier="$3" cmd="$4" label="$5" effort="${6:-}"
+-  local k al out rc spawned="" failed=""
++dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 與 KINDS 一一對應（見 dk_review_aliases）；
++  # 切片須已產在 briefs/reviewer-<別名>.md。EFFORT 非空就照傳 dk-spawn --effort（檔位照實記）。
++  # ROUND 非空（計畫審查第 2 輪起）就把該輪的報告路徑傳給 dk-spawn --report，首段提示才與切片一致
++  local kinds="$1" tier="$3" cmd="$4" label="$5" effort="${6:-}" round="${7:-}"
++  local k al out rc rpt spawned="" failed=""
+   # 用位置參數走訪別名：函式的 $@ 在上面五個值存進 local 之後就沒人要了，而 bash 3.2
+   # 沒有好用的「取陣列第 n 個」寫法。
+   # shellcheck disable=SC2086  # split aliases on purpose
+   set -- $2
+   for k in $kinds; do
+     al="$1"; shift
+-    if out=$("$DK_ROOT/bin/dk-spawn" reviewer "$al" --isolated --kind "$k" --tier "$tier" ${effort:+--effort "$effort"}); then rc=0; else rc=$?; fi
++    rpt=""; [ -z "$round" ] || rpt=$(dk_brief_report "$DK_TASK_DIR" "$round" "$al")
++    if out=$("$DK_ROOT/bin/dk-spawn" reviewer "$al" --isolated --kind "$k" --tier "$tier" ${effort:+--effort "$effort"} ${rpt:+--report "$rpt"}); then rc=0; else rc=$?; fi
+     if [ -n "$out" ] && [ "$rc" = 0 ]; then
+       spawned="$spawned ${out%% *}($k)"
+     elif [ -n "$out" ]; then
+       spawned="$spawned ${out%% *}($k,prompt-failed)"
+       echo "$cmd: first prompt to ${out%% *} failed; herdr agent read it, then re-prompt" >&2
+     else
+       echo "$cmd: could not spawn reviewer $al ($k)" >&2; failed="$failed $k"
+     fi
+   done
+   [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); check herdr, then retry $cmd or record: dk-process \"$label skipped: <理由>\""
+diff --git a/.dkbo/tasks/BACKLOG.md b/.dkbo/tasks/BACKLOG.md
+index 2bb8a7a..3418ac9 100644
+--- a/.dkbo/tasks/BACKLOG.md
++++ b/.dkbo/tasks/BACKLOG.md
+@@ -1,16 +1,12 @@
+ | 日期 | 來源 | 一句描述 | 建議處理 |
+ |---|---|---|---|
+ | 2026-09-19 | highfix 波 1 疑慮 | `kinds/agy.sh` 的 `KIND_BLOCK_RE` 沒有資料夾信任詢問的畫面字樣（agy 的 `trustedWorkspaces` 逐路徑精確比對、不繼承上層，新 worktree 第一次跑必問），守望認不出這種卡住 | 下次實跑 agy 員工時把信任詢問的原文抄進 `KIND_BLOCK_RE`，順便決定要不要由 dkbo 代寫全域信任設定（decisions.md 2026-09-19 那條尾巴）；多 repo 任務是 N 個 worktree 各問一次（原 multirepo 結案那條併進來） |
+ | 2026-09-20 | multirepo 結案（2026-09-24 改寫） | 單 repo 的 `dk-leader --run` 交棒已在真 herdr 實跑三次：2026-09-22 tasktab（主樹仍是 0.10.0，走 `workspace create`）、2026-09-23 ops（0.11.0 起開 tab，`materialize … tab wB:tJ`）與 2026-09-24 testtrust（`materialize … tab wB:tK`）；**多 repo** 的交棒路徑（逐 repo 切 worktree、逐 repo 跑 `DK_SETUP_CMD_<名>`）仍沒在真 herdr 上走過 | 第一個設了 `DK_REPOS` 的專案就是第一次實跑；跑之前先 `dk-resume` 看 `.repos`，交棒失敗時 pane 會留著，`herdr pane read` 看它 |
+ | 2026-09-20 | multirepo 結案 | `setup.<名>.log`（`DK_SETUP_CMD` 的輸出）落在 `tasks/<t>/` 進任務記憶，一次 `pnpm install` 的輸出就進版控 | 觀察體積；太大就改寫到 `.sessions/` 並加 gitignore，一行的事 |
+ | 2026-09-23 | ops 整枝評議第三輪 Minor | codex 在重置時間是同一天時可能只印 `try again at 3:15 PM`（不帶日期），目前會落 guess＝現在＋5h；未實測 | 下次 codex 撞額度時收一份真樣本；若屬實，`dk_kind_parse_codex_reset` 補「只有時分」的分支（今天，已過則明天） |
+-| 2026-12-19 | noprompt 整枝評議 Minor 4 | 輪詢與訂閱並行時，同一次寬限內自解可能各記一行 `block self-cleared`（dk-watch 的 task_block_clear 檢查→記錄→刪除無鎖）；目前無程式讀這行 | 日後若有程式讀 self-cleared 行，先在 task_block_clear 加 flock |
+ 
+ 已修好的條目在修掉它的同一個 commit 裡整列刪掉，不留「已修」標記；表頭固定佔前兩行（`dk-resume` 讀 `head -n 2`），說明只能寫在表格之後。
+ | 2026-12-20 | autofinish 整枝評議 Minor 3 | `dk-task-close --auto` 依 `/` 切 verdict 段，附註含 `/`（如 `a: ok (複看：全套 772/772)`）的乾淨任務會被退回（實測）；修 Minor 1 後附註含 ASCII 冒號（`README.md:109`、`10:21`）也會被當成第二個別名而退回（Minor 8，實測） | 依實跑數據放寬時一起看：改成只在 ` / ` 切段、別名限制成 `^[a-z][0-9]*:`，或 run SKILL 規定 verdict 附註不寫 `/` 與 `file:line` |
+-| 2026-12-20 | autofinish 整枝評議 Minor 5 | 結案方式的取值邏輯在 `dk-task-new` 與 `dk-brief-check` 各寫一份（兩處註解已互相提醒） | 收進 `lib/brief.sh` 共用 |
+-| 2026-12-20 | brloop 整枝評議 Minor 2 | `dk-brief-review --recheck` 派的替補，`dk-spawn` 首段提示寫死第 1 輪報告路徑 `state/reviewer-<別名>.report.md`，與複看切片的 `.r<N>.report.md` 不一致；目前只靠複看範本括註「以切片為準」 | 讓 `dk-spawn` 接受報告路徑參數，或由切片覆寫首段提示 |
+ | 2026-12-20 | brloop 整枝評議第 2 輪 Minor 1 | 舊制任務（無 round 行）verdict 後補派、未裁定就 `--recheck` 且原成員 dk-msg 送不出時，`dk_brief_members` 的條件 (3) 把補派者當成替補踢出第 1 輪（實測重現：應 `1 5 p1 p2` 印成 `1 2 p1`）；四條件同時成立才會發生 | 舊制任務第一次 `--recheck` 時先補記 `round 1 <舊成員>`，就不必再推斷 |
+ | 2026-12-20 | metrics 整枝評議 Minor 4／6 | `dk-metrics` 設 `DK_KIND_LOADED=1` 依賴 `lib/review.sh` 的內部守門變數名（改名不壞功能，只會多 source 一次 kinds.sh）；錯誤訊息是英文（與 dk-timeline 一致） | 改 review.sh 守門變數時一起改；錯誤訊息中英統一另案處理 |
+-| 2026-12-22 | parallel 執行中發現 | 重開機或 herdr 重啟後，herdr 還原的員工 pane 沒有 `DK_*` 環境變數：`dk-whoami` 認成 leader、`dk-msg` 送不出、guard 沒掛，員工停住不動（實測兩次） | `dk-resume` 偵測在線員工的 pane 是否還有 `DK_AGENT`，沒有就提示 `dk-spawn <角色> <別名> --resume` |
+ | 2026-12-23 | tierstats 整枝評議 Minor 5 | `dk-process`、`dk-metrics` 有變數名直接接全形字（`$hint；`、`$g_timp（`），bash 3.2 某些 locale 可能併進變數名（推測，未驗；倉內既有同樣寫法） | 有 bash 3.2 環境時實測，成立就全倉改 `${var}` |
+diff --git a/.dkbo/templates/brief-reviewer-recheck.md b/.dkbo/templates/brief-reviewer-recheck.md
+index d29c722..f720fce 100644
+--- a/.dkbo/templates/brief-reviewer-recheck.md
++++ b/.dkbo/templates/brief-reviewer-recheck.md
+@@ -11,21 +11,21 @@
+ 2. 照下面的格式把前四段寫完，**寫完之後**才讀前幾輪的報告，逐條核對每條必改的修法
+    有沒有在別處引出新問題（新問題照樣算進必改）：
+ {{PREV}}
+ 
+ ## 全域約束（全文）
+ {{CONSTRAINTS}}
+ 
+ 你不需要讀專案程式碼。每條意見都要指名 brief 的哪一段或波次表的哪一列。
+ 
+ ## 報告寫到 {{REPORT}}，格式固定
+-（不是第 1 輪那份、也不是首段提示裡的路徑：每一輪各寫一份，不覆寫上一輪的）
++（以這裡的路徑為準，每一輪各寫一份、不覆寫上一輪的）
+ ## 需求覆蓋
+ （逐條對照 request：人要的每一件事，brief 有沒有對應的驗收標準？
+   漏的列出來，指明 request 的哪一段沒有被接住）
+ ## 驗收標準可驗證性
+ （逐條 AC：能不能明確判定過或不過？不能的指出來，並給一個可驗證的改寫）
+ ## 檔案所有權
+ （成員之間有無重疊或遺漏？有沒有哪條 AC 要動的檔沒有任何人擁有？獨佔資源欄有無漏）
+ ## 波次切法
+ （順序合理嗎？同一波裡有沒有人其實要等另一個人的產出？共用契約有沒有指定擁有者）
+ ## Minor
+diff --git a/changes/2026-12-23-minorfix3.md b/changes/2026-12-23-minorfix3.md
+new file mode 100644
+index 0000000..4ad007f
+--- /dev/null
++++ b/changes/2026-12-23-minorfix3.md
+@@ -0,0 +1,7 @@
++- fix(metrics): 多 repo 結波行裡以 `failed` 開頭的 repo 名不再讓全綠的波被算成測試紅。
++- fix(watch): 輪詢與訂閱同時清同一個審批標記時 `block self-cleared` 只記一行；標記改用 `mv` 原子認領（不靠 `flock`），也不會再造出首行是 `notified` 的標記。
++- fix(brief-review): `--recheck` 派的替補與第 2 輪起的輪內補派，首段提示的報告路徑與切片一致（`.r<N>.report.md`）；`dk-spawn` 新增 `--report <絕對路徑>`。
++- fix(resume): `dk-resume` 偵測 herdr 還原後沒有 `DK_AGENT` 環境變數的員工 pane，印出重派指令。
++- refactor(brief): 「結案方式：」的取值收進 `lib/brief.sh` 的 `dk_brief_finish`，`dk-brief-check` 與 `dk-task-new --gate1` 共用。
++- test: 假 herdr 支援逐 pane 的 `pane process-info` 回應。
++- 測試：+13（26_watch_events 4、10_resume 3、28_brief_review 2、07_spawn 2、41_metrics 1、15_brief_lib 1）
+diff --git a/tests/stub/herdr b/tests/stub/herdr
+index 00acb41..7d82ce5 100755
+--- a/tests/stub/herdr
++++ b/tests/stub/herdr
+@@ -61,12 +61,16 @@ if [ "$cmd" = agent ] && [ "$sub" = start ]; then
+     _prev="$_a"
+   done
+   if [ -n "$_p" ]; then
+     printf '{"id":"cli:agent:get","result":{"agent":{"agent":"claude","name":"%s","agent_status":"idle","pane_id":"%s"}}}\n' \
+       "$_n" "$_p" > "${HERDR_STUB_RESPONSES:?}/agent_get.$_p.json"
+   fi
+ fi
+ if [ "$cmd" = agent ] && [ "$sub" = get ] && [ -f "${HERDR_STUB_RESPONSES:?}/agent_get.${3:-}.json" ]; then
+   cat "${HERDR_STUB_RESPONSES:?}/agent_get.${3:-}.json"; exit 0
+ fi
++# pane process-info 逐 pane 回不同答案（dk-resume 認還原的 pane 靠 shell_pid）：$4 是 --pane 的值
++if [ "$cmd" = pane ] && [ "$sub" = process-info ] && [ -f "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json" ]; then
++  cat "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json"; exit 0
++fi
+ f="${HERDR_STUB_RESPONSES:?}/${key}.json"
+ if [ -f "$f" ]; then cat "$f"; else echo "{\"id\":\"cli:$cmd:$sub\",\"result\":{}}"; fi
+diff --git a/tests/unit/07_spawn.bats b/tests/unit/07_spawn.bats
+index 9a611dc..0c4eef8 100644
+--- a/tests/unit/07_spawn.bats
++++ b/tests/unit/07_spawn.bats
+@@ -467,10 +467,25 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
+     dk_ts_pick "$dir/process.md" wave-open 1
+     dk_ts_pick "$dir/process.md" review 1 verdict
+     dk_ts_pick "$dir/process.md" wave-close 1 tests
+   }
+   mkdir -p "$BATS_TEST_TMPDIR/without"; cp "$BATS_TEST_TMPDIR/old.md" "$BATS_TEST_TMPDIR/without/process.md"
+   with=$(snap "$d")
+   [ "$with" = "$(snap "$BATS_TEST_TMPDIR/without")" ]
+   [ "$(printf '%s\n' "$with" | head -2 | tr '\n' ' ')" = "claude codex " ]
+   [ "$(printf '%s\n' "$with" | grep -c .)" -eq 5 ]
+ }
++
++@test "minorfix3 AC4: --report 換掉首段提示的報告路徑，既有 spawn／model 行不變" {
++  run dk-spawn qa --report "$d/state/qa.r2.report.md"; [ "$status" -eq 0 ]
++  p=$(grep '^agent prompt login-qa' "$HERDR_STUB_LOG")
++  [[ "$p" == *"報告檔是 $d/state/qa.r2.report.md（"* ]]
++  grep -Eq '^[^ ]+ spawn login-qa \(claude M\)$' "$d/process.md"
++  refute_grep -F -- '--report' "$d/process.md"; refute_grep -F 'r2.report' "$d/process.md"
++}
++@test "minorfix3 AC4: --report 不在任務資料夾的 state/ 底下就擋，一個 pane 都不開" {
++  local bad
++  for bad in "$PROJECT/x.report.md" "$d/x.report.md" "$d/state/" "$d/state/../x.report.md" state/x.report.md ""; do
++    run dk-spawn qa --report "$bad"; [ "$status" -eq 1 ]; [[ "$output" == *"--report"* ]]
++  done
++  refute_grep '^pane split' "$HERDR_STUB_LOG"; refute_grep '^agent start' "$HERDR_STUB_LOG"
++}
+diff --git a/tests/unit/10_resume.bats b/tests/unit/10_resume.bats
+index 885231f..6deec2b 100644
+--- a/tests/unit/10_resume.bats
++++ b/tests/unit/10_resume.bats
+@@ -146,10 +146,56 @@ R
+   [[ "$output" == *"尚未交棒"* ]]; [[ "$output" == *"開 tab"* ]]; [[ "$output" == *"dk-leader login --run"* ]]
+   refute_grep -F '開 workspace' <(printf '%s\n' "$output")
+   [ "${#lines[@]}" -le 150 ]
+ }
+ 
+ @test "AC6: 已實體化時多印一行 tab: <DK_TASK_TAB>" {
+   sed -i 's/^DK_ROOT_PANE=.*/DK_ROOT_PANE="wB:p1"\nDK_TASK_TAB="wB:t2"/' "$d/.task.env"
+   run dk-resume; [ "$status" -eq 0 ]
+   printf '%s\n' "$output" | grep -qx 'tab: wB:t2'
+ }
++
++# ---- minorfix3 AC5：herdr 還原的 pane 沒有 DK_* -----------------------------------------------
++proc_with() { # [KEY=VALUE…] → 起一個只帶這些環境變數的真背景行程，pid 放進 $pid
++  env -i "$@" "$(command -v sleep)" 60 > /dev/null 2>&1 3>&- &
++  pid=$!; echo "$pid" >> "$PROJECT/procs"
++  local i=0
++  while [[ "$(tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline")" != *"sleep 60 " ]] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done
++}
++pane_proc() { # PANE PID
++  printf '{"result":{"process_info":{"pane_id":"%s","shell_pid":%s}}}\n' "$1" "$2" > "$HERDR_STUB_RESPONSES/pane_process-info.$1.json"
++}
++stop_procs() { local p; [ ! -f "$PROJECT/procs" ] || while read -r p; do kill "$p" 2>/dev/null || true; done < "$PROJECT/procs"; }
++
++@test "minorfix3 AC5: pane 有 DK_AGENT 不提示；查不到（herdr 失敗、沒有 pid、行程不在）也不提示、不報錯" {
++  [ -d /proc/self ] || skip "沒有 /proc"
++  proc_with DK_AGENT=login-frontend; pane_proc wC:p2 "$pid"
++  pane_proc wB:p10 999999999                     # 行程不在；wC:p3 走 stub 預設回應（沒有 shell_pid）
++  run dk-resume; stop_procs; [ "$status" -eq 0 ]
++  [[ "$output" != *"DK_AGENT 環境變數"* ]]
++  [ "$(grep -c '^pane process-info --pane ' "$HERDR_STUB_LOG")" -eq 3 ]
++  HERDR_STUB_FAIL="pane process-info" run dk-resume; [ "$status" -eq 0 ]
++  [[ "$output" != *"DK_AGENT 環境變數"* ]]; [[ "$output" != *"stubbed_failure"* ]]
++}
++@test "minorfix3 AC5: 沒有 DK_AGENT 的 pane 印提示與重派法：dev（有、沒有 model 行）、計畫 reviewer、波 reviewer" {
++  [ -d /proc/self ] || skip "沒有 /proc"
++  printf 'login-reviewer-p2 wB:p11 %s review 2 2\nlogin-frontend-cart wB:p12 %s dev 1 1\n' "$(date +%s)" "$(date +%s)" >> "$d/.panes"
++  printf '2026-09-10T11:04 model 1 login-frontend dev claude M sonnet/high\n2026-09-10T11:05 model 1 login-frontend dev codex L gpt-5.5/high resume\n' >> "$d/process.md"
++  proc_with PATH=/usr/bin
++  local p; for p in wC:p2 wB:p10 wB:p11 wB:p12; do pane_proc "$p" "$pid"; done
++  run dk-resume; stop_procs; [ "$status" -eq 0 ]
++  local head_="：pane 沒有 DK_AGENT 環境變數（多半是 herdr 重啟後還原的），dk-msg 與 guard 都不會動 —— "
++  grep -qxF "⚠ login-frontend${head_}dk-spawn frontend --resume --kind codex --tier L --model gpt-5.5 --effort high" <<< "$output"
++  grep -qxF "⚠ login-frontend-cart${head_}dk-spawn frontend cart --resume（原本帶過 --kind／--tier 等參數的要一起補）" <<< "$output"
++  grep -qxF "⚠ login-reviewer-p2${head_}先 dk-wave-close --agent login-reviewer-p2，再 dk-brief-review 補派（該輪已裁定則 --recheck）" <<< "$output"
++  grep -qxF "⚠ login-reviewer-a${head_}先 dk-wave-close --agent login-reviewer-a，再 dk-review 1 補派" <<< "$output"
++  [[ "$output" != *"dk-spawn reviewer"* ]]; [[ "$output" != *"⚠ login-qa"* ]]
++  [ "${#lines[@]}" -le 150 ]
++  [ "$(printf '%s\n' "$output" | grep -n '^## 在線員工' | cut -d: -f1)" -lt "$(printf '%s\n' "$output" | grep -n '^⚠ ' | head -1 | cut -d: -f1)" ]
++}
++@test "minorfix3 AC5: 沒有開著的波時，波 reviewer 的重派寫 dk-review --task" {
++  [ -d /proc/self ] || skip "沒有 /proc"
++  sed -i 's/^DK_WAVE=.*/DK_WAVE=""/' "$d/.task.env"
++  proc_with PATH=/usr/bin; pane_proc wB:p10 "$pid"
++  run dk-resume; stop_procs; [ "$status" -eq 0 ]
++  [[ "$output" == *"再 dk-review --task 補派"* ]]
++}
+diff --git a/tests/unit/15_brief_lib.bats b/tests/unit/15_brief_lib.bats
+index 6a1595f..cc06b23 100644
+--- a/tests/unit/15_brief_lib.bats
++++ b/tests/unit/15_brief_lib.bats
+@@ -88,10 +88,25 @@ T
+   [ "$(dk_brief_wave_review "$b" 1)" = "預設" ]
+ }
+ 
+ @test "bklog AC10: templates/brief.md 的共用契約說明句講得出 <成員>@波<N>" {
+   dk_brief_section "$DK_ROOT/templates/brief.md" "## 共用契約" | grep -q '^（一列一個契約。.*`<成員>@波<N>`'
+ }
+ @test "bklog Minor②: dk_brief_ncols 印欄數（\| 不算分隔），再附上指定欄的值" {
+   [ "$(printf '%s\n' 'a|b\|c|d' | dk_brief_ncols)" = 3 ]
+   [ "$(printf '%s\n' 'a|b\|c|d' 'x|y' | dk_brief_ncols 1 2)" = "$(printf '3\ta\tb\\|c\n2\tx\ty')" ]
+ }
++@test "minorfix3 AC3: dk_brief_finish 取標頭的結案方式" {
++  local v
++  for v in 等人 自動合併 "自動合併並關 tab"; do
++    fixture_brief "$d"; sed -i "3a 結案方式：$v" "$b"
++    run dk_brief_finish "$b"; [ "$status" -eq 0 ]; [ "$output" = "$v" ]
++    fixture_brief "$d"; sed -i "3a 結案方式： $v   （行尾說明）" "$b"
++    run dk_brief_finish "$b"; [ "$status" -eq 0 ]; [ "$output" = "$v" ]
++  done
++  fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"
++  run dk_brief_finish "$b"; [ "$status" -ne 0 ]; [ -z "$output" ]
++  fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"; sed -i '3a 結案方式：' "$b"
++  run dk_brief_finish "$b"; [ "$status" -eq 0 ]; [ -z "$output" ]
++  fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"; printf '結案方式：自動合併\n' >> "$b"   # 第一個 ## 之後的不算
++  run dk_brief_finish "$b"; [ "$status" -ne 0 ]; [ -z "$output" ]
++}
+diff --git a/tests/unit/26_watch_events.bats b/tests/unit/26_watch_events.bats
+index 52b09fb..3552a8c 100644
+--- a/tests/unit/26_watch_events.bats
++++ b/tests/unit/26_watch_events.bats
+@@ -345,10 +345,100 @@ hit() { printf '{"id":"cli:pane:wait-output","result":{"matched_line":"Do you wa
+   [ -f "$d/.blocked/login-qa" ]
+   refute_grep 'block self-cleared' "$d/process.md"
+ }
+ @test "AC6 events: 同條件 herdr 不再 blocked 才算自解（對照上一條）" {
+   as_claude login-qa; screen 'thinking...'
+   mkdir -p "$d/.blocked"; aged 100 > "$d/.blocked/login-qa"
+   HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
+   [ ! -f "$d/.blocked/login-qa" ]
+   grep -Eq ' block self-cleared login-qa (99|10[0-9])s$' "$d/process.md"
+ }
++
++# ---- minorfix3 AC2：清標記的兩個寫者 ---------------------------------------------------------
++marker_hold() { # PATH 替身：第一個碰到 login-qa 審批標記的 rm／mv 停住，等 $PROJECT/release；flock 一律沒有
++  local c real
++  mkdir -p "$PROJECT/stubbin"
++  for c in rm mv; do
++    real=$(command -v "$c")
++    cat > "$PROJECT/stubbin/$c" <<S
++#!/bin/sh
++for a in "\$@"; do case "\$a" in */.blocked/login-qa|*/.blocked/login-qa.claim.*)
++  if mkdir "$PROJECT/held" 2>/dev/null; then
++    i=0; while [ ! -e "$PROJECT/release" ] && [ \$i -lt 300 ]; do sleep 0.1; i=\$((i+1)); done
++  fi;; esac; done
++exec $real "\$@"
++S
++  done
++  printf '#!/bin/sh\nexit 127\n' > "$PROJECT/stubbin/flock"
++  chmod +x "$PROJECT"/stubbin/*
++}
++@test "minorfix3 AC2: 輪詢與訂閱同時清同一個標記，self-cleared 只記一行（沒有 flock 也一樣）" {
++  as_claude login-qa; screen 'thinking...'
++  mkdir -p "$d/.blocked"; aged 20 > "$d/.blocked/login-qa"
++  marker_hold
++  PATH="$PROJECT/stubbin:$PATH" dk-watch --once > "$PROJECT/poll.log" 2>&1 3>&- &
++  local pid=$! i=0
++  while [ ! -d "$PROJECT/held" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
++  [ -d "$PROJECT/held" ]   # 輪詢那邊停在清標記的窗口裡
++  PATH="$PROJECT/stubbin:$PATH" HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once
++  : > "$PROJECT/release"; wait "$pid"
++  [ "$(grep -c ' block self-cleared login-qa ' "$d/process.md")" -eq 1 ]
++  [ ! -f "$d/.blocked/login-qa" ]
++  [ -z "$(find "$d/.blocked" -name 'login-qa.claim.*')" ]
++}
++@test "minorfix3 AC2: 通知進行中另一邊來清標記：不記 self-cleared、不留下首行是 notified 的標記" {
++  as_claude login-qa; screen 'thinking...'
++  cp -r "$HERDR_STUB_RESPONSES" "$PROJECT/idle-responses"
++  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
++  mkdir -p "$d/.blocked" "$PROJECT/stubbin"; aged 200 > "$d/.blocked/login-qa"
++  cat > "$PROJECT/stubbin/herdr" <<S
++#!/bin/sh
++if [ "\$1 \$2" = "notification show" ] && mkdir "$PROJECT/hooked" 2>/dev/null; then
++  HERDR_STUB_RESPONSES="$PROJECT/idle-responses" HERDR_STUB_FAIL="pane wait-output" dk-watch --events --once >/dev/null 2>&1
++fi
++exec "$REPO_ROOT/tests/stub/herdr" "\$@"
++S
++  chmod +x "$PROJECT/stubbin/herdr"
++  PATH="$PROJECT/stubbin:$PATH" dk-watch --once
++  [ -d "$PROJECT/hooked" ]
++  [ "$(grep -c ' blocked login-qa$' "$d/process.md")" -eq 1 ]
++  refute_grep 'block self-cleared' "$d/process.md"
++  if [ -f "$d/.blocked/login-qa" ]; then grep -Eq '^[0-9]+$' <<< "$(head -1 "$d/.blocked/login-qa")"; fi
++}
++@test "minorfix3 AC2: 要記 notified 時標記剛被清掉（自解贏了）：不通知、不重建標記" {
++  as_claude login-qa; screen 'thinking...'
++  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
++  mkdir -p "$d/.blocked" "$PROJECT/stubbin"; aged 200 > "$d/.blocked/login-qa"
++  cat > "$PROJECT/stubbin/mv" <<S
++#!/bin/sh
++case "\$1" in */.blocked/login-qa) mkdir "$PROJECT/hooked" 2>/dev/null && $(command -v rm) -f "\$1";; esac
++exec $(command -v mv) "\$@"
++S
++  chmod +x "$PROJECT/stubbin/mv"
++  PATH="$PROJECT/stubbin:$PATH" dk-watch --once
++  refute_grep ' blocked login-qa$' "$d/process.md"
++  refute_grep '^notification show' "$HERDR_STUB_LOG"
++  [ ! -f "$d/.blocked/login-qa" ]
++}
++@test "minorfix3 AC2: 看到標記不在、建立之前另一邊把通知過的標記放回來：不覆寫、之後不記 self-cleared" {
++  as_claude login-qa; screen 'thinking...'
++  cp "$HERDR_STUB_RESPONSES/agent_list.json" "$PROJECT/idle_list.json"
++  sed -i 's/"name":"login-qa","agent_status":"idle"/"name":"login-qa","agent_status":"blocked"/' "$HERDR_STUB_RESPONSES/agent_list.json"
++  local m="$d/.blocked/login-qa" since; since=$(aged 200); mkdir -p "$d/.blocked"
++  # dk-watch 的 `[ ! -f 標記 ]` 與建立之間沒有外部指令可換：用 BASH_ENV 包住 `[`，判定「不在」的
++  # 當下演另一個行程的 marker_add 放回標記
++  cat > "$PROJECT/hook.sh" <<S
++[() {
++  local rc=0; builtin [ "\$@" || rc=\$?
++  if builtin [ "\$*" = "! -f $m ]" ] && builtin [ \$rc = 0 ] && mkdir "$PROJECT/hooked" 2>/dev/null; then
++    printf '%s\nnotified\n' $since > "$m"
++  fi
++  return \$rc
++}
++S
++  BASH_ENV="$PROJECT/hook.sh" dk-watch --once
++  [ -d "$PROJECT/hooked" ]
++  [ "$(cat "$m")" = "$since"$'\n'notified ]
++  cp "$PROJECT/idle_list.json" "$HERDR_STUB_RESPONSES/agent_list.json"; dk-watch --once
++  [ ! -f "$m" ]
++  refute_grep 'block self-cleared' "$d/process.md"
++}
+diff --git a/tests/unit/28_brief_review.bats b/tests/unit/28_brief_review.bats
+index 08d7aa4..f6e84bb 100644
+--- a/tests/unit/28_brief_review.bats
++++ b/tests/unit/28_brief_review.bats
+@@ -386,10 +386,31 @@ four_rounds() { # 第 1 輪真的派 p1，之後三輪手寫：4 → 4 → 3 →
+   [ "$(lines)" -eq "$n" ]
+ }
+ @test "brloop AC4c: 複看範本逐字沿用第 1 輪的報告格式段，並要求整份重讀" {
+   t="$DK_ROOT/templates/brief-reviewer-recheck.md"
+   diff <(sed -n '/^## 需求覆蓋$/,/^一行，只能是/p' "$DK_ROOT/templates/brief-reviewer-plan.md") \
+        <(sed -n '/^## 需求覆蓋$/,/^一行，只能是/p' "$t")
+   grep -q '整份' "$t"; grep -q '從頭讀' "$t"; grep -q '{{ROUND}}' "$t"; grep -q '{{PREV}}' "$t"
+   grep -q 'status: working' "$t"; grep -qF '[DONE] brief-review r{{ROUND}}' "$t"
+   grep -q '替補' "$t"; refute_grep '也不只核對你上一輪的清單' "$t"
+ }
++
++# ---- minorfix3 AC4：複看替補的首段提示報告路徑 -------------------------------------------------
++prompt_of() { grep "^agent prompt login-reviewer-$1 " "$HERDR_STUB_LOG"; }
++@test "minorfix3 AC4: 第 1 輪首段提示照舊；--recheck 派的替補拿到 r2 報告路徑，切片一致" {
++  have_request; dk-brief-review --kinds claude >/dev/null
++  [[ "$(prompt_of p1)" == *"報告檔是 $d/state/reviewer-p1.report.md（"* ]]
++  rep p1 1 '要改 2 處'; bl "verdict p1: 要改 2 處"; close_pane p1
++  run dk-brief-review --recheck; [ "$status" -eq 0 ]
++  [[ "$(prompt_of p2)" == *"報告檔是 $d/state/reviewer-p2.r2.report.md（"* ]]
++  grep -qF "$d/state/reviewer-p2.r2.report.md" "$d/briefs/reviewer-p2.md"
++  refute_grep -F '也不是首段提示裡的路徑' "$d/briefs/reviewer-p2.md"
++  grep -qF '以這裡的路徑為準' "$d/briefs/reviewer-p2.md"
++  refute_grep -F -- '--report' "$d/process.md"
++}
++@test "minorfix3 AC4: 第 2 輪的輪內補派也拿到 r2 報告路徑" {
++  round1 "claude codex"
++  HERDR_STUB_MISSING="login-reviewer-p2 $(pane_of p2)" run dk-brief-review --recheck; [ "$status" -eq 1 ]
++  close_pane p2
++  run dk-brief-review --kinds codex; [ "$status" -eq 0 ]
++  [[ "$(prompt_of p3)" == *"報告檔是 $d/state/reviewer-p3.r2.report.md（"* ]]
++}
+diff --git a/tests/unit/41_metrics.bats b/tests/unit/41_metrics.bats
+index 782c02f..d2e1019 100644
+--- a/tests/unit/41_metrics.bats
++++ b/tests/unit/41_metrics.bats
+@@ -653,10 +653,19 @@ EOF
+ }
+ 
+ @test "minorfix AC3 時間節：dk-timeline 失敗時印錯誤的第一行" {
+   printf '%s\n' '#!/usr/bin/env bash' 'echo "壞掉-第一行" >&2' 'echo "壞掉-第二行" >&2' 'exit 1' > "$PROJECT/.dkbo/bin/dk-timeline"
+   mk 2026-09-01-bad <<'EOF'
+ 2026-09-01T10:00 task-new bad
+ EOF
+   metrics bad; [ "$status" -eq 0 ]
+   eq "$(section 時間 | grep .)" 'dk-timeline 失敗：壞掉-第一行'
+ }
++
++@test "minorfix3 AC1 repo 名以 failed 開頭的全綠結波行不算測試紅" {
++  mk 2026-09-01-name <<'EOF'
++2026-09-01T10:00 wave-open 1 base aaa members a(M)
++2026-09-01T10:01 wave-close 1 tests failedjobs ok (t.sh) api ok (t.sh) 2 agents closed
++EOF
++  metrics name; [ "$status" -eq 0 ]
++  eq "$(section 波審查 | awk -F' *[|] *' '$2 ~ /^[0-9]+$/ { print $2, $6 }')" '1 0'
++}
+
