@@ -37,8 +37,14 @@ function important(s,   n, seg, i, t, sum, got, m) { # verdict 之後的文字 �
   return got ? sum : -1
 }
 '
+# 結波行（wave-close <N> tests …）測試紅不紅。沒 --force 的紅是「tests failed (…)」；--force 的紅帶
+# 「failed (<cmd>, forced)」，多 repo 時前面是 repo 名、不一定排第一。兩個字樣都要有，指令文字裡只有 failed 不算。
 # shellcheck disable=SC2016
-scan_awk="$important_awk"'
+testred_awk='
+function testred(r) { return r ~ /^wave-close [0-9]+ tests failed/ || r ~ /^wave-close [0-9]+ tests .* failed \(.*, forced\)/ }
+'
+# shellcheck disable=SC2016
+scan_awk="$important_awk$testred_awk"'
 {
   sp = index($0, " "); if (sp < 2) next
   ts = substr($0, 1, sp - 1); r = substr($0, sp + 1)
@@ -72,7 +78,7 @@ r ~ /^review task(\([^)]*\))? verdict / {
 r ~ /^review [0-9]+ skipped:/ { split(r, f, " "); sk[f[2] + 0] = 1; next }
 r ~ /^review task(\([^)]*\))? skipped:/ { tsk = 1; next }
 r ~ /^review-drift [0-9]+:/ { split(r, f, " "); n = f[2]; sub(/:$/, "", n); dr[n + 0]++; next }
-r ~ /^wave-close [0-9]+ tests failed/ { split(r, f, " "); red[f[2] + 0]++; next }
+testred(r) { split(r, f, " "); red[f[2] + 0]++; next }
 r ~ /^ruling: \[自主\]/ { auto++; next }
 r ~ /^finish [^ ]+$/ { fin = substr(r, 8); next }
 r ~ /^auto-declined: / { v = substr(r, 16); declined = 1; reasons[++nr] = v; next }
@@ -116,7 +122,7 @@ scan() {
     S_undeliv=$(LC_ALL=C grep -acE '^[^ ]+ [^ ]+ -> [^ ]+ \[UNDELIVERED\]' "$ml" || true)
   fi
   if [ -f "$gl" ]; then
-    S_guard=$(LC_ALL=C grep -ac . "$gl" || true)
+    S_guard=$(LC_ALL=C awk 'NF >= 3 { n++ } END { print n + 0 }' "$gl" || true)   # 與下面逐樣式表同一個條件
     S_guardpat=$(LC_ALL=C awk 'NF >= 3 { sub(/^[^ ]+ [^ ]+ /, ""); print }' "$gl" | LC_ALL=C sort | uniq -c | sort -k1,1nr -k2 || true)
   fi
   S_cat_block=$S_blocked
@@ -132,7 +138,7 @@ scan() {
 # 模型行緊跟在自己的 spawn 行之後，所以看到模型行就把同一 agent 最近那條 spawn 銷掉；
 # 剩下沒被銷的才是舊腳本留下的派工（未記錄模型）。
 # shellcheck disable=SC2016
-seat_awk="$important_awk"'
+seat_awk="$important_awk$testred_awk"'
 function member(agent) { # agent → 成員名；不是這個任務的 agent 回空字串
   return index(agent, short "-") == 1 ? substr(agent, length(short) + 2) : ""
 }
@@ -200,7 +206,7 @@ r ~ /^review [0-9]+ verdict / {
 }
 r ~ /^wave-close [0-9]+ tests / {
   split(r, f, " "); w = f[2] + 0
-  if (f[4] == "failed") tfail[w] = 1
+  if (testred(r)) tfail[w] = 1
   if (r ~ / [0-9]+ agents closed$/) closed[w] = 1
   next
 }
@@ -315,8 +321,12 @@ auto_merged() { is_auto_choice && [ "$S_status" = merged ] && [ "$S_mclean" = 1 
 dash() { if [ -n "$1" ]; then printf '%s' "$1"; else printf '—'; fi; }
 imp_cell() { if [ "$1" -lt 0 ]; then printf '—'; else printf '%s' "$1"; fi; }
 
-timeline() { # ROOT NAME → dk-timeline 的輸出；失敗回非零、輸出是錯誤訊息
-  DK_ROOT="$1" "$here/dk-timeline" "$2" 2>&1
+timeline() { # ROOT NAME → 成功：dk-timeline 的 stdout（警告丟掉）；失敗回非零、輸出是錯誤訊息
+  local out
+  if out=$(DK_ROOT="$1" "$here/dk-timeline" "$2" 2>/dev/null); then printf '%s\n' "$out"; return 0; fi
+  # 不寫暫存檔（唯讀），要錯誤訊息就再跑一次；dk-timeline 也是唯讀
+  DK_ROOT="$1" "$here/dk-timeline" "$2" 2>&1 || true
+  return 1
 }
 
 # ---- 單一任務 -------------------------------------------------------------------------------

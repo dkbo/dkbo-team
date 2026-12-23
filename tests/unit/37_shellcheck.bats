@@ -57,3 +57,16 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
   want=$(sc_targets | LC_ALL=C sort)
   [ "$ci" = "$want" ] || { echo "sc_targets（<）與 ci.yml（>）不一致："; diff <(echo "$want") <(echo "$ci"); false; }
 }
+
+# README「開發與測試」的指令是再一份手寫清單（中英各一）。
+@test "README.md 與 README.en.md 的 shellcheck 清單與 sc_targets 同一個集合" {
+  local f line got want
+  want=$(sc_targets | LC_ALL=C sort)
+  for f in README.md README.en.md; do
+    line=$(sed -nE 's/^shellcheck (\.dkbo\/[^#]*)(#.*)?$/\1/p' "$REPO_ROOT/$f")
+    [ -n "$line" ]
+    [ "$(wc -l <<< "$line")" -eq 1 ]
+    got=$(cd "$REPO_ROOT" && printf '%s\n' $line | LC_ALL=C sort)   # 不加引號：就是要分詞並展開 glob
+    [ "$got" = "$want" ] || { echo "sc_targets（<）與 $f（>）不一致："; diff <(echo "$want") <(echo "$got"); false; }
+  done
+}

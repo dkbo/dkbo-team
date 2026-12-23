@@ -116,6 +116,8 @@ EOF
   [[ "$output" == *"| herdr 降級 | 1 |"* ]]
   [[ "$output" == *"| 閒置 | 1 |"* ]]
   [[ "$output" == *"| 大類：逾時 | 1 |"* ]]
+  [[ "$output" == *"| 逾時熔斷 | 0 |"* ]]
+  [[ "$output" == *"| 大類：額度 | 0 |"* ]]
 }
 
 @test "AC2 Important 條數：依 / 切段、只看首條 verdict；skipped 不計" {
@@ -227,6 +229,18 @@ EOF
   [[ "$output" == *"| guard 擋下：rm -rf | 1 |"* ]]
 }
 
+@test "minorfix AC2 guard.log：空行與 2 欄壞行不算，總數等於各樣式之和" {
+  mk 2026-09-01-g2 <<'EOF'
+2026-09-01T10:00 task-new g2
+EOF
+  printf '%s\n' "2026-09-01T10:01 g2-backend git push" "" "2026-09-01T10:02 g2-backend" "2026-09-01T10:03 ? rm -rf" > "$M1/tasks/2026-09-01-g2/guard.log"
+  metrics g2; [ "$status" -eq 0 ]
+  grep -qxF '| guard 擋下 | 2 |' <<< "$output"
+  [ "$(grep -c '^| guard 擋下：' <<< "$output")" = 2 ]
+  grep -qxF '| guard 擋下：git push | 1 |' <<< "$output"
+  grep -qxF '| guard 擋下：rm -rf | 1 |' <<< "$output"
+}
+
 @test "AC3 --all 跨兩個 .dkbo/：列數＝兩邊任務數和、limit 相加、專案欄兩個 basename" {
   put highfix 2026-09-19-highfix
   put flowgap 2026-09-19-flowgap
@@ -245,12 +259,13 @@ EOF
   local per_rounds per_imp
   per_rounds=$(wave_col 2 | cut -d' ' -f2); per_imp=$(wave_col 3 | cut -d' ' -f2)
   [ "$per_rounds" = 6 ]
+  [ "$per_imp" = 1 ]   # tests/fixtures/README.md：逐波首條 Important 只有波 1 的 1 條
   metrics --all; [ "$status" -eq 0 ]
   local row
   row=$(printf '%s\n' "$output" | grep '^| proj-one | 2026-09-19-flowgap |')
   [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $18 }')" = 6 ]
-  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $19 }')" = "$per_imp" ]
-  [[ "$(section 彙總)" == *"波審查 Important 總數：$per_imp"* ]] || [[ "$output" == *"波審查 Important 總數：$per_imp"* ]]
+  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $19 }')" = 1 ]
+  grep -qxF '波審查 Important 總數：1' <<< "$(section 彙總)"
 }
 
 @test "AC3 引數目錄不存在或沒有 tasks/：exit 1 點名、stdout 沒有表頭" {
@@ -589,4 +604,59 @@ EOF
   metrics --all; [ "$status" -eq 0 ]
   eq "$(rates)" '| claude | M | 未記錄 | 未記錄 | 13 | — | — | — | — | 未記錄模型 |
 | claude | L | 未記錄 | 未記錄 | 3 | — | — | — | — | 未記錄模型 |'
+}
+
+# ---- minorfix --------------------------------------------------------------------------------
+@test "minorfix AC1 多 repo 結波：任一 repo failed 就算測試紅；指令含 failed 字樣但全綠不算" {
+  local n line
+  for n in 1 2 3 4 5 6 7; do
+    case "$n" in
+      1) line='api failed (./t.sh, forced) web ok (./t.sh)';;
+      2) line='api ok (./t.sh) web failed (./t.sh, forced)';;
+      3) line='api skipped (no change) web failed (./t.sh, forced)';;
+      4) line='api ok ((cd api && ./t.sh)) web failed ((cd web && ./t.sh), forced)';;
+      5) line='main ok (run failed-tests.sh)';;
+      6) line="main ok (grep -c 'x failed (y)' log)";;
+      7) line='api failed (./t.sh, forced)';;
+    esac
+    printf '2026-09-01T1%s:01 wave-open %s base aaa members a(M)\n' "$n" "$n"
+    printf '2026-09-01T1%s:02 model %s mr-a dev claude M sonnet/high\n' "$n" "$n"
+    printf '2026-09-01T1%s:03 wave-close %s tests %s 1 agents closed\n' "$n" "$n" "$line"
+    [ "$n" != 7 ] || echo "2026-09-01T17:04 rework 7 none tests"
+  done > "$PROJECT/mr.process"
+  mk 2026-09-01-mr < "$PROJECT/mr.process"
+  metrics mr; [ "$status" -eq 0 ]
+  eq "$(section 波審查 | awk -F' *[|] *' '$2 ~ /^[0-9]+$/ { print $2, $6 }')" '1 1
+2 1
+3 1
+4 1
+5 0
+6 0
+7 1'
+  eq "$(seats | awk -F' *[|] *' '{ print $2, $12 }')" '1 待歸屬
+2 待歸屬
+3 待歸屬
+4 待歸屬
+5 通過
+6 通過
+7 通過'
+}
+
+@test "minorfix AC3 時間節：dk-timeline 成功時的 stderr 不混進去" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "警告-STDERR" >&2' 'echo "| 任務 | stdout-only |"' > "$PROJECT/.dkbo/bin/dk-timeline"
+  mk 2026-09-01-warn <<'EOF'
+2026-09-01T10:00 task-new warn
+EOF
+  metrics warn; [ "$status" -eq 0 ]
+  eq "$(section 時間 | grep .)" '| 任務 | stdout-only |'
+  refute_grep -F '警告-STDERR' <<< "$output"
+}
+
+@test "minorfix AC3 時間節：dk-timeline 失敗時印錯誤的第一行" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "壞掉-第一行" >&2' 'echo "壞掉-第二行" >&2' 'exit 1' > "$PROJECT/.dkbo/bin/dk-timeline"
+  mk 2026-09-01-bad <<'EOF'
+2026-09-01T10:00 task-new bad
+EOF
+  metrics bad; [ "$status" -eq 0 ]
+  eq "$(section 時間 | grep .)" 'dk-timeline 失敗：壞掉-第一行'
 }
