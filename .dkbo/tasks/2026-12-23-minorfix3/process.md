@@ -40,3 +40,5 @@
 2026-12-23T15:09 wave 1 耗時 68m（dev 47m、審查 13m）
 2026-12-23T15:09 commit afe34a0 wave 1
 2026-12-23T15:09 review task skipped: 單波，波 1 審查即整枝評議
+2026-12-23T15:09 task-close merged f9685fd
+2026-12-23T15:09 task tab close scheduled wC:t5
