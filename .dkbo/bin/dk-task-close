@@ -149,7 +149,7 @@ auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ �
   # ⑥ 每個開過的波都有 wave-close N tests 行，且所有這種行都不含 failed、不是沒有測試
   for n in $(printf '%s\n%s\n' "$waves" "$(sed -nE 's/^[^ ]+ wave-close ([0-9]+) tests .*/\1/p' "$p" 2>/dev/null)" | grep . | sort -un); do
     t=$(grep -E "^[^ ]+ wave-close $n tests " "$p" 2>/dev/null || true)
-    if [ -z "$t" ] || printf '%s\n' "$t" | grep -qE 'failed|tests skipped \(no DK_TEST_CMD\)'; then
+    if [ -z "$t" ] || grep -qE 'failed|tests skipped \(no DK_TEST_CMD\)' <<< "$t"; then
       decline "波 $n 測試紅過或沒有測試"
     fi
   done
@@ -318,7 +318,7 @@ if [ "$abandon" = 0 ] && [ -n "$(dk_minor_lines "$dir/process.md")" ]; then
   mn=$(dk_minor_count "$dir/process.md")
   # 範本自己的指引行（templates/report.md 的「未完成 / 遺留」段）本身就含「Minor」三個
   # 字，逐字比對會被它自己消掉；忽略 `（` 開頭的指引行再比對。
-  grep -v '^（' "$dir/report.md" 2>/dev/null | grep -qi 'minor' \
+  rbody=$(grep -v '^（' "$dir/report.md" 2>/dev/null) && grep -qi 'minor' <<< "$rbody" \
     || echo "dk-task-close: process.md 有 $mn 條 minor，但 report.md 沒提到 —— 整枝評議 triage 過的話，把沒修的寫進「未完成 / 遺留」段" >&2
 fi
 [ ! -s "$dir/.panes" ] || { echo "dk-task-close: live panes remain; run dk-wave-close first"; exit 1; }

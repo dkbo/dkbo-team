@@ -263,8 +263,9 @@ teardown() { teardown_project; }
   grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
   [[ "$sec" == *'收斂後仍可 `--recheck` 再審'* ]] || { echo "CHANGELOG feat 條缺 收斂後仍可 --recheck 再審"; false; }
   line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
-  o=${line//[^（]/}; c=${line//[^）]/}
-  [ "${#o}" -eq "${#c}" ] || { echo "CHANGELOG 測試那行全形括號不成對: ${#o} vs ${#c}"; false; }
+  # 不用 ${line//[^（]/}：LC_ALL=C 下字元類逐位元組比對，會算錯；grep -o 比字串本身，任何 locale 都對
+  o=$(grep -o '（' <<< "$line" | wc -l); c=$(grep -o '）' <<< "$line" | wc -l)
+  [ "$o" -eq "$c" ] || { echo "CHANGELOG 測試那行全形括號不成對: $o vs $c"; false; }
 }
 
 @test "metrics AC5: .dkbo/README.md、兩份頂層 README 的指令表與 run SKILL 講 dk-metrics" {

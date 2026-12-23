@@ -33,7 +33,7 @@ if [ "$gate1" = 1 ]; then
   # 只要剛好提到這幾個字（例如理由寫「忘記寫 brief-review verdict」）就會誤判成
   # verdict，逐別名檢查對 skipped 的自由文字當然找不到 token，等於把兩道閘互相
   # 矛盾的死結用另一種觸發條件裝回去。
-  if printf '%s\n' "$last" | grep -Eq '^[^ ]+ brief-review verdict'; then   # 派了三個 kind 卻只讀一個的意見，等於第二意見白花（同 dk-wave-close 的 gate a2）
+  if grep -Eq '^[^ ]+ brief-review verdict' <<< "$last"; then   # 派了三個 kind 卻只讀一個的意見，等於第二意見白花（同 dk-wave-close 的 gate a2）
     # 收斂迴圈：看最後一條 verdict 所屬那一輪的成員，每位都要在屬於該輪的某一條 verdict 裡被錨定提到
     # （`verdict <別名>:` 或 `/ <別名>:`）。後補一條不提它的 verdict 解不了套；舊制累積寫法照樣通過。
     vr=$(dk_brief_events "$existing" | awk '$2 == "verdict" { r = $1 } END { print r }')
@@ -51,13 +51,13 @@ if [ "$gate1" = 1 ]; then
   if [ -n "$rounds" ]; then
     lr=$(printf '%s\n' "$rounds" | tail -1); ln=${lr%% *}; lals=${lr#* * }
     ldec=$(dk_brief_decisions "$existing" "$ln")
-    if ! printf '%s\n' "$ldec" | grep -q '^verdict'; then
+    if ! grep -q '^verdict' <<< "$ldec"; then
       done_als=""; todo_als=""
       for al in $lals; do
         if [ -n "$(dk_brief_conclusion "$(dk_brief_report "$existing" "$ln" "$al")")" ]; then done_als="$done_als $al"
         else todo_als="$todo_als $al"; fi
       done
-      if ! printf '%s\n' "$ldec" | grep -q '^skipped' || [ -n "$done_als" ]; then
+      if ! grep -q '^skipped' <<< "$ldec" || [ -n "$done_als" ]; then
         dk_die "關卡①：第 $ln 輪還沒裁定（還沒報告：${todo_als:- 無}；已有結論：${done_als:- 無}）—— 等該輪全員交報告或確定失敗，記一條只交代第 $ln 輪 reviewer 的 dk-process \"brief-review verdict …\""
       fi
     fi

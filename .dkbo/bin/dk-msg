@@ -261,7 +261,7 @@ queue_wait() { # QUEUE — 回傳時自己已是佇列頭（最多等 DK_MSG_QUE
     sleep 0.2; waited=$((waited+1))
   done
 }
-# shellcheck disable=SC2317  # 只經 trap EXIT 呼叫
+# shellcheck disable=SC2317,SC2329  # 只經 trap EXIT 呼叫
 queue_leave() { # QUEUE
   # 只剩自己時 grep -vx 沒輸出、回 1：set -e 下不吞掉它，subshell 會在 mv 之前退出、把自己的 pid 留在佇列頭
   ( flock -w 5 9 || true; { grep -vx "$$" "$1" 2>/dev/null || true; } > "$1.tmp"; mv "$1.tmp" "$1" ) 9>"$1.lock"

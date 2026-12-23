@@ -93,7 +93,7 @@ fi
 
 upstream=""   # 只有真的被排進這一波的 review 成員要等人；reviewer 不在波次表裡，它讀的是收齊後的 diff pack
 if [ "$group" = review ] && [ -n "${DK_WAVE:-}" ] && [ -f "$dir/brief.md" ] \
-   && dk_brief_wave_members "$dir/brief.md" "$DK_WAVE" | sed 's/(.*//' | grep -qx "$sname"; then
+   && wm=$(dk_brief_wave_members "$dir/brief.md" "$DK_WAVE" | sed 's/(.*//') && grep -qx "$sname" <<< "$wm"; then
   upstream=$(dk_brief_wave_upstream "$dir/brief.md" "$DK_WAVE" | tr '\n' ' ' | sed 's/ *$//')
 fi
 
@@ -173,7 +173,7 @@ if [ -f "$state" ]; then cksum < "$state"; else printf ''; fi > "$dir/.blocked/$
 [ -z "$handoff" ] || dk_process "ruling: 換 $kind/$tier${model:+ $model}${effort:+ $effort} 接手 $agent 的修復 — $handoff — 若換人也修不好，下一輪就是 ESCALATE，代價是多一輪 pane"
 
 dk_kind_load "$kind"; have=$(kind_mcp_list || true); missing=""
-for m in $(dk_fm_list "$rf" mcp); do echo "$have" | grep -qx "$m" || missing="$missing $m"; done
+for m in $(dk_fm_list "$rf" mcp); do grep -qx "$m" <<< "$have" || missing="$missing $m"; done
 if [ -n "$missing" ]; then echo "dk-spawn: mcp missing for $kind:$missing" >&2; dk_process "mcp-missing $agent:$missing"; fi
 
 "$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive

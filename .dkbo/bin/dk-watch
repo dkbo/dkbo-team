@@ -16,7 +16,7 @@ cmark="$DK_ROOT/.sessions/chores.blocked"           # .sessions, which is gitign
 cpid="$DK_ROOT/.sessions/chores.watch.pid"
 crdir="$DK_ROOT/.sessions/chores"                   # 一件雜務一個記錄檔；存在 ⟺ 它還在跑
 wlog="$DK_ROOT/.sessions/chores.watch.log"          # 背景守望的遺言；任務模式下面改成 <任務目錄名>.watch.log
-alive() { [[ "${1:-}" =~ ^[0-9]+$ ]] && ps -p "$1" -o args= 2>/dev/null | grep -q "${2:-dk-watch}"; }
+alive() { local a; [[ "${1:-}" =~ ^[0-9]+$ ]] && a=$(ps -p "$1" -o args= 2>/dev/null) && grep -q "${2:-dk-watch}" <<< "$a"; }
 # the full command line, not kill -0: pids get recycled and kill -0 would call a stranger alive
 
 # 守望曾經無聲死掉、沒人發現（BACKLOG）。三件事一起補：stdout／stderr 追加到 watch.log 而不是丟
@@ -133,7 +133,7 @@ pane_text() { # agent → 畫面純文字。herdr 失敗或 pane 已關時回空
 }
 screen_hits() { # TEXT RE — 空 TEXT 一律不算命中
   [ -n "$1" ] || return 1
-  printf '%s' "$1" | grep -qiE "$2"
+  grep -qiE "$2" <<< "$1"
 }
 
 # 審批寬限：claude 的審批多半會在幾十秒內自己被拒絕（KIND_BLOCK_GRACE_SEC，見 kinds/claude.sh），
