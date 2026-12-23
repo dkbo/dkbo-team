@@ -1,0 +1,9 @@
+2026-12-23T12:58 minorfix-reviewer-p1 -> leader-minorfix [DONE] brief-review: 要改 1 處，見 report
+2026-12-23T12:58 leader-minorfix [ACK]
+2026-12-23T12:58 leader-minorfix -> minorfix-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-23T12:59 minorfix-reviewer-p1 -> leader-minorfix [DONE] brief-review r2: 可以開工，見 report
+2026-12-23T12:59 leader-minorfix [ACK]
+2026-12-23T13:31 minorfix-backend -> leader-minorfix [DONE] minorfix AC1–AC10 完成，tests/run.sh 1147/1147 綠、無 skip；AC6 重現得出已修。見 state/backend.report.md
+2026-12-23T13:31 leader-minorfix [ACK]
+2026-12-23T13:37 minorfix-reviewer-a -> leader-minorfix [DONE] review 波 1: Important 0 條，見 report
+2026-12-23T13:37 leader-minorfix [ACK]

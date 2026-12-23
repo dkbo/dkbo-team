@@ -1,0 +1,13 @@
+main	.dkbo/README.md	11015947299701
+main	.dkbo/bin/dk-metrics	13585743787062
+main	.dkbo/bin/dk-msg	5693122721462
+main	.dkbo/bin/dk-task-close	41244184665253
+main	.dkbo/skills/run/SKILL.md	406536396721659
+main	.dkbo/tasks/BACKLOG.md	42788030256175
+main	README.en.md	21303976961892
+main	README.md	13771244651740
+main	changes/2026-12-23-minorfix.md	21248462411261
+main	tests/unit/06_msg.bats	23008663051592
+main	tests/unit/12_task_close.bats	22632150171496
+main	tests/unit/37_shellcheck.bats	29487226071581
+main	tests/unit/41_metrics.bats	23857953847297

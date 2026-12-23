@@ -1,0 +1,688 @@
+# BACKLOG 小修第二批 — wave 1 since 6e5f138 — 2026-12-23T13:31
+# files changed: 13 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/README.md                |  2 +-
+ .dkbo/bin/dk-metrics           | 24 ++++++++++----
+ .dkbo/bin/dk-msg               |  5 ++-
+ .dkbo/bin/dk-task-close        | 22 ++++++++-----
+ .dkbo/skills/run/SKILL.md      |  4 +--
+ .dkbo/tasks/BACKLOG.md         |  6 ----
+ README.en.md                   |  2 +-
+ README.md                      |  2 +-
+ changes/2026-12-23-minorfix.md |  9 +++++
+ tests/unit/06_msg.bats         | 11 +++++++
+ tests/unit/12_task_close.bats  | 14 ++++++++
+ tests/unit/37_shellcheck.bats  | 13 ++++++++
+ tests/unit/41_metrics.bats     | 74 ++++++++++++++++++++++++++++++++++++++++--
+ 13 files changed, 158 insertions(+), 30 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/README.md b/.dkbo/README.md
+index 0a53921..0f76a0f 100644
+--- a/.dkbo/README.md
++++ b/.dkbo/README.md
+@@ -65,21 +65,21 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+ - 領導失憶：在領導 pane `/clear`，然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）。
+ - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
+ - 多個任務並跑：`dk-brief-check` 在既有各段之後多一段「並跑」，讀每個進行中任務（INDEX 狀態 `planning`、`running`，planning 也算；`done`／`abandoned` 不比，也不跟自己比）的 brief 所有權表，與本 brief 比對（判定函式 `dk_glob_overlap`，與任務內重疊檢查共用，多 repo 的 `<名>:` 前綴不同不算重疊）。**只 WARN、不擋**：要不要排隊是人的決定。有非熱點重疊就每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只重疊熱點則一行 `INFO 並跑 …（可並跑，合併時預期機械式衝突）`，不計入 WARN、不影響最後的 `OK`；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（<短名>（…）、…）`，沒有其他任務則這一段什麼都不印。熱點由 `settings.env` 的 `DK_HOTSPOTS`（空白分隔，例 `CHANGELOG.md locales/*.json`，預設空）決定，只影響 WARN 與 INFO 的分級；`WARN 並跑` 時領導在計畫階段決定排隊（全域約束寫明等哪個任務合併、記 ruling）或縮小所有權。
+ - 想知道時間花在哪：`.dkbo/bin/dk-timeline [<任務>]` 從 process.md 算出每波開了多久、dev 多久、審查多久，印一張 markdown 表。只讀、零 token；結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段。
+ - 想知道任務被什麼打斷、審查跑了幾輪、自動合併率多少：`.dkbo/bin/dk-metrics [<任務>]`（單一任務，引數規則同 `dk-timeline`）依序印 `## 中斷`、`## 計畫審查`、`## 波審查`、`## 結案`、`## 時間`、`## 席次` 六節；`.dkbo/bin/dk-metrics --all [<dkbo 目錄>…]` 印一張跨任務總表（一任務一列，缺值印 `—`）加 `## 彙總` 與 `## 首次通過率`，引數是別的專案的 `.dkbo/` 路徑時一併列出（見下「跨專案」）。唯讀、零 token、不寫任何檔、不叫 herdr，在 herdr 外也跑得動；比對 process.md 一律錨定行首時間欄之後、整行形狀要對上，`ruling:`、`note:` 等自由文字行裡提到這些字樣不算。
+   - 席次（`## 席次`）：一位 group=dev 的成員在一波裡算一席（鍵是波號＋成員 state 名），resume、關掉重派都不增列；reviewer、qa、雜務、pm（`pm` 或 `pm-` 開頭）、該波型態為「待命」的成員、波號 `-` 的派工不算。欄位是波、成員、kind、檔位、模型、effort、Important、qa、測試紅、Minor、結果。模型與 effort 是 `dk-spawn` 記下的實際值（process 的 `model` 行）；四個來源欄數的是 `rework` 行。表後印 `整枝評議 Important：<N>（不歸到席次）`；有對不上席次的返工行才多印一行條數。
+   - 返工行：`dk-process "rework <波> <成員或 none> important|minor|qa|tests"`，`none` 只配 `important`、`tests`；qa 直接送 dev 的 `[BUG]` 由 `dk-msg` 自動記，其餘由領導記。
+   - 結果欄：**首次通過**（印「通過」）＝已結波、有 `model` 行、沒有 `important`／`qa`／`tests` 任一返工、不是待歸屬、不是接手席，只有 `minor` 仍算通過；**沒通過**＝有任一上述返工，或該席被 `--handoff` 換手；**接手**＝`--handoff` 派的那位另列一席，不進通過率；**進行中**＝還沒結波；**待歸屬**＝該波審查有 Important 卻一條 `rework <波> … important` 都沒有，或 wave-close 測試紅過卻一條 `rework <波> … tests` 都沒有，該波沒有「沒通過」的席次一律標它、不進分子也不進分母；**未記錄**＝升級前的任務沒有 `model` 行，模型與 effort 印「未記錄」、結果印 `—`，在通過率表按 kind／檔位單獨成列、只有席次數，備註「未記錄模型」。
+   - 首次通過率（`--all` 的 `## 首次通過率`）：按 kind／檔位／模型／effort 分列、跨專案合計；通過率＝首次通過 ÷ 席次（已結波、有 `model` 行、非接手、非待歸屬）；「只改 Minor」是首次通過裡有 `minor` 返工的席次數；席次少於 20 在備註標「樣本不足」，比率照印，但不下結論。各檔位派的工作難度不同，跨檔位不能直接比；要比模型，看同一檔位的不同模型。待歸屬大於 0 時先補記再看比率。
+   - 兩個已知限制：同一波只要記了一條 `important`（或 `tests`）就解除待歸屬，只漏記其中一位時抓不到；返工行歸給哪個模型、原席或接手席，一律以 process.md 的寫入順序為準（不看時間），事後補記可能排到換過的模型或接手席上。
+-  - 九種中斷事件：卡審批（`blocked <代理>`）、審批自解（`block self-cleared <代理> <N>s`）、額度（`limit <代理> → kind <k> down`）、逾時熔斷（`timeout <代理> → kind <k> down`，含 `(quota?)`）、逾時未熔斷（`timeout <代理> working (no kind down)`）、整波逾時（`timeout wave <N> (<M>min)`）、閒置（`idle <代理> <N>min`）、守望死（`watch died:`，events 與 poll 同一次死亡記兩行，以不同時間戳計一次）、herdr 降級（`herdr-degraded:`）。「送不到」與「guard 擋下」是另外兩個來源：前者讀 messages.log 的 `[UNDELIVERED]` 行，後者讀 guard.log 的行數。
++  - 九種中斷事件：卡審批（`blocked <代理>`）、審批自解（`block self-cleared <代理> <N>s`）、額度（`limit <代理> → kind <k> down`）、逾時熔斷（`timeout <代理> → kind <k> down`，含 `(quota?)`）、逾時未熔斷（`timeout <代理> working (no kind down)`）、整波逾時（`timeout wave <N> (<M>min)`）、閒置（`idle <代理> <N>min`）、守望死（`watch died:`，events 與 poll 同一次死亡記兩行，以不同時間戳計一次）、herdr 降級（`herdr-degraded:`）。「送不到」與「guard 擋下」是另外兩個來源：前者讀 messages.log 的 `[UNDELIVERED]` 行，後者讀 guard.log 至少 3 欄的行數。
+   - 三大類（重現人工統計用）：**卡審批**＝`blocked`；**額度**＝`limit` 加上 `timeout … → kind … down`；**逾時**＝`timeout … working (no kind down)`、`timeout wave`、`idle`。審批自解、守望死、herdr 降級、送不到、guard 擋下不屬於任何一大類，只在各自的列計數。
+   - 近似定義（process 沒有可靠標記，領導的 ruling 記在該任務的 process.md）：**修復波**＝整枝評議（`review task verdict`）有 Important（`important N`，N > 0）之後才開的波，逐波審查之後順手加的波不算；**自動合併**＝process 有 `finish merge`／`finish merge-close`，且有 `task-close merged <sha>`、該行之前沒有 `auto-declined:`——人手動不帶 `--auto` 合併一個選了自動的任務也會被算進去。兩者都是近似，不是領導記下的事實。
+   - `guard.log`：由 `hooks/dk-guard` 在每次拒絕（exit 2）之前寫，路徑 `$DK_TASK_DIR/guard.log`，一次拒絕一行 `<YYYY-MM-DDTHH:MM> <代理名或 ?> <樣式名>`，只追加、不輪替；雜務員工沒有 `DK_TASK_DIR`，不寫。**只有升級後新派的 claude 員工才會寫**，舊任務沒有這個檔，「guard 擋下」一律印 `—（無紀錄）`，不是 0。
+   - 「送不到」會被結構性誤送墊高：dev 照規則對 qa 送 `[DONE]`、那一波卻沒有 qa，也記成 `[UNDELIVERED]`。計法不變，只是讀數字時要知道，不是真的投遞失敗。
+   - 計畫審查的輪數沿用 brloop 的計法（`lib/review.sh` 的 `dk_brief_rounds`／`dk_brief_trend`／`dk_brief_tally`，`dk-metrics` 只呼叫、不另寫解析）：升級前的任務沿用 brloop 的舊制，整份算第 1 輪；該輪被略過時記 0 個有效輪。沒有 `brief-review` 行的任務，`## 計畫審查` 只印一行 `—`。
+   - 跨專案：`dk-metrics --all /path/to/other/.dkbo` 把那個專案的任務接在本專案之後，「專案」欄是該 `.dkbo/` 上一層的資料夾名；路徑不存在或沒有 `tasks/` 就整張表都不印、exit 1。輸出會出現那個專案的資料夾名與任務名，貼到公開的地方之前自己先看過。
+ - 給 dashboard 讀：`.dkbo/bin/dk-status --json [<任務>]` 唯讀輸出任務記憶的 JSON，schema 見 `.dkbo/status-schema.md`；細節見下方「給 dashboard 讀的 JSON」。
+ - 新角色：`/dkbo-add-role`。
+ - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
+ - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
+diff --git a/.dkbo/bin/dk-metrics b/.dkbo/bin/dk-metrics
+index bea25ee..cc101db 100755
+--- a/.dkbo/bin/dk-metrics
++++ b/.dkbo/bin/dk-metrics
+@@ -30,22 +30,28 @@ function important(s,   n, seg, i, t, sum, got, m) { # verdict 之後的文字 
+   for (i = 1; i <= n; i++) {
+     t = seg[i]
+     if (!match(t, /^[ \t]*[A-Za-z0-9_.-]+:/)) continue
+     t = substr(t, RLENGTH + 1); sub(/^[ \t]+/, "", t); t = tolower(t)
+     if (match(t, /^important +[0-9]+/)) { m = substr(t, 1, RLENGTH); sub(/^important +/, "", m); sum += m; got = 1 }
+     else if (t ~ /^ok([^A-Za-z0-9]|$)/) got = 1
+   }
+   return got ? sum : -1
+ }
+ '
++# 結波行（wave-close <N> tests …）測試紅不紅。沒 --force 的紅是「tests failed (…)」；--force 的紅帶
++# 「failed (<cmd>, forced)」，多 repo 時前面是 repo 名、不一定排第一。兩個字樣都要有，指令文字裡只有 failed 不算。
+ # shellcheck disable=SC2016
+-scan_awk="$important_awk"'
++testred_awk='
++function testred(r) { return r ~ /^wave-close [0-9]+ tests failed/ || r ~ /^wave-close [0-9]+ tests .* failed \(.*, forced\)/ }
++'
++# shellcheck disable=SC2016
++scan_awk="$important_awk$testred_awk"'
+ {
+   sp = index($0, " "); if (sp < 2) next
+   ts = substr($0, 1, sp - 1); r = substr($0, sp + 1)
+ }
+ r ~ /^blocked [^ ]+$/ { blocked++; next }
+ r ~ /^block self-cleared [^ ]+ [0-9]+s$/ { selfclr++; next }
+ r ~ /^limit [^ ]+ → kind [^ ]+ down$/ { limit++; next }
+ r ~ /^timeout [^ ]+( \(quota\?\))? → kind [^ ]+ down$/ { tdown++; next }
+ r ~ /^timeout [^ ]+ working \(no kind down\)$/ { twork++; next }
+ r ~ /^timeout wave [0-9]+ \([0-9]+min\)$/ { twave++; next }
+@@ -65,21 +71,21 @@ r ~ /^review [0-9]+ verdict / {
+ }
+ r ~ /^review task(\([^)]*\))? verdict / {
+   tvc++; v = r; sub(/^review task(\([^)]*\))? verdict /, "", v); i = important(v)
+   if (tvc == 1) timp = i
+   if (i > 0) trig = 1
+   next
+ }
+ r ~ /^review [0-9]+ skipped:/ { split(r, f, " "); sk[f[2] + 0] = 1; next }
+ r ~ /^review task(\([^)]*\))? skipped:/ { tsk = 1; next }
+ r ~ /^review-drift [0-9]+:/ { split(r, f, " "); n = f[2]; sub(/:$/, "", n); dr[n + 0]++; next }
+-r ~ /^wave-close [0-9]+ tests failed/ { split(r, f, " "); red[f[2] + 0]++; next }
++testred(r) { split(r, f, " "); red[f[2] + 0]++; next }
+ r ~ /^ruling: \[自主\]/ { auto++; next }
+ r ~ /^finish [^ ]+$/ { fin = substr(r, 8); next }
+ r ~ /^auto-declined: / { v = substr(r, 16); declined = 1; reasons[++nr] = v; next }
+ r ~ /^task-close (merged|in-tree|abandoned)([ :]|$)/ {
+   split(r, f, " "); st = f[2]; sub(/:$/, "", st)
+   if (st == "merged") mclean = !declined
+   next
+ }
+ r ~ /^brief-review / { br = 1; next }
+ END {
+@@ -109,37 +115,37 @@ scan() {
+       fix) S_fix="${S_fix:+$S_fix,}$v";;
+       reason) S_reasons="$S_reasons$v"$'\n';;
+       blocked|selfclr|limit|tdown|twork|twave|idle|watch|herdr|auto|fin|status|mclean|br|tvc|timp|tsk)
+         printf -v "S_$k" '%s' "$v";;
+     esac
+   done < <(LC_ALL=C awk "$scan_awk" "$dir/process.md")
+   if [ -f "$ml" ]; then
+     S_undeliv=$(LC_ALL=C grep -acE '^[^ ]+ [^ ]+ -> [^ ]+ \[UNDELIVERED\]' "$ml" || true)
+   fi
+   if [ -f "$gl" ]; then
+-    S_guard=$(LC_ALL=C grep -ac . "$gl" || true)
++    S_guard=$(LC_ALL=C awk 'NF >= 3 { n++ } END { print n + 0 }' "$gl" || true)   # 與下面逐樣式表同一個條件
+     S_guardpat=$(LC_ALL=C awk 'NF >= 3 { sub(/^[^ ]+ [^ ]+ /, ""); print }' "$gl" | LC_ALL=C sort | uniq -c | sort -k1,1nr -k2 || true)
+   fi
+   S_cat_block=$S_blocked
+   S_cat_quota=$((S_limit + S_tdown))
+   S_cat_timeout=$((S_twork + S_twave + S_idle))
+ }
+ 
+ # ---- 席次 -----------------------------------------------------------------------------------
+ # 席次＝（波號, group=dev 成員）。讀 process.md 印兩種列：
+ #   seat<TAB>波 成員 kind 檔位 模型 effort Important qa 測試紅 Minor 結果 已結(0/1)   ← 空白分隔，都不含空白
+ #   orphan<TAB>對不上席次的返工行數
+ # 一律照寫入順序，不看時間。輸入變數：short＝任務短名、standby＝"波:成員 …"（待命，不成席）。
+ # 模型行緊跟在自己的 spawn 行之後，所以看到模型行就把同一 agent 最近那條 spawn 銷掉；
+ # 剩下沒被銷的才是舊腳本留下的派工（未記錄模型）。
+ # shellcheck disable=SC2016
+-seat_awk="$important_awk"'
++seat_awk="$important_awk$testred_awk"'
+ function member(agent) { # agent → 成員名；不是這個任務的 agent 回空字串
+   return index(agent, short "-") == 1 ? substr(agent, length(short) + 2) : ""
+ }
+ function excluded(w, m) { return m == "" || m == "pm" || m ~ /^pm-/ || ((w ":" m) in stand) }
+ function emit(w, m, side, spec, kind,   k, res) {
+   k = w SUBSEP m SUBSEP side
+   if (side == "take") res = "接手"
+   else if (kind == "old") res = "—"
+   else if (!closed[w]) res = "進行中"
+   else if (cut[w, m]) res = "沒通過"
+@@ -193,21 +199,21 @@ r ~ /^rework [0-9]+ [^ ]+ (important|minor|qa|tests)$/ {
+   if (f[4] != "minor") cut[w, m] = 1
+   next
+ }
+ r ~ /^review [0-9]+ verdict / {
+   split(r, f, " "); v = r; sub(/^review [0-9]+ verdict /, "", v)
+   if (important(v) > 0) vimp[f[2] + 0] = 1
+   next
+ }
+ r ~ /^wave-close [0-9]+ tests / {
+   split(r, f, " "); w = f[2] + 0
+-  if (f[4] == "failed") tfail[w] = 1
++  if (testred(r)) tfail[w] = 1
+   if (r ~ / [0-9]+ agents closed$/) closed[w] = 1
+   next
+ }
+ END {
+   for (i = 1; i <= ns; i++) {   # 舊派工：同一鍵取最後一條的檔位、第一條的順位
+     w = sw[i]; m = sm[i]
+     if (!at[i] || excluded(w, m) || ((w, m) in orig)) continue
+     if (m ~ /^(reviewer|qa)(-|$)/ || (listed[w] && !((w, m) in inlist))) continue
+     if (!((w, m) in old)) { nk++; kw[nk] = w; km[nk] = m; kside[nk] = "old"; kat[nk] = at[i] }
+     old[w, m] = sspec[i]
+@@ -308,22 +314,26 @@ wave_sum() {
+   done <<< "$S_waves"
+   [ -z "$S_fix" ] || W_fix=$(printf '%s\n' "$S_fix" | tr ',' '\n' | grep -c .)
+ }
+ 
+ is_auto_choice() { case "$S_fin" in merge|merge-close) return 0;; esac; return 1; }
+ auto_merged() { is_auto_choice && [ "$S_status" = merged ] && [ "$S_mclean" = 1 ]; }
+ 
+ dash() { if [ -n "$1" ]; then printf '%s' "$1"; else printf '—'; fi; }
+ imp_cell() { if [ "$1" -lt 0 ]; then printf '—'; else printf '%s' "$1"; fi; }
+ 
+-timeline() { # ROOT NAME → dk-timeline 的輸出；失敗回非零、輸出是錯誤訊息
+-  DK_ROOT="$1" "$here/dk-timeline" "$2" 2>&1
++timeline() { # ROOT NAME → 成功：dk-timeline 的 stdout（警告丟掉）；失敗回非零、輸出是錯誤訊息
++  local out
++  if out=$(DK_ROOT="$1" "$here/dk-timeline" "$2" 2>/dev/null); then printf '%s\n' "$out"; return 0; fi
++  # 不寫暫存檔（唯讀），要錯誤訊息就再跑一次；dk-timeline 也是唯讀
++  DK_ROOT="$1" "$here/dk-timeline" "$2" 2>&1 || true
++  return 1
+ }
+ 
+ # ---- 單一任務 -------------------------------------------------------------------------------
+ one() {
+   local dir="$1" name root out n c i d r s
+   name=$(basename "$dir"); root="${dir%/tasks/*}"
+   scan "$dir"
+   echo "任務 $name"
+   if [ "$S_has" = 0 ]; then
+     echo "（沒有 process.md，各節皆為 —）"
+diff --git a/.dkbo/bin/dk-msg b/.dkbo/bin/dk-msg
+index a801113..4d13d49 100755
+--- a/.dkbo/bin/dk-msg
++++ b/.dkbo/bin/dk-msg
+@@ -151,21 +151,24 @@ if [ "$chore" = 0 ]; then
+   fi
+ fi
+ [ "$fallback" = "$target" ] && fallback=""
+ 
+ group_of() { awk -v n="$1" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null; }
+ 
+ # 返工記到人（dk-metrics 的首次通過率）。領導轉的退回由領導自己用 dk-process 記（來源只有他知道），
+ # 這裡只在前景提醒一句；背景那一份帶 DK_MSG_BG，不重印。
+ if [ "$chore" = 0 ] && [ "$type" = BUG ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] \
+    && [ -z "${DK_MSG_BG:-}" ] && [ "$(group_of "$target")" = dev ]; then
+-  echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2
++  case "${target#"$DK_SHORT"-}" in
++    pm|pm-*) ;;   # pm 不算席次，記了只會多一條對不上席次的返工行
++    *) echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2;;
++  esac
+ fi
+ # qa 直接送 dev 的 [BUG] 不經過領導，送達後自動記。pm 不算席次。
+ note_rework() {
+   [ "$chore" = 0 ] && [ "$type" = BUG ] && [ -n "${DK_WAVE:-}" ] || return 0
+   [ "$(group_of "$sender")" = review ] && [ "$(group_of "$target")" = dev ] || return 0
+   local m="${target#"$DK_SHORT"-}"
+   case "$m" in pm|pm-*) return 0;; esac
+   dk_process "rework $DK_WAVE $m qa"
+ }
+ 
+diff --git a/.dkbo/bin/dk-task-close b/.dkbo/bin/dk-task-close
+index ff17563..a144e33 100755
+--- a/.dkbo/bin/dk-task-close
++++ b/.dkbo/bin/dk-task-close
+@@ -229,41 +229,45 @@ sync_eligible() {
+ needs_sync() {
+   local rel cnt
+   rel="${DK_ROOT#"$DK_PROJECT_ROOT"/}"
+   if [ "$rel" != "$DK_ROOT" ]; then
+     cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BRANCH..HEAD" -- . ":(exclude)$rel/tasks" ":(exclude)$rel/decisions.md" 2>/dev/null) || return 2
+   else
+     cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BRANCH..HEAD" 2>/dev/null) || return 2
+   fi
+   [ "$cnt" != 0 ]
+ }
+-sync_query_failed() {
++sync_query_failed() { # [哪個 sha 找不到]
+   commit_memory
+-  echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
++  echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH${1:+；$1}）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
+ }
+ # 上一次接入的測試結果：最後一條 commit 行之後的最後一條 `main-sync <前> <主> <後>`，<後> 仍是
+ # 分支 HEAD 時印它後面最後一條 tests 行的結果（ok／failed／skipped），一條都沒有就印 pending
+ # （三 sha 行在測試之前就記下，測試跑到一半被中斷就是這樣）。找不到適用的三 sha 行時再問 git：最後一次結波的
+ # commit（沒有就 DK_BASE）到分支 HEAD 之間有 merge commit，就是有人手動解衝突、或 merge 完還沒記行
+ # 就被中斷，一樣沒有測試結果 → 也印 pending。不補寫三 sha 行：⑩ 會因此放行手動解的 commit。都沒有 → none。
++# 起點 sha 在 repo 裡找不到時回非零，印的是「哪個 sha、哪裡來的」，給錯誤訊息用。
+ sync_state() {
+-  local r st post from head merges
++  local r st post from wave head merges src
+   r=$(awk '
+-    BEGIN { st = "-"; post = "-"; from = "-" }
+-    $2 == "commit" && $4 == "wave" { post = "-"; st = "-"; if ($3 ~ /^[0-9a-f]+$/) from = $3; next }
++    BEGIN { st = "-"; post = "-"; from = "-"; wave = "-" }
++    $2 == "commit" && $4 == "wave" { post = "-"; st = "-"; if ($3 ~ /^[0-9a-f]+$/) { from = $3; wave = $5 } next }
+     $2 == "main-sync" && NF == 5 && $3 ~ /^[0-9a-f]+$/ && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ { post = $5; st = "pending"; next }
+     $2 == "main-sync" && $3 == "tests" && post != "-" { st = $4 }
+-    END { print st, post, from }' "$dir/process.md" 2>/dev/null) || return 1
+-  read -r st post from <<< "$r"
++    END { print st, post, from, wave }' "$dir/process.md" 2>/dev/null) || return 1
++  read -r st post from wave <<< "$r"
+   head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null) || return 1
+   case "$head" in "$post"*) echo "$st"; return 0;; esac
+-  [ "$from" != - ] || from="$DK_BASE"
++  src="process.md 的 commit $from wave $wave"
++  [ "$from" != - ] || { from="$DK_BASE"; src=".task.env 的 DK_BASE"; }
++  git -C "$DK_PROJECT_ROOT" rev-parse -q --verify "$from^{commit}" >/dev/null 2>&1 \
++    || { echo "repo 裡找不到 ${from}（來自 ${src}）"; return 1; }
+   merges=$(git -C "$DK_PROJECT_ROOT" rev-list --merges "$from..$DK_BRANCH" 2>/dev/null) || return 1
+   if [ -n "$merges" ]; then echo pending; else echo none; fi
+ }
+ # 接主分支（merge，不 rebase）並重跑測試。結果放 sync_result：none（不需要接）／conflict／
+ # failed／skipped（沒有 DK_TEST_CMD）／ok；衝突檔放 sync_files，測試 log 放 sync_log。
+ sync_result=none; sync_files=""; sync_log=""
+ main_sync() {
+   local before mfull msha after out rc=0
+   needs_sync || rc=$?
+   case "$rc" in 0) ;; 1) return 0;; *) sync_query_failed;; esac
+@@ -391,21 +395,21 @@ commit_memory
+ 
+ presync=0
+ if [ "$auto" = 1 ]; then
+   if auto_check_scope; then auto_check_rest; else auto_decline; fi
+   # parallel AC4：③–⑦、⑩ 任一不成立就退回，不接主分支、不動任務分支。退回前照舊跑一次預檢
+   # （只動主樹、merge 完就 abort）：exit 5 優先於所有退回原因，⑨ 的衝突也一併列出。
+   [ -z "$declines" ] || presync=1
+ fi
+ # ── 接主分支（parallel AC3／AC4 的 ⑧）：放在合併前那一次記憶 commit 之後 ──────────────
+ if [ "$presync" = 0 ] && sync_eligible; then
+-  prev=$(sync_state) || sync_query_failed
++  prev=$(sync_state) || sync_query_failed "$prev"
+   # 紅了之後不准直接重跑過關：還沒有修復波就停
+   if [ "$auto" = 0 ] && [ "$prev" = failed ]; then   # --auto 由 ⑥ 先退回
+     dk_process "main-sync blocked: 接主分支後測試紅、還沒有修復波"; commit_memory
+     echo "dk-task-close: main-sync blocked: 接主分支後測試紅、還沒有修復波（開一波修復、結波後再重跑；--no-sync 也不能繞過）"; exit 7
+   fi
+   # 接入過卻沒有測試結果的組合不得合併（--no-sync 也一樣）：先補跑，紅了就照下面的 failed 處理。
+   # 上次沒有測試指令而跳過的，不帶 --auto 照常往下；--auto 每次都退回，補上 DK_TEST_CMD 才補跑。
+   case "$prev" in
+     pending) sync_test;;
+     skipped) if [ "$auto" = 1 ]; then
+diff --git a/.dkbo/skills/run/SKILL.md b/.dkbo/skills/run/SKILL.md
+index a3e196e..26489dc 100644
+--- a/.dkbo/skills/run/SKILL.md
++++ b/.dkbo/skills/run/SKILL.md
+@@ -14,42 +14,42 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指
+ 
+ ## 每次醒來先做
+ 1. 若不確定狀態：執行 `dk-resume`，讀完再行動。它印 brief、本波（base、reviewer 狀態、熔斷）、watcher 狀態、裁定、未處理訊息、每 tab 的員工。watcher 有兩行：`watch: …`（30 秒輪詢）與 `events: …`（herdr 事件訂閱，畫面一冒出審批或額度就動）。兩條是獨立的命脈，一條死了另一條還在；死了 dk-resume、dk-wave-open、dk-spawn 與 `dk-msg`（員工送 `[DONE]` 時）都會就地重啟並在 process 記一行 `watch died`，死因看 `.sessions/<任務>.watch.log`，你不用手動管。本波段開頭兩行是時間（任務已進行、本波已進行），在線員工每位附「等了 N min」——「該不該催」不必再憑感覺。
+ 2. 想看整張時間表（每波開了多久、dev 多久、審查多久）：`dk-timeline [<任務>]`；想看中斷（卡審批、額度、逾時、送不到、guard 擋下）、審查輪數與自動合併率：`dk-metrics [<任務>]`（`--all` 跨任務）。兩者只讀、零 token、不寫任何檔，隨時可跑；時間表結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段，你不用手抄。
+ 3. 送 `[TASK]`／`[DECISION]` 前，先讀 messages.log 裡未 ack 的訊息（`dk-msg` 會自動提示未 ack 則數）。你送給員工的 `[TASK]`／`[BUG]`／`[DECISION]`／`[STOP]` 一律背景送：當場返回、背景最多等 30 分鐘，送達那一刻才算重新指派；最終送不到記 `[UNDELIVERED]` 並進 process 的 `undelivered <target> [<type>]`（`dk-resume` 印得出），你不用自己背景重送。
+ 
+ ## 跑一波
+ 1. `dk-wave-open N`：記 base sha、寫每位成員的切片 `briefs/<成員>.md`（員工只讀切片）。它順手收掉綁在本專案已刪除 worktree 上的孤兒 listen 行程（前一個任務 qa 留下的 vite preview 之類，記 `reap orphan`）；成員宣告的 `port:N` 被別人佔著就 WARN 並記 `port-busy`：換一個空的埠、同步 brief 獨佔資源欄後 `dk-wave-open N --refresh`，再派那位成員。**開波失敗就停在這一步**，不要同一行接著 `dk-spawn`：它會拒絕拿著上一波切片的成員。
+ 2. 對該波每位成員 `dk-spawn <角色> [別名] [--tier S|M|L] [--kind K] [--model M] [--effort E] [--isolated]`（`--model`／`--effort` 各換一半，沒給的照檔位；`--tier` 永遠填這份工作本來的檔位）。實際模型由 `dk-spawn` 自動記；要不要改檔位看 `dk-metrics --all` 的 `## 首次通過率`，樣本不足不下結論。先派 dev 再派 qa，版面才會照 tab 填。結束這個 turn，閒置。員工訊息與人的輸入會自己推進來。不輪詢、不主動讀員工終端。
+ 3. 收到 dk-watch 的 `[DONE] wave N dev 全員完成`（dev 逐筆的 `[DONE]` 只落盤在 `messages.log`，不再逐筆叫醒你；聚合的觸發條件就是每位 dev 的 state 都寫了 `status: done`。要看個別回報就翻 `messages.log`，`dk-resume` 也會印。仍要確認 `state/<成員>.report.md` 有 `## 測試`）：`dk-review-pack N` 再 `dk-review`（只有一波的任務，這次審查就是整枝評議，改派 `dk-review 1 --tier L --effort high`）。reviewer 與 qa 並行，不必等 qa。型態「待命」的成員（只修 qa 回報的 BUG）不算進聚合，訊息會寫「待命 <成員> 不等」。
+-4. 收到 reviewer `[DONE]`：讀 `state/reviewer-<x>.report.md`。達 `DK_REVIEW_MIN` 且無 Important，或所有 reviewer 皆回覆，即裁定：`dk-process "review N verdict a: ok / b: important 2"`，再記 `ruling:`（格式見 `.dkbo/LEADER.md` 的「裁定」段）。reviewer 的 Minor 逐條 `dk-process "minor N: <一句> <file:line>"`（格式需對齊 `dk-review` 讀它的正規表示式），整枝評議時才會 triage。**返工記到人**：把審查的 Important 轉給 dev、或決定留到下一波修時，對每位該負責的成員記 `dk-process "rework <波> <成員> important"`（不屬於任何成員的記 `none`）；要求改 Minor 記 `rework <波> <成員> minor`，你替 qa 轉的記 `rework <波> <成員> qa`；qa 直接送 dev 的由 dk-msg 自動記，你不重記。有 Important → `dk-msg <dev> "[BUG] review: …"` 指向 reviewer 的 report；dev `[FIXED]` 後重跑 `dk-review-pack N`，`dk-msg <reviewer> "[TASK] 複看 waves/N.diff"`，複看完要再記一條新的 `review N verdict`（最後一條 verdict 還是 `important N` 的話 `--auto` 會退回）。同一 bug 兩輪上限照 PROTOCOL：第一輪回原 dev，再驗仍失敗就 `dk-spawn <角色> <別名> --handoff "<原因>"` 換 kind（挑沒進 `DK_KIND_DOWN` 的）或升 `--tier L`；原本就是 L 檔的，升 `--tier L --effort high`（claude 的 L 是 opus/medium，high 只留給這種已經用盡檔位的第二輪），第三次就照下方「熔斷器」判，不再派人、也不問人。`--handoff` 會自己把 ruling 寫進 process.md，你不用另外記。
++4. 收到 reviewer `[DONE]`：讀 `state/reviewer-<x>.report.md`。達 `DK_REVIEW_MIN` 且無 Important，或所有 reviewer 皆回覆，即裁定：`dk-process "review N verdict a: ok / b: important 2"`，再記 `ruling:`（格式見 `.dkbo/LEADER.md` 的「裁定」段）。reviewer 的 Minor 逐條 `dk-process "minor N: <一句> <file:line>"`（格式需對齊 `dk-review` 讀它的正規表示式），整枝評議時才會 triage。**返工記到人**：把審查的 Important 轉給 dev、或決定留到下一波修時，對每位該負責的成員記 `dk-process "rework <波> <成員> important"`（不屬於任何成員的記 `none`）；要求改 Minor 記 `rework <波> <成員> minor`，你替 qa 轉的記 `rework <波> <成員> qa`；qa 直接送 dev 的由 dk-msg 自動記，你不重記。有 Important → `dk-msg <dev> "[BUG] review: …"` 指向 reviewer 的 report；dev `[FIXED]` 後重跑 `dk-review-pack N`，`dk-msg <reviewer> "[TASK] 複看 waves/N.diff"`，複看完要再記一條新的 `review N verdict`（最後一條 verdict 還是 `important N` 的話 `--auto` 會退回）。同一 bug 兩輪上限照 PROTOCOL：第一輪回原 dev，再驗仍失敗就先記這次退回的 `rework`、再 `dk-spawn <角色> <別名> --handoff "<原因>"`（順序反了，返工會數到接手席），換 kind（挑沒進 `DK_KIND_DOWN` 的）或升 `--tier L`；原本就是 L 檔的，升 `--tier L --effort high`（claude 的 L 是 opus/medium，high 只留給這種已經用盡檔位的第二輪），第三次就照下方「熔斷器」判，不再派人、也不問人。`--handoff` 會自己把 ruling 寫進 process.md，你不用另外記。
+ 5. qa `[DONE]` 且審查已裁定 → `dk-wave-close`。裁定行必須**交代每一位真的派出去的 reviewer**（`review N spawned` 那行列出誰就要有誰）：正常回覆的寫結果，沒回來的寫 `<別名>: skipped (<理由>)`。少一位 wave-close 就不放行 —— 派了兩個 kind 卻只讀一個的意見，等於第二意見白花。四道閘：裁定行、每位 dev 的 report、在 worktree 跑 `DK_TEST_CMD`、拿 worktree 的**真實 git diff**（含未 commit 與未追蹤）比對本波的檔案所有權。四道全過才關 pane，並自己在 worktree 內 commit（訊息預設 `wave N: <成員>`，要自訂用 `dk-wave-close -m "<訊息>"`）—— 你不用再手動 commit。留意 `unreported change` 與 state 超長警告。它也比對最後一份差異包與最終 diff：一樣記 `review-covered N`；審查後又有人改過就列出那些檔並記 `review-drift N: …`（不擋）——動到邏輯的就 `dk-review-pack N` 補一次複看，只是測試或文字就寫進 report 的「未完成 / 遺留」，別寫「沒有未經審查的波」。關 pane 後還會收掉綁在 worktree 上的 listen 行程（記 `reap`）。
+ 6. 純文件波：審查欄寫 `skip: <理由>`，領導 `dk-process "review N skipped: <理由>"`，wave-close 就放行。
+ 7. 收到 `[ESCALATE]`：能依 brief 判定就 `dk-msg <員工> "[DECISION] ..."` 並記 `ruling:`；brief 判不了也**自己裁定**（見「不停車」），記 `ruling: [自主] …`，改了驗收標準就同步改 brief 並在 `decisions.md` 加一行，再回 DECISION。收到 `[BLOCKED]`：見「故障」的審批卡住那一條，不等人去按。
+ 8. 依結果增刪下一波，記 process。**審查後的修復波成員至少 M**，不因改動小就標 S：修復要動已交織的邏輯、照 reviewer 的描述改別人的東西，最容易出回歸（ops 任務波 2 的 S 修復產生回歸，多開一波）。
+ 9. 波中改 brief：改 `brief.md` → `dk-wave-open <N> --refresh` → 再 `dk-msg <員工> "[TASK] 重讀切片"`；新加的成員接著 `dk-spawn`。只請原 dev 重做時，`[TASK]` 裡叫他完成後回 `[FIXED]`：送達已交付的 dev 時 dk-msg 會清掉他本波的交付 latch、在訊息尾端附「你已交付過」的提醒，他改寫 state 為 done 後聚合會再推一次。
+ 
+ ## 熔斷器（修不好時不問人）
+ 同一 bug 換過腦袋仍沒好、wave-close 測試連兩次失敗、整枝評議的修復輪用完：停止派人，逐條判、每條一行 ruling，不准默默丟掉。reviewer 判錯或有爭議 → `ruling: [自主] park <問題> — <為何照現狀> — <若錯代價>`；真的但後面沒有工作依賴它 → 一樣 park，寫明「真的、延後」，在 brief 該條 AC 行尾加上 `【未達成】`、進 report.md 遺留段；真的且後面的波依賴它 → 選能解除阻礙的最小改法記 ruling、寫進下一波的 brief 列。只有每一條路都只能猜才停（見「不停車」）。
+ 
+ ## 結案
+ 1. 有視覺變更的任務：**不等人看畫面**。qa 每一波都要在 report 附截圖（必要時附錄影）與對應的驗收項，人在關卡③一起看。人剛好在場，在 dev 全員完成、派審查的那一刻告訴他 dev server 的網址（跟 qa、審查並行），他提出的追加照「跑一波」第 9 步併進本波，不必等結波再開新波（headermerge、autofold 的波 2 都是結波後人才看畫面開出來的）。
+ 2. 關卡③前先整分支評議：`dk-review-pack --task`，再 `dk-review --task --tier L --effort high`（L 檔 reviewer 讀 `waves/task.diff`；整枝評議是全任務唯一一次看整份 diff，effort 拉到 high，例行波審查不加）。Important 修掉或記 ruling，才寫 `report.md`（照範本；遺留段列出未經審查的波）。寫之前跑一次 `dk-metrics`，`## 席次` 有「待歸屬」就照「跑一波」第 4 步補記。判成「不修、記 BACKLOG」時（Important 降級或 Minor 不修都算），ruling 的原因要標明前提是**實測**還是**推測**；Important 降級不修的，**不得自己記新的 `ok` verdict**（`review <對象> verdict` 只能抄 reviewer 報告的結果；降級的 Important 會讓 `--auto` 退回等人，這是預期行為：審後改過、測試紅過、有審查被跳過的任務也一律等人）；「只影響顯示」「不會發生」這類推測不能當不修的理由——先實測，或照修。**同一份 diff 不審兩次**：只有一波的任務，那一波的 diff 就是 `task.diff`，它的波審查要照整枝評議派（`dk-review 1 --tier L --effort high`），不再跑 `dk-review --task`，記 `dk-process "review task skipped: 單波，波 1 審查即整枝評議"`（開頭的 `單波`、`修復波` 不得改字，`--auto` 靠這兩個前綴認它是被波審查取代），累積的 Minor 由你在這一步 triage（波審查若是 `--tier M` 跑的就照常評議）；整枝評議挑出 Important 開的修復波，把要修的條目**一次全部**寫進 brief 該波那一列（一個修復波，不是一條開一波）、審查用 `dk-review N --tier L --effort high`，這一輪就算下一輪整枝評議，記 `dk-process "review task skipped: 修復波 N 的 L 檔審查即第 K 輪整枝評議"`，Important 0 即進關卡③；還有 Important 就照「熔斷器」判完再進關卡③，不開第二個修復波；只有修復動到先前各波都沒碰過的檔、或改了跨成員的共用契約，才重跑整枝評議（ops、tasktab 每輪修復都被波審查與整枝評議各審一次，看的是同一份十幾行的 diff）。報告寫完看第 3 步，等人時就是關卡③。report.md 的「自主裁定（待你複核）」段列出每一條 `ruling: [自主]`（`grep -F ' ruling: [自主]' process.md`），照做出的順序、一條不漏、各附若錯代價——那是人唯一看得到你替他做了哪些決定的地方。
+ 3. 報告寫完看 `.task.env` 的 `DK_FINISH`（領導不得自己改 `DK_FINISH`）：空或 `wait` 就停在關卡③給人拍板，人再跑 `dk-task-close`；`merge`／`merge-close` 就跑 `dk-task-close --auto`：exit 0 即結案（`merge-close` 幾秒後 tab 會自己關，人多半不在場，要交代的話一律在跑 `--auto` 之前寫進 report.md，不靠畫面）；exit 6 把印出的 `auto-declined` 原因告訴人、停在關卡③（合併衝突也在這裡，不自己開修復波）；exit 4／5 照既有規則。`dk-task-close` 先取 `$DK_ROOT/.sessions/merge.lock`（等不到＝別的任務正在結案，稍後重跑；主樹是 detached HEAD 就不結案，切回分支再跑）；主分支有新的程式變動就先把它 merge 接進任務分支（不 rebase）並重跑 `DK_TEST_CMD`（測試沒跑完就中斷的，直接重跑，它會先補跑測試再判），綠了才合併回主分支，再**把任務記憶 commit 進主樹**（任務目錄、`tasks/INDEX.md`、`decisions.md`，只有這幾條路徑）。不帶 `--auto` 時接主分支或預檢有真衝突它會停（exit 3）：不要自己解，問人或開 `it` 的修復波。放棄用 `dk-task-close --abandon "<原因>"`。
+ 
+ ## 故障
+ - 員工 `[BLOCKED]`（dk-watch 推來，畫面卡在權限審批）：claude 員工的審批守望會先等 `KIND_BLOCK_GRACE_SEC` 秒（`kinds/claude.sh`），所以推來的 `[BLOCKED]` 代表它沒有自己解開；process 出現 `block self-cleared <員工> <N>s` 是它自己解開了，不用處理；被 guard 擋下的指令（訊息以 `dkbo guard` 開頭）不會產生 `[BLOCKED]`。reviewer 不用管，`DK_REVIEW_TIMEOUT_MIN` 到了會變成 `[TIMEOUT]` 照下面處理。dev／qa：收到就處理，不等人去按（你閒置時沒有辦法計時等他）——`herdr agent read <員工>` 看它卡在哪個指令，記 `ruling: [自主] 重派 <員工>：卡在 <指令> 的審批 — …`，再 `dk-spawn <角色> <別名> --resume`，並 `dk-msg <員工> "[TASK] 上次卡在 <指令> 的審批，改用不需要審批的做法"`。同一位卡第二次就換 kind 重派；再卡就照「熔斷器」在 brief 該條 AC 行尾加上 `【未達成】`（它負責的驗收項），其他波照常跑。
+ - 任何員工的 `[LIMIT]`（dk-watch 推來）：先讀 `.blocked/<agent>.limit` 的 `hit:` 行（或 `herdr agent read`）判斷真假。誤判就 `dk-kind up <k>` 解熔斷並記 ruling；不要叫員工自己跑 `dk-kind`，命中行會印在他畫面上，等於自己把自己熔斷。真的撞額度才照舊：它跟 `[BLOCKED]` 不同 —— 按審批救不回來，要換人或等額度；專案層熔斷會讓下一個任務自動跳過該 kind。reviewer 就照下一條處理；dev／qa 則 `dk-wave-close --agent <員工>` 關掉後用未熔斷的 kind 重派。
+ - reviewer `[TIMEOUT]`（dk-watch 推來）：`[TIMEOUT] … 逾時但仍在工作（未熔斷）` 是它的 `agent_status` 仍是 working，kind 沒進 `DK_KIND_DOWN`——不關 pane、照常等（同一輪只推一次）；它停下來仍沒交才推一般的 `[TIMEOUT]`，這時該 kind 才進 `DK_KIND_DOWN`：`dk-wave-close --agent <reviewer>` 關它。達 `DK_REVIEW_MIN` 照常裁定；不夠就補派，直接再跑 `dk-review --kinds <k>`（挑未熔斷的；會拿下一個別名、`review N spawned` 名單累加，不關已在的 reviewer；失敗的那位仍在名單裡，裁定行要寫 `<別名>: skipped (<理由>)`）；全部熔斷 → `dk-process "review N skipped: all kinds down"`，report.md 遺留段標「本波未經審查」。同任務內解除熔斷：`dk-kind up <k>`（同時清掉綁著任務的 `DK_KIND_DOWN`，並記 `kind <k> up`）；`dk-task-close` 會清掉。**`.blocked/<員工>.limit` 標記檔不要刪** —— 它就是「這個畫面已經判過了」的憑據，刪掉的話 dk-watch 下一輪讀到同一個畫面會再熔斷同一個 kind 一次。
+ - dev／qa `[TIMEOUT] … 閒置 N 分鐘未交`（永不熔斷 kind，同一次指派只推一次）：先看 messages.log 是否有它在等的 `[DECISION]`／`[UNDELIVERED]`——有就補送，沒有就 `dk-spawn <角色> <別名> --resume`。dev 在交接波等夥伴的 `[DONE]` 時也會觸發，那是預期內的提醒，確認它在等就不用動。
+ - `dk-task-close` 或 `dk-chore-close` 回 `uncommitted changes`：worktree 裡有沒 commit 的變更，它不合併也不刪任何東西。任務：在 worktree 內 `git add -A && git commit` 後重跑（`--auto` 也一樣重跑；手動補 commit 會讓它以「最後一次結波之後還有 commit」退回等人，這是預期行為）；雜務：`dk-msg <員工> "[TASK] commit 你的變更"` 後重跑。真的要丟掉才用 `--abandon`。
+-- wave-close 測試失敗：它不關 pane；記 `dk-process "rework <波> <擁有者> tests"`（分不出是誰的記 `none`），再 `dk-msg <擁有者> "[BUG] wave-close tests: <最後幾行>"`；連續兩次失敗照「熔斷器」判。`dk-task-close` exit 7（接主分支後測試紅，merge commit 留在任務分支）照同樣處理：開一波修復（成員至少 M），結波後重跑；沒開修復波就重跑只會再得到 exit 7（`main-sync blocked`），不是又紅了一次，`--no-sync` 也繞不過。選了自動合併的任務接入紅過一次就退回等人，這是預期行為。
++- wave-close 測試失敗：它不關 pane；記 `dk-process "rework <波> <擁有者> tests"`（分不出是誰的記 `none`），再 `dk-msg <擁有者> "[BUG] wave-close tests: <最後幾行>"`；連續兩次失敗照「熔斷器」判。`dk-task-close` exit 7（接主分支後測試紅，merge commit 留在任務分支）照同樣處理，但**不要記** `rework`（那不是該波的首次交付，記了會把該席改成沒通過）：開一波修復（成員至少 M），結波後重跑；沒開修復波就重跑只會再得到 exit 7（`main-sync blocked`），不是又紅了一次，`--no-sync` 也繞不過。選了自動合併的任務接入紅過一次就退回等人，這是預期行為。
+ - wave-close 回 `unowned change: <路徑>`：這一波真的改了本波沒人擁有的檔（含在 worktree 裡動 `.dkbo/` 規則檔）。先判斷該不該改：該改就在 brief 的檔案所有權補給該成員並記 ruling，再重跑；不該改就 `dk-msg <該波成員> "[BUG] 還原 <路徑>"`。真要放行才 `--force`，並在 report.md 遺留段記一行。
+ - wave-close 回 `unreported change`（只警告、不阻擋）：某成員改了自己擁有的檔卻沒寫進 state 的 `touched`。`dk-msg <成員> "[TASK] 補 state touched"`。
+ - wave-close 回 `commit failed`：pane 已關但 commit 沒成（多半是專案的 pre-commit hook）。在 worktree 內自己 `git add -A && git commit` 補上，不要跳過 —— `dk-task-close` 會因未 commit 而拒絕結案。
+ - dev report 缺 `## 測試`：wave-close 拒絕；`dk-msg <dev> "[TASK] 補 report 測試段"`。
+ - 員工 `[ESCALATE] context` 或 pane 掛掉：`dk-spawn` 同角色同別名 `--resume`，提示會叫他從 state 續作；它會先關掉同名舊 pane。
+ - 員工／reviewer 的 `agent start` 失敗（`dk-spawn` 回「pane … 保留著」）：**那個 pane 沒有被關掉，證據還在**。`herdr pane read <pane> --source recent-unwrapped` 看它卡在什麼 —— 多半是 CLI 在啟動時跳了資料夾信任詢問、升級提示或登入過期。處理完（按掉提示或先在別處升級該 CLI）再重跑 `dk-spawn`，然後 `herdr pane close <pane>` 收掉那個殘留 pane。
+ - reviewer 第一次派工失敗（`review N spawned` 那行標 `<agent>(<kind>,prompt-failed)`）：`herdr agent read <agent>` 看狀態，再 `herdr agent prompt <agent> "..."` 重新提示，不算一次 DONE。
+ - 收到 `[TIMEOUT] wave N`（dk-watch 推來，整波超過 `DK_WAVE_TIMEOUT_MIN` 分鐘還沒收尾）：看這一波卡在誰身上 —— `dk-resume` 的本波段與每位成員的 state。該補訊息的補、該升報的升報；真的需要更久就調 `settings.env` 或記一行 process 說明原因。
+ - `process.md` 出現 `herdr-degraded: <呼叫>`：herdr 那一側的呼叫失敗了，**守望與版面這一輪是降級的**（可能偵測不到 blocked／timeout、版面不再均分）。確認 herdr 還活著且版本沒變，再 `dk-watch --ensure` 重起守望。
+ - 同一個 bug 修兩次都沒好：不要再派第三個人。`dk-msg <qa> "[TASK] 暫停重驗"`，照「熔斷器」判。第三次還是同一個洞，多半表示 brief 的驗收標準本身有歧義：自己裁定驗收標準怎麼改（`ruling: [自主] …`），或在 brief 該條 AC 行尾加上 `【未達成】`，兩位的 report 與 reviewer 的原始意見路徑寫進 ruling，人在關卡③看。
+diff --git a/.dkbo/tasks/BACKLOG.md b/.dkbo/tasks/BACKLOG.md
+index d886d5e..2bb8a7a 100644
+--- a/.dkbo/tasks/BACKLOG.md
++++ b/.dkbo/tasks/BACKLOG.md
+@@ -4,19 +4,13 @@
+ | 2026-09-20 | multirepo 結案（2026-09-24 改寫） | 單 repo 的 `dk-leader --run` 交棒已在真 herdr 實跑三次：2026-09-22 tasktab（主樹仍是 0.10.0，走 `workspace create`）、2026-09-23 ops（0.11.0 起開 tab，`materialize … tab wB:tJ`）與 2026-09-24 testtrust（`materialize … tab wB:tK`）；**多 repo** 的交棒路徑（逐 repo 切 worktree、逐 repo 跑 `DK_SETUP_CMD_<名>`）仍沒在真 herdr 上走過 | 第一個設了 `DK_REPOS` 的專案就是第一次實跑；跑之前先 `dk-resume` 看 `.repos`，交棒失敗時 pane 會留著，`herdr pane read` 看它 |
+ | 2026-09-20 | multirepo 結案 | `setup.<名>.log`（`DK_SETUP_CMD` 的輸出）落在 `tasks/<t>/` 進任務記憶，一次 `pnpm install` 的輸出就進版控 | 觀察體積；太大就改寫到 `.sessions/` 並加 gitignore，一行的事 |
+ | 2026-09-23 | ops 整枝評議第三輪 Minor | codex 在重置時間是同一天時可能只印 `try again at 3:15 PM`（不帶日期），目前會落 guess＝現在＋5h；未實測 | 下次 codex 撞額度時收一份真樣本；若屬實，`dk_kind_parse_codex_reset` 補「只有時分」的分支（今天，已過則明天） |
+ | 2026-12-19 | noprompt 整枝評議 Minor 4 | 輪詢與訂閱並行時，同一次寬限內自解可能各記一行 `block self-cleared`（dk-watch 的 task_block_clear 檢查→記錄→刪除無鎖）；目前無程式讀這行 | 日後若有程式讀 self-cleared 行，先在 task_block_clear 加 flock |
+ 
+ 已修好的條目在修掉它的同一個 commit 裡整列刪掉，不留「已修」標記；表頭固定佔前兩行（`dk-resume` 讀 `head -n 2`），說明只能寫在表格之後。
+ | 2026-12-20 | autofinish 整枝評議 Minor 3 | `dk-task-close --auto` 依 `/` 切 verdict 段，附註含 `/`（如 `a: ok (複看：全套 772/772)`）的乾淨任務會被退回（實測）；修 Minor 1 後附註含 ASCII 冒號（`README.md:109`、`10:21`）也會被當成第二個別名而退回（Minor 8，實測） | 依實跑數據放寬時一起看：改成只在 ` / ` 切段、別名限制成 `^[a-z][0-9]*:`，或 run SKILL 規定 verdict 附註不寫 `/` 與 `file:line` |
+ | 2026-12-20 | autofinish 整枝評議 Minor 5 | 結案方式的取值邏輯在 `dk-task-new` 與 `dk-brief-check` 各寫一份（兩處註解已互相提醒） | 收進 `lib/brief.sh` 共用 |
+ | 2026-12-20 | brloop 整枝評議 Minor 2 | `dk-brief-review --recheck` 派的替補，`dk-spawn` 首段提示寫死第 1 輪報告路徑 `state/reviewer-<別名>.report.md`，與複看切片的 `.r<N>.report.md` 不一致；目前只靠複看範本括註「以切片為準」 | 讓 `dk-spawn` 接受報告路徑參數，或由切片覆寫首段提示 |
+ | 2026-12-20 | brloop 整枝評議第 2 輪 Minor 1 | 舊制任務（無 round 行）verdict 後補派、未裁定就 `--recheck` 且原成員 dk-msg 送不出時，`dk_brief_members` 的條件 (3) 把補派者當成替補踢出第 1 輪（實測重現：應 `1 5 p1 p2` 印成 `1 2 p1`）；四條件同時成立才會發生 | 舊制任務第一次 `--recheck` 時先補記 `round 1 <舊成員>`，就不必再推斷 |
+-| 2026-12-20 | metrics 整枝評議 Minor 2／3／5 | 41 的錨定測試沒斷言逾時熔斷 0 與大類額度 0；guard 擋下用 `grep -c .`、逐樣式表濾 <3 欄的行（guard 寫不出壞行，讀碼確認）；`timeline()` 用 `2>&1`，dk-timeline 的警告會混進時間節 | 下次動 dk-metrics 時順手補斷言、時間節改 `2>/dev/null` 並另印錯誤摘要 |
+ | 2026-12-20 | metrics 整枝評議 Minor 4／6 | `dk-metrics` 設 `DK_KIND_LOADED=1` 依賴 `lib/review.sh` 的內部守門變數名（改名不壞功能，只會多 source 一次 kinds.sh）；錯誤訊息是英文（與 dk-timeline 一致） | 改 review.sh 守門變數時一起改；錯誤訊息中英統一另案處理 |
+-| 2026-12-20 | metrics 修復波 2 Minor 1／2 | `41_metrics.bats:253` 彙總斷言的 `\|\|` 退路多餘、`總數：N` 子字串未錨行尾；`:246`／`:252` Important 期望值取自單一任務表加總而非寫死（reviewer 實測舊碼 3、新碼 1，目前分得開） | 下次動 41 時錨行尾、寫死 flowgap 的逐波 Important |
+ | 2026-12-22 | parallel 執行中發現 | 重開機或 herdr 重啟後，herdr 還原的員工 pane 沒有 `DK_*` 環境變數：`dk-whoami` 認成 leader、`dk-msg` 送不出、guard 沒掛，員工停住不動（實測兩次） | `dk-resume` 偵測在線員工的 pane 是否還有 `DK_AGENT`，沒有就提示 `dk-spawn <角色> <別名> --resume` |
+-| 2026-12-22 | parallel 整枝評議第 3 輪 Minor 1 | `dk-task-close` 的 `sync_state`：最後一條結波 sha 在 repo 裡找不到時停在 exit 1，訊息沒說是哪個 sha（讀碼推論，未實測） | 下次動 dk-task-close 時把 sha 印進訊息 |
+-| 2026-12-23 | tierstats 整枝評議 Minor 1 | 多 repo 專案第一次結波就 `--force` 且測試紅，`wave-close` 行第 4 欄是 repo 名，`dk-metrics` 不觸發待歸屬，該席印成「通過」（reviewer 實測） | 待歸屬條件 (b) 的比對也收 `wave-close <N> tests <repo> failed` 開頭的行，補一條多 repo 測試 |
+-| 2026-12-23 | tierstats 整枝評議 Minor 2／3 | run SKILL 沒寫「先記 `rework` 再 `--handoff`」（順序反了返工數到接手席）；`dk-task-close` exit 7「照同樣處理」沒說 `rework … tests` 的波號填哪個 | 下次動 run SKILL 時各補半句（行數上限 60） |
+-| 2026-12-23 | tierstats 整枝評議 Minor 4 | 領導送 `[BUG]` 給 pm 也印返工提醒，但 pm 不成席，照做只會多一條「對不上席次的返工行」 | 下次動 dk-msg 時提醒那段比照自動記的那段排除 pm |
+ | 2026-12-23 | tierstats 整枝評議 Minor 5 | `dk-process`、`dk-metrics` 有變數名直接接全形字（`$hint；`、`$g_timp（`），bash 3.2 某些 locale 可能併進變數名（推測，未驗；倉內既有同樣寫法） | 有 bash 3.2 環境時實測，成立就全倉改 `${var}` |
+diff --git a/README.en.md b/README.en.md
+index 304122c..ab4e960 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -120,21 +120,21 @@ changes/              CHANGELOG fragments: one `changes/<task-folder>.md` per ta
+ tools/                this repo's own tooling (not shipped inside `.dkbo/`), e.g. `tools/changelog-release`
+ example/              minimal Node project used by the e2e RUNBOOK
+ ```
+ 
+ ## Development and testing
+ 
+ ```bash
+ tests/run.sh                          # unit tests; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+ tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
+ tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
+-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh tools/changelog-release   # target: zero warnings
++shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh   # target: zero warnings
+ ```
+ 
+ `tests/e2e/RUNBOOK.md` walks a full task by hand with `example/` as the target project. Every script change starts with a failing bats test.
+ 
+ New CHANGELOG entries go into `changes/<task-folder>.md` (one fragment per task; nothing is added to `## Unreleased` any more) and `tools/changelog-release <version> --tests <N>` merges them into one version section at release time; documentation tests live in `25_docs_<task-short>.bats` and read their own entries through `changes_text`.
+ 
+ The unit tests and shellcheck run on every push and pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (version-string consistency is one of the bats tests). Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
+ 
+ ## Documents
+ 
+diff --git a/README.md b/README.md
+index 811b2b7..63d85b5 100644
+--- a/README.md
++++ b/README.md
+@@ -120,21 +120,21 @@ changes/              CHANGELOG 小檔：一個任務一個 `changes/<任務資
+ tools/                本倉自己的工具（不隨 `.dkbo/` 發佈），如 `tools/changelog-release`
+ example/              給 e2e RUNBOOK 用的最小 Node 專案
+ ```
+ 
+ ## 開發與測試
+ 
+ ```bash
+ tests/run.sh                          # 單元測試，bats-core 會自動 clone 進 tests/lib；用 tests/stub 的假 herdr
+ tests/integration/herdr-real.sh       # 對真 herdr 0.9.0 驗證 stub 假設的 JSON 形狀，零 token
+ tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標與提示行為
+-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh tools/changelog-release   # 目標零警告
++shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh   # 目標零警告
+ ```
+ 
+ `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
+ 
+ CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，不再往 `## Unreleased` 加），出版時用 `tools/changelog-release <版本> --tests <N>` 合成一個版本節；文件測試放 `25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目。
+ 
+ 單元測試與 shellcheck 由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在每次 push 與 PR 上跑（版本字串一致性是其中一個 bats 測試）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
+ 
+ ## 文件
+ 
+diff --git a/changes/2026-12-23-minorfix.md b/changes/2026-12-23-minorfix.md
+new file mode 100644
+index 0000000..f1a82a7
+--- /dev/null
++++ b/changes/2026-12-23-minorfix.md
+@@ -0,0 +1,9 @@
++- fix(metrics): 多 repo 結波的測試紅（`<repo> failed (…, forced)`，不限排第幾個）現在算進「測試紅」欄與待歸屬，該席不再印成「通過」。
++- fix(metrics): 「guard 擋下」總數與逐樣式次數用同一個條件（guard.log 至少 3 欄的行），總數等於各樣式之和。
++- fix(metrics): 「## 時間」節不再混進 `dk-timeline` 成功時的 stderr 警告；失敗時照舊印第一行錯誤。
++- fix(msg): 領導送 `[BUG]` 給 `pm`／`pm-*` 不再印返工提醒。
++- fix(task-close): 接主分支前找不到最後一次結波的 sha（或 `DK_BASE`）時，錯誤訊息印出那個 sha 與來源。
++- docs(run): 換人時先記 `rework` 再 `--handoff`；`dk-task-close` exit 7 的測試紅不記 `rework`。
++- docs(readme): 「開發與測試」的 shellcheck 指令補上 `.dkbo/hooks/dk-guard` 與 `tests/run.sh`。
++- test: 收緊 `dk-metrics` 的錨定與彙總斷言；README 的 shellcheck 清單納入一致性測試。
++- 測試：+7（41_metrics 4、06_msg 1、12_task_close 1、37_shellcheck 1）
+diff --git a/tests/unit/06_msg.bats b/tests/unit/06_msg.bats
+index 81e2f79..0ce9947 100644
+--- a/tests/unit/06_msg.bats
++++ b/tests/unit/06_msg.bats
+@@ -666,10 +666,21 @@ reminder='dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員>
+   rw_setup
+   DK_MSG_BG=1 run dk-msg login-backend "[BUG] x"; [ "$status" -eq 0 ]; refute_grep -F "$reminder" <<< "$output"
+   DK_MSG_BG=1 run dk-msg login-backend "[TASK] x"; refute_grep -F "$reminder" <<< "$output"
+   run dk-msg login-backend "[TASK] y"; refute_grep -F "$reminder" <<< "$output"
+   wait_log 'leader-login -> login-backend \[TASK\] y' "$d/messages.log"
+   DK_MSG_BG=1 run dk-msg login-reviewer-a "[BUG] x"; refute_grep -F "$reminder" <<< "$output"
+   run dk-msg login-reviewer-a "[BUG] z"; refute_grep -F "$reminder" <<< "$output"
+   wait_log 'leader-login -> login-reviewer-a \[BUG\] z' "$d/messages.log"
+   DK_AGENT=login-qa run dk-msg login-backend "[BUG] x"; refute_grep -F "$reminder" <<< "$output"
+ }
++
++@test "minorfix AC5: 領導送 [BUG] 給 pm／pm-* 不印返工提醒，其他 dev 照印" {
++  rw_setup
++  run dk-msg pm "[BUG] x"; [ "$status" -eq 0 ]; refute_grep -F "$reminder" <<< "$output"
++  wait_log 'leader-login -> login-pm \[BUG\] x' "$d/messages.log"
++  run dk-msg login-pm-b "[BUG] y"; [ "$status" -eq 0 ]; refute_grep -F "$reminder" <<< "$output"
++  wait_log 'leader-login -> login-pm-b \[BUG\] y' "$d/messages.log"
++  run dk-msg frontend "[BUG] z"; [ "$status" -eq 0 ]
++  [ "$(grep -cF "$reminder" <<< "$output")" -eq 1 ]
++  wait_log 'leader-login -> login-frontend \[BUG\] z' "$d/messages.log"
++}
+diff --git a/tests/unit/12_task_close.bats b/tests/unit/12_task_close.bats
+index c63fab2..e553ac8 100644
+--- a/tests/unit/12_task_close.bats
++++ b/tests/unit/12_task_close.bats
+@@ -947,10 +947,24 @@ hand_resolved() {
+   run dk-task-close; [ "$status" -eq 0 ]
+   refute_grep -qE '^[^ ]+ main-sync' "$d/process.md"
+ }
+ @test "queue 複看: 查 merge commit 的 git 指令失敗 → exit 1、不合併" {
+   auto_fixture; test_cmd true
+   real=$(command -v git); mkdir -p "$BATS_TEST_TMPDIR/gitbin"
+   printf '#!/usr/bin/env bash\ncase " $* " in *" rev-list --merges "*) exit 128;; esac\nexec "%s" "$@"\n' "$real" > "$BATS_TEST_TMPDIR/gitbin/git"
+   chmod +x "$BATS_TEST_TMPDIR/gitbin/git"
+   PATH="$BATS_TEST_TMPDIR/gitbin:$PATH" run dk-task-close; [ "$status" -eq 1 ]; not_merged
+ }
++
++@test "minorfix AC6: 結波 sha 或 DK_BASE 在 repo 裡找不到 → exit 1，訊息印出 sha 與來源" {
++  echo '# r' > "$d/report.md"
++  echo '2026-09-19T10:31 commit deadbee wave 3' > "$d/process.md"
++  run dk-task-close; [ "$status" -eq 1 ]
++  [[ "$output" == *"查不出要不要接主分支"* ]]
++  [[ "$output" == *"找不到 deadbee（來自 process.md 的 commit deadbee wave 3）"* ]]
++  : > "$d/process.md"
++  sed -i 's/^DK_BASE=.*/DK_BASE="badcafe"/' "$d/.task.env"
++  run dk-task-close; [ "$status" -eq 1 ]
++  [[ "$output" == *"找不到 badcafe（來自 .task.env 的 DK_BASE）"* ]]
++  [ -d "$WORKTREE_PATH" ]; git -C "$PROJECT" rev-parse --verify -q dk/login
++  [ ! -f "$PROJECT/f.txt" ]
++}
+diff --git a/tests/unit/37_shellcheck.bats b/tests/unit/37_shellcheck.bats
+index 118b515..a33fb02 100644
+--- a/tests/unit/37_shellcheck.bats
++++ b/tests/unit/37_shellcheck.bats
+@@ -50,10 +50,23 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
+ # ci.yml 的 shellcheck 指令是另一份手寫清單；漏列一個檔，本機綠而 CI 少掃。
+ @test "ci.yml 的 shellcheck 清單與 sc_targets 同一個集合" {
+   local line ci want
+   line=$(sed -nE 's/^[[:space:]]*(- )?run: shellcheck //p' "$REPO_ROOT/.github/workflows/ci.yml" | grep -v '^--version')
+   [ -n "$line" ]
+   [ "$(wc -l <<< "$line")" -eq 1 ]
+   ci=$(cd "$REPO_ROOT" && printf '%s\n' $line | LC_ALL=C sort)   # 不加引號：就是要分詞並展開 glob
+   want=$(sc_targets | LC_ALL=C sort)
+   [ "$ci" = "$want" ] || { echo "sc_targets（<）與 ci.yml（>）不一致："; diff <(echo "$want") <(echo "$ci"); false; }
+ }
++
++# README「開發與測試」的指令是再一份手寫清單（中英各一）。
++@test "README.md 與 README.en.md 的 shellcheck 清單與 sc_targets 同一個集合" {
++  local f line got want
++  want=$(sc_targets | LC_ALL=C sort)
++  for f in README.md README.en.md; do
++    line=$(sed -nE 's/^shellcheck (\.dkbo\/[^#]*)(#.*)?$/\1/p' "$REPO_ROOT/$f")
++    [ -n "$line" ]
++    [ "$(wc -l <<< "$line")" -eq 1 ]
++    got=$(cd "$REPO_ROOT" && printf '%s\n' $line | LC_ALL=C sort)   # 不加引號：就是要分詞並展開 glob
++    [ "$got" = "$want" ] || { echo "sc_targets（<）與 $f（>）不一致："; diff <(echo "$want") <(echo "$got"); false; }
++  done
++}
+diff --git a/tests/unit/41_metrics.bats b/tests/unit/41_metrics.bats
+index 58558da..782c02f 100644
+--- a/tests/unit/41_metrics.bats
++++ b/tests/unit/41_metrics.bats
+@@ -109,20 +109,22 @@ metrics() { DK_ROOT="$M1" run dk-metrics "$@"; }
+ EOF
+   metrics anchor; [ "$status" -eq 0 ]
+   [[ "$output" == *"| 卡審批 | 0 |"* ]]
+   [[ "$output" == *"| 額度 | 0 |"* ]]
+   [[ "$output" == *"| 逾時未熔斷 | 0 |"* ]]
+   [[ "$output" == *"| 整波逾時 | 0 |"* ]]
+   [[ "$output" == *"| 審批自解 | 1 |"* ]]
+   [[ "$output" == *"| herdr 降級 | 1 |"* ]]
+   [[ "$output" == *"| 閒置 | 1 |"* ]]
+   [[ "$output" == *"| 大類：逾時 | 1 |"* ]]
++  [[ "$output" == *"| 逾時熔斷 | 0 |"* ]]
++  [[ "$output" == *"| 大類：額度 | 0 |"* ]]
+ }
+ 
+ @test "AC2 Important 條數：依 / 切段、只看首條 verdict；skipped 不計" {
+   mk 2026-09-01-imp <<'EOF'
+ 2026-09-01T10:00 task-new imp
+ 2026-09-01T10:01 wave-open 1 base aaa members x(M)
+ 2026-09-01T10:02 review 1 verdict a: important 2 / b: ok（Important 0）
+ 2026-09-01T10:03 review 1 verdict a: ok
+ 2026-09-01T10:04 wave-open 2 base bbb members x(M)
+ 2026-09-01T10:05 review 2 verdict a: ok — Important 1 已修
+@@ -220,44 +222,57 @@ EOF
+   mk 2026-09-01-g <<'EOF'
+ 2026-09-01T10:00 task-new g
+ EOF
+   printf '%s\n' "2026-09-01T10:01 g-backend git push" "2026-09-01T10:02 ? rm -rf" "2026-09-01T10:03 g-backend git push" > "$M1/tasks/2026-09-01-g/guard.log"
+   metrics g; [ "$status" -eq 0 ]
+   [[ "$output" == *"| guard 擋下 | 3 |"* ]]
+   [[ "$output" == *"| guard 擋下：git push | 2 |"* ]]
+   [[ "$output" == *"| guard 擋下：rm -rf | 1 |"* ]]
+ }
+ 
++@test "minorfix AC2 guard.log：空行與 2 欄壞行不算，總數等於各樣式之和" {
++  mk 2026-09-01-g2 <<'EOF'
++2026-09-01T10:00 task-new g2
++EOF
++  printf '%s\n' "2026-09-01T10:01 g2-backend git push" "" "2026-09-01T10:02 g2-backend" "2026-09-01T10:03 ? rm -rf" > "$M1/tasks/2026-09-01-g2/guard.log"
++  metrics g2; [ "$status" -eq 0 ]
++  grep -qxF '| guard 擋下 | 2 |' <<< "$output"
++  [ "$(grep -c '^| guard 擋下：' <<< "$output")" = 2 ]
++  grep -qxF '| guard 擋下：git push | 1 |' <<< "$output"
++  grep -qxF '| guard 擋下：rm -rf | 1 |' <<< "$output"
++}
++
+ @test "AC3 --all 跨兩個 .dkbo/：列數＝兩邊任務數和、limit 相加、專案欄兩個 basename" {
+   put highfix 2026-09-19-highfix
+   put flowgap 2026-09-19-flowgap
+   put tasktab 2026-09-22-tasktab "$M2"
+   metrics --all "$M2"; [ "$status" -eq 0 ]
+   [ "$(printf '%s\n' "$output" | grep -c '^| proj-\(one\|two\) | ')" = 3 ]
+   [ "$(printf '%s\n' "$output" | grep '^| proj-' | cut -d'|' -f2 | sort -u | tr -d ' ' | tr '\n' ,)" = "proj-one,proj-two," ]
+   [[ "$(section 彙總)" == *"| 額度 | 5 |"* ]]
+   [[ "$(section 彙總)" == *"| 送不到 | 3 |"* ]]
+   printf '%s\n' "$output" | grep -q '^| proj-one | 2026-09-19-highfix | merged | — | 66m | 6m | 2 |'
+ }
+ 
+ @test "AC3 --all 的波審查輪與 Important 只算逐波、不含整枝評議（flowgap：6 輪，不是 7）" {
+   put flowgap 2026-09-19-flowgap
+   metrics flowgap; [ "$status" -eq 0 ]
+   local per_rounds per_imp
+   per_rounds=$(wave_col 2 | cut -d' ' -f2); per_imp=$(wave_col 3 | cut -d' ' -f2)
+   [ "$per_rounds" = 6 ]
++  [ "$per_imp" = 1 ]   # tests/fixtures/README.md：逐波首條 Important 只有波 1 的 1 條
+   metrics --all; [ "$status" -eq 0 ]
+   local row
+   row=$(printf '%s\n' "$output" | grep '^| proj-one | 2026-09-19-flowgap |')
+   [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $18 }')" = 6 ]
+-  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $19 }')" = "$per_imp" ]
+-  [[ "$(section 彙總)" == *"波審查 Important 總數：$per_imp"* ]] || [[ "$output" == *"波審查 Important 總數：$per_imp"* ]]
++  [ "$(printf '%s\n' "$row" | awk -F' [|] ' '{ print $19 }')" = 1 ]
++  grep -qxF '波審查 Important 總數：1' <<< "$(section 彙總)"
+ }
+ 
+ @test "AC3 引數目錄不存在或沒有 tasks/：exit 1 點名、stdout 沒有表頭" {
+   local out rc=0
+   out=$(DK_ROOT="$M1" dk-metrics --all "$PROJECT/nope/.dkbo" 2>"$PROJECT/err") || rc=$?
+   [ "$rc" -eq 1 ]
+   grep -qF "$PROJECT/nope/.dkbo" "$PROJECT/err"
+   [ -z "$out" ]
+   mkdir -p "$PROJECT/empty/.dkbo"
+   rc=0; out=$(DK_ROOT="$M1" dk-metrics --all "$PROJECT/empty/.dkbo" 2>"$PROJECT/err") || rc=$?
+@@ -583,10 +598,65 @@ EOF
+   put tasktab 2026-09-22-tasktab; put autofinish 2026-12-19-autofinish
+   for t in 'highfix claude/L=1,claude/M=1,' 'flowgap claude/L=1,claude/M=3,' 'tasktab claude/M=7,' 'autofinish claude/L=1,claude/M=2,'; do
+     want="${t#* }"; metrics "${t%% *}"; [ "$status" -eq 0 ]
+     eq "$(seats | awk -F' *[|] *' '{ print $4 "/" $5 }' | LC_ALL=C sort | uniq -c | awk '{ printf "%s=%s,", $2, $1 }')" "$want"
+     eq "$(seats | awk -F' *[|] *' '{ print $6 $7 $12 }' | sort -u)" '未記錄未記錄—'
+   done
+   metrics --all; [ "$status" -eq 0 ]
+   eq "$(rates)" '| claude | M | 未記錄 | 未記錄 | 13 | — | — | — | — | 未記錄模型 |
+ | claude | L | 未記錄 | 未記錄 | 3 | — | — | — | — | 未記錄模型 |'
+ }
++
++# ---- minorfix --------------------------------------------------------------------------------
++@test "minorfix AC1 多 repo 結波：任一 repo failed 就算測試紅；指令含 failed 字樣但全綠不算" {
++  local n line
++  for n in 1 2 3 4 5 6 7; do
++    case "$n" in
++      1) line='api failed (./t.sh, forced) web ok (./t.sh)';;
++      2) line='api ok (./t.sh) web failed (./t.sh, forced)';;
++      3) line='api skipped (no change) web failed (./t.sh, forced)';;
++      4) line='api ok ((cd api && ./t.sh)) web failed ((cd web && ./t.sh), forced)';;
++      5) line='main ok (run failed-tests.sh)';;
++      6) line="main ok (grep -c 'x failed (y)' log)";;
++      7) line='api failed (./t.sh, forced)';;
++    esac
++    printf '2026-09-01T1%s:01 wave-open %s base aaa members a(M)\n' "$n" "$n"
++    printf '2026-09-01T1%s:02 model %s mr-a dev claude M sonnet/high\n' "$n" "$n"
++    printf '2026-09-01T1%s:03 wave-close %s tests %s 1 agents closed\n' "$n" "$n" "$line"
++    [ "$n" != 7 ] || echo "2026-09-01T17:04 rework 7 none tests"
++  done > "$PROJECT/mr.process"
++  mk 2026-09-01-mr < "$PROJECT/mr.process"
++  metrics mr; [ "$status" -eq 0 ]
++  eq "$(section 波審查 | awk -F' *[|] *' '$2 ~ /^[0-9]+$/ { print $2, $6 }')" '1 1
++2 1
++3 1
++4 1
++5 0
++6 0
++7 1'
++  eq "$(seats | awk -F' *[|] *' '{ print $2, $12 }')" '1 待歸屬
++2 待歸屬
++3 待歸屬
++4 待歸屬
++5 通過
++6 通過
++7 通過'
++}
++
++@test "minorfix AC3 時間節：dk-timeline 成功時的 stderr 不混進去" {
++  printf '%s\n' '#!/usr/bin/env bash' 'echo "警告-STDERR" >&2' 'echo "| 任務 | stdout-only |"' > "$PROJECT/.dkbo/bin/dk-timeline"
++  mk 2026-09-01-warn <<'EOF'
++2026-09-01T10:00 task-new warn
++EOF
++  metrics warn; [ "$status" -eq 0 ]
++  eq "$(section 時間 | grep .)" '| 任務 | stdout-only |'
++  refute_grep -F '警告-STDERR' <<< "$output"
++}
++
++@test "minorfix AC3 時間節：dk-timeline 失敗時印錯誤的第一行" {
++  printf '%s\n' '#!/usr/bin/env bash' 'echo "壞掉-第一行" >&2' 'echo "壞掉-第二行" >&2' 'exit 1' > "$PROJECT/.dkbo/bin/dk-timeline"
++  mk 2026-09-01-bad <<'EOF'
++2026-09-01T10:00 task-new bad
++EOF
++  metrics bad; [ "$status" -eq 0 ]
++  eq "$(section 時間 | grep .)" 'dk-timeline 失敗：壞掉-第一行'
++}
+
