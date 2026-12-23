@@ -21,7 +21,15 @@ jobs:
       - uses: actions/checkout@v7
       # tests/run.sh clones bats-core itself and uses tests/stub as a fake herdr,
       # so jq, flock, git and bash 5 from the runner image are all it needs.
-      - run: tests/run.sh
+      # 記錄檔要登入才看得到，公開註記不用：紅的時候把前 10 個測試名稱印成 ::error::。
+      # shell: bash 帶 pipefail，tests/run.sh 的退出碼不會被後面的 awk 吞掉。
+      # awk 邊轉印邊收集；不用 tee：Ubuntu 26 的 uutils tee 0.8.0 會截掉分批到達的輸出。
+      - shell: bash
+        run: |
+          tests/run.sh | awk '
+            { print; fflush() }
+            /^not ok [0-9]+ / && n < 10 { sub(/^not ok [0-9]+ /, ""); gsub(/%/, "%25"); err[++n] = "::error::" $0 }
+            END { for (i = 1; i <= n; i++) print err[i] }'
 
   shellcheck:
     runs-on: ubuntu-latest

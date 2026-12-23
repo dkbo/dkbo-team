@@ -394,7 +394,7 @@ main() {
     # 壞的 ERE：[[ =~ ]] 會回 2 而不是 0；先試一次，壞就略過這一條
     if [ -n "$GUARD_RE" ]; then
       local rc
-      [[ x =~ $GUARD_RE ]]; rc=$?
+      { [[ x =~ $GUARD_RE ]]; } 2>/dev/null; rc=$?   # bash 5.3 遇到壞的 ERE 會往 stderr 印錯誤
       [ "$rc" -eq 2 ] && GUARD_RE=""
     fi
   fi
