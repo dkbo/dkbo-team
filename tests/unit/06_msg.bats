@@ -673,3 +673,14 @@ reminder='dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> 
   wait_log 'leader-login -> login-reviewer-a \[BUG\] z' "$d/messages.log"
   DK_AGENT=login-qa run dk-msg login-backend "[BUG] x"; refute_grep -F "$reminder" <<< "$output"
 }
+
+@test "minorfix AC5: 領導送 [BUG] 給 pm／pm-* 不印返工提醒，其他 dev 照印" {
+  rw_setup
+  run dk-msg pm "[BUG] x"; [ "$status" -eq 0 ]; refute_grep -F "$reminder" <<< "$output"
+  wait_log 'leader-login -> login-pm \[BUG\] x' "$d/messages.log"
+  run dk-msg login-pm-b "[BUG] y"; [ "$status" -eq 0 ]; refute_grep -F "$reminder" <<< "$output"
+  wait_log 'leader-login -> login-pm-b \[BUG\] y' "$d/messages.log"
+  run dk-msg frontend "[BUG] z"; [ "$status" -eq 0 ]
+  [ "$(grep -cF "$reminder" <<< "$output")" -eq 1 ]
+  wait_log 'leader-login -> login-frontend \[BUG\] z' "$d/messages.log"
+}

@@ -158,7 +158,10 @@ group_of() { awk -v n="$1" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null; }
 # 這裡只在前景提醒一句；背景那一份帶 DK_MSG_BG，不重印。
 if [ "$chore" = 0 ] && [ "$type" = BUG ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] \
    && [ -z "${DK_MSG_BG:-}" ] && [ "$(group_of "$target")" = dev ]; then
-  echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2
+  case "${target#"$DK_SHORT"-}" in
+    pm|pm-*) ;;   # pm 不算席次，記了只會多一條對不上席次的返工行
+    *) echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2;;
+  esac
 fi
 # qa 直接送 dev 的 [BUG] 不經過領導，送達後自動記。pm 不算席次。
 note_rework() {

@@ -954,3 +954,17 @@ hand_resolved() {
   chmod +x "$BATS_TEST_TMPDIR/gitbin/git"
   PATH="$BATS_TEST_TMPDIR/gitbin:$PATH" run dk-task-close; [ "$status" -eq 1 ]; not_merged
 }
+
+@test "minorfix AC6: 結波 sha 或 DK_BASE 在 repo 裡找不到 → exit 1，訊息印出 sha 與來源" {
+  echo '# r' > "$d/report.md"
+  echo '2026-09-19T10:31 commit deadbee wave 3' > "$d/process.md"
+  run dk-task-close; [ "$status" -eq 1 ]
+  [[ "$output" == *"查不出要不要接主分支"* ]]
+  [[ "$output" == *"找不到 deadbee（來自 process.md 的 commit deadbee wave 3）"* ]]
+  : > "$d/process.md"
+  sed -i 's/^DK_BASE=.*/DK_BASE="badcafe"/' "$d/.task.env"
+  run dk-task-close; [ "$status" -eq 1 ]
+  [[ "$output" == *"找不到 badcafe（來自 .task.env 的 DK_BASE）"* ]]
+  [ -d "$WORKTREE_PATH" ]; git -C "$PROJECT" rev-parse --verify -q dk/login
+  [ ! -f "$PROJECT/f.txt" ]
+}

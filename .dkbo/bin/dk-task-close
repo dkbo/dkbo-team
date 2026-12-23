@@ -236,27 +236,31 @@ needs_sync() {
   fi
   [ "$cnt" != 0 ]
 }
-sync_query_failed() {
+sync_query_failed() { # [哪個 sha 找不到]
   commit_memory
-  echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
+  echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH${1:+；$1}）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
 }
 # 上一次接入的測試結果：最後一條 commit 行之後的最後一條 `main-sync <前> <主> <後>`，<後> 仍是
 # 分支 HEAD 時印它後面最後一條 tests 行的結果（ok／failed／skipped），一條都沒有就印 pending
 # （三 sha 行在測試之前就記下，測試跑到一半被中斷就是這樣）。找不到適用的三 sha 行時再問 git：最後一次結波的
 # commit（沒有就 DK_BASE）到分支 HEAD 之間有 merge commit，就是有人手動解衝突、或 merge 完還沒記行
 # 就被中斷，一樣沒有測試結果 → 也印 pending。不補寫三 sha 行：⑩ 會因此放行手動解的 commit。都沒有 → none。
+# 起點 sha 在 repo 裡找不到時回非零，印的是「哪個 sha、哪裡來的」，給錯誤訊息用。
 sync_state() {
-  local r st post from head merges
+  local r st post from wave head merges src
   r=$(awk '
-    BEGIN { st = "-"; post = "-"; from = "-" }
-    $2 == "commit" && $4 == "wave" { post = "-"; st = "-"; if ($3 ~ /^[0-9a-f]+$/) from = $3; next }
+    BEGIN { st = "-"; post = "-"; from = "-"; wave = "-" }
+    $2 == "commit" && $4 == "wave" { post = "-"; st = "-"; if ($3 ~ /^[0-9a-f]+$/) { from = $3; wave = $5 } next }
     $2 == "main-sync" && NF == 5 && $3 ~ /^[0-9a-f]+$/ && $4 ~ /^[0-9a-f]+$/ && $5 ~ /^[0-9a-f]+$/ { post = $5; st = "pending"; next }
     $2 == "main-sync" && $3 == "tests" && post != "-" { st = $4 }
-    END { print st, post, from }' "$dir/process.md" 2>/dev/null) || return 1
-  read -r st post from <<< "$r"
+    END { print st, post, from, wave }' "$dir/process.md" 2>/dev/null) || return 1
+  read -r st post from wave <<< "$r"
   head=$(git -C "$DK_PROJECT_ROOT" rev-parse "$DK_BRANCH" 2>/dev/null) || return 1
   case "$head" in "$post"*) echo "$st"; return 0;; esac
-  [ "$from" != - ] || from="$DK_BASE"
+  src="process.md 的 commit $from wave $wave"
+  [ "$from" != - ] || { from="$DK_BASE"; src=".task.env 的 DK_BASE"; }
+  git -C "$DK_PROJECT_ROOT" rev-parse -q --verify "$from^{commit}" >/dev/null 2>&1 \
+    || { echo "repo 裡找不到 ${from}（來自 ${src}）"; return 1; }
   merges=$(git -C "$DK_PROJECT_ROOT" rev-list --merges "$from..$DK_BRANCH" 2>/dev/null) || return 1
   if [ -n "$merges" ]; then echo pending; else echo none; fi
 }
@@ -398,7 +402,7 @@ if [ "$auto" = 1 ]; then
 fi
 # ── 接主分支（parallel AC3／AC4 的 ⑧）：放在合併前那一次記憶 commit 之後 ──────────────
 if [ "$presync" = 0 ] && sync_eligible; then
-  prev=$(sync_state) || sync_query_failed
+  prev=$(sync_state) || sync_query_failed "$prev"
   # 紅了之後不准直接重跑過關：還沒有修復波就停
   if [ "$auto" = 0 ] && [ "$prev" = failed ]; then   # --auto 由 ⑥ 先退回
     dk_process "main-sync blocked: 接主分支後測試紅、還沒有修復波"; commit_memory
