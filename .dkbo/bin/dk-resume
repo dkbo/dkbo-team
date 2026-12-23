@@ -50,9 +50,12 @@ stale_panes() {
   done < "$dir/.panes"
 }
 stale=$(stale_panes || true)
+# 要人決定的事跨任務集中在一份清單（dk-pending）；這裡只報件數。一項一行「N. [任務] 題目」，題目不含換行。
+pending=$("$DK_ROOT/bin/dk-pending" list 2>/dev/null | grep -c '^[0-9][0-9]*\. \[' || true)
 render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
   echo "## 你是 $(dk_leader_name)（任務 $(basename "$dir")）"
   echo "本任務的執行規範是 .dkbo/skills/run/SKILL.md（Claude Code：/dkbo-run）。若你要接手推進，先讀它與 .dkbo/LEADER.md。任務目錄 $dir"
+  [ "${pending:-0}" -eq 0 ] || echo "待決：$pending 項（dk-pending 看清單）"
   echo "## brief"; cat "$dir/brief.md"
   # .repos 在不在就是「實體化了沒」。領導接手的第一件事是知道自己有幾個 worktree 可以
   # 派人進去；還沒交棒的話，這一段就是那句「先去 --run」。單 repo 模式不印名字欄

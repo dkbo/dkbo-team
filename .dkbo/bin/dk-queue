@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# dk-queue [list]
+# dk-queue add <短名> "<顯示名>" --from <需求檔>   ｜ remove <短名>
+# dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]
+# dk-queue resume [--interval <秒>] [--max-hours <N>]   ｜ stop
+# 自動佇列：依序開任務、等它合併再開下一個、有做完沒合併的就停。退出碼：0 成功／2 用法或驗證不過／1 其他。
+#
+# 狀態全在 .sessions/（不進版控）：queue/<短名>/ 一鍵一檔（見 lib/common.sh 的 dk_queue_*）、
+# queue.pid／queue.lock／queue.log／queue.stop（請執行器退出的旗標）、queue.opts（上一次 start 的旗標）、
+# queue.run（執行器這一刻在用的旗標）。每一項的狀態：queued → running ⇄ held → merged｜stopped。
+# 執行器（--runner，內部用）零 token，只讀任務的 process.md 與問 herdr；它能隨時死掉，下一個接著看。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+unset DK_TASK_DIR   # 佇列不屬於任何一個任務；繼承來的綁定不得影響 dk-pending 與 dk-leader
+S="$DK_ROOT/.sessions"; Q="$S/queue"; pidf="$S/queue.pid"; stopf="$S/queue.stop"; qlog="$S/queue.log"
+SHORT_RE='^[a-z][a-z0-9-]{0,11}$'
+
+bad() { echo "dk-queue: $*" >&2; exit 2; }
+usage() { bad '用法：dk-queue [list]｜add <短名> "<顯示名>" --from <需求檔>｜remove <短名>｜start "<人的原話>" [--interval <秒>] [--max-hours <N>]｜resume [--interval <秒>] [--max-hours <N>]｜stop'; }
+not_employee() { [ -z "${DK_AGENT:-}" ] || bad "員工 pane（$DK_AGENT）不能動佇列；需要就 dk-msg leader"; }
+note() { echo "$(dk_now) $*" >> "$qlog"; }
+
+# 鎖只包「讀狀態 → 決定 → 寫狀態」，開領導（可能十幾秒）在鎖外。鎖內叫的外部指令一律 8>&-，
+# 免得它們的背景行程把鎖帶走。flock 是軟依賴：沒有就不鎖。
+lock() {
+  mkdir -p "$Q"; exec 8>"$S/queue.lock"
+  command -v flock >/dev/null 2>&1 || return 0
+  flock -w 60 8 || echo "dk-queue: 等不到 $S/queue.lock，照舊往下走" >&2
+}
+unlock() { exec 8>&-; }
+
+items() { # → 短名，一行一個，照排入順序
+  local d s
+  for d in "$Q"/*/; do
+    [ -f "$d/state" ] || continue
+    s=${d%/}; s=${s##*/}; echo "$(dk_queue_get "$s" seq) $s"
+  done | sort -n | awk '{print $2}'
+}
+in_state() { # STATE → 這個狀態的短名，一行一個
+  local s; for s in $(items); do if [ "$(dk_queue_get "$s" state)" = "$1" ]; then echo "$s"; fi; done
+}
+# 只要第一項也用 first_line 收完整輸出：接 head 的話迴圈還在印就吃 SIGPIPE，pipefail 下執行器整支死（rc 141）
+first_line() { awk 'NR == 1'; }
+covered_queued() { local s; for s in $(in_state queued); do if [ -n "$(dk_queue_get "$s" words)" ]; then echo "$s"; fi; done; }
+join() { tr '\n' ' ' | sed 's/ $//'; }
+task_dir() { compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true; }
+
+runner_pid() { # → 活著的執行器 pid；沒有回非零。比命令列而不是 kill -0：pid 會被回收
+  local p a
+  p=$(cat "$pidf" 2>/dev/null) || return 1
+  [[ "$p" =~ ^[0-9]+$ ]] && a=$(ps -p "$p" -o args= 2>/dev/null) || return 1
+  case "$a" in *"dk-queue --runner"*) echo "$p";; *) return 1;; esac
+}
+
+# ── 對帳：任務的 process.md 才是事實，佇列的狀態跟著它走 ──────────────────────────
+task_facts() { # SHORT → 四行：種類／held 之後放行的時間／退回了幾次／說明
+  # 一律比對欄位（$2、$3），自由文字行（ruling 之類）裡提到同樣的字不算。
+  local d; d=$(task_dir "$1")
+  if [ -z "$d" ] || [ ! -f "$d/process.md" ]; then printf 'none\n\n0\n\n'; return 0; fi
+  awk '
+    function rest(n,   s, i) { s = $0; for (i = 1; i <= n; i++) sub(/^[^ ]+ ?/, "", s); return s }
+    $2 == "task-close" && ($3 == "merged" || $3 == "in-tree") && $4 ~ /^[0-9a-f]+$/ { k = "merged"; t = $4; next }
+    $2 == "task-close" && $3 == "abandoned:" { k = (k == "held" ? "held-abandoned" : "abandoned"); t = rest(3); next }
+    k == "merged" { next }
+    $2 == "gate1-held:" { k = "held"; t = rest(2); next }
+    $2 == "gate1" && $3 == "approved" && NF == 3 { if (k == "held") { k = "running"; t = ""; rel = $1 } next }
+    $2 == "auto-declined:" { k = "declined"; t = "自動合併退回：" rest(2); n++; next }
+    $2 == "task-close" && $3 ~ /^merge-failed/ { k = "declined"; t = "合併中途失敗：" rest(3); n++; next }
+    $2 == "task-close" && $3 ~ /^local-changes/ { k = "declined"; t = "主樹有會被覆蓋的本地變更：" rest(3); n++; next }
+    END { print (k == "" ? "running" : k); print rel; print n + 0; print t }' "$d/process.md"
+}
+pend_open() { # N → 0 表示這條待決項還沒決定
+  local out; [ -n "$1" ] || return 1
+  out=$("$DK_ROOT/bin/dk-pending" list 8>&- 2>/dev/null) || return 1
+  grep -q "^$1\. " <<< "$out"
+}
+ensure_pend() { # SHORT — stopped 一定要有一條待決項；上次沒建成的話每次對帳都再試
+  local s="$1" d t n disp why
+  [ -z "$(dk_queue_get "$s" pend)" ] || return 0
+  d=$(task_dir "$s"); t=-; [ -z "$d" ] || t=$(basename "$d")
+  disp=$(dk_queue_get "$s" display); why=$(dk_queue_get "$s" reason)
+  if [ "$(dk_queue_get "$s" pkind)" = auth ]; then
+    n=$("$DK_ROOT/bin/dk-pending" add --auth --task "$t" "佇列停住：任務 $s「$disp」做完了但沒有合併 — ${why}。同意合併的話請講明" 8>&-) || n=""
+  else
+    n=$("$DK_ROOT/bin/dk-pending" add --task "$t" "佇列停住：任務 $s「$disp」— $why" "看過原因後移除，繼續其他題" "保留，等人處理（佇列維持停住）" 8>&-) || n=""
+  fi
+  if [ -n "$n" ]; then dk_queue_set "$s" pend "$n"; note "待決 $n：$s"
+  else note "待決項沒建成：$s（下一次對帳再試）"; fi
+}
+ensure_hpend() { # SHORT REASON — held 的待決項由 dk-task-new 建、編號記在 hpend；空的＝當時沒建成，補一條
+  local n
+  [ -z "$(dk_queue_get "$1" hpend)" ] || return 0
+  n=$("$DK_ROOT/bin/dk-pending" add --auth --task "$(basename "$(task_dir "$1")")" "關卡①停下：任務 $1「$(dk_queue_get "$1" display)」— $(printf '%s' "$2" | tr '\r\t' '  ')。同意開工的話請講明" 8>&-) || n=""
+  if [ -n "$n" ]; then dk_queue_set "$1" hpend "$n"; note "待決 $n：$1（補建）"
+  else note "待決項沒建成：$1（下一次對帳再試）"; fi
+}
+stop_item() { # SHORT auth|choice REASON
+  local s="$1" why
+  why=$(printf '%s' "$3" | tr '\r\n\t' '   ')
+  # 同一類的待決項還沒決定就沿用；決定過了又再停一次，要讓人再看一次
+  if [ "$(dk_queue_get "$s" pkind)" != "$2" ] || ! pend_open "$(dk_queue_get "$s" pend)"; then dk_queue_set "$s" pend ""; fi
+  dk_queue_set "$s" pkind "$2"; dk_queue_set "$s" reason "$why"; dk_queue_set "$s" state stopped
+  note "stopped $s：$why"; ensure_pend "$s"
+}
+reconcile() { # 要在鎖內
+  local s st kind rel n text
+  for s in $(items); do
+    st=$(dk_queue_get "$s" state)
+    case "$st" in running|held|stopped) ;; *) continue;; esac
+    { IFS= read -r kind; IFS= read -r rel; IFS= read -r n; IFS= read -r text; } <<< "$(task_facts "$s"; echo .)"
+    if [ "$kind" = merged ]; then
+      dk_queue_set "$s" reason "合併於 $text"; dk_queue_set "$s" state merged; note "merged $s $text"; continue
+    fi
+    if [ "$kind" = declined ]; then
+      # 已經停住的項目只有「又退回一次」才算新的事
+      if [ "$st" != stopped ] || [ "$n" -gt "$(dk_queue_get "$s" ndecl)" ]; then
+        dk_queue_set "$s" ndecl "$n"; stop_item "$s" auth "$text"
+      fi
+    elif [ "$st" != stopped ]; then
+      case "$kind" in
+        held-abandoned) rm -r "${Q:?}/$s"; note "removed $s：關卡①停下後放棄"; continue;;
+        abandoned) stop_item "$s" choice "任務放棄了：$text";;
+        held) if [ "$st" != held ]; then
+            dk_queue_set "$s" reason "關卡①停下等人：$text"; dk_queue_set "$s" state held; note "held $s：$text"; fi
+          ensure_hpend "$s" "$text";;
+        running) if [ "$st" = held ]; then
+            dk_queue_set "$s" miss 0; dk_queue_set "$s" reason "關卡①放行，執行中"; dk_queue_set "$s" state running; note "running $s（放行）"; fi
+          [ -z "$rel" ] || dk_queue_set "$s" since "$rel";;   # 逾時從放行起算
+      esac
+    fi
+    if [ "$(dk_queue_get "$s" state)" = stopped ]; then ensure_pend "$s"; fi
+  done
+}
+
+# ── 執行器 ────────────────────────────────────────────────────────────────────
+leader_seen() { # SHORT → 0 表示領導還在。先問名字；名字對不上再問 pane（交棒後是 DK_LEADER_PANE）
+  local d p=""
+  herdr agent get "leader-$1" >/dev/null 2>&1 </dev/null 8>&- && return 0
+  d=$(task_dir "$1")
+  [ -z "$d" ] || p=$(sed -n 's/^DK_LEADER_PANE="\(.*\)"$/\1/p' "$d/.task.env" 2>/dev/null | tail -1) || p=""
+  [ -n "$p" ] || p=$(dk_queue_get "$1" pane)
+  [ -n "$p" ] || return 1
+  herdr agent get "$p" >/dev/null 2>&1 </dev/null 8>&-
+}
+watch_running() { # MAX_HOURS — 逾時與領導不見；要在鎖內、對帳之後
+  local s a b m
+  for s in $(in_state running); do
+    if a=$(dk_ts_minutes "$(dk_queue_get "$s" since)") && b=$(dk_ts_minutes "$(dk_now)") && [ $((b - a)) -gt $(($1 * 60)) ]; then
+      stop_item "$s" choice "超過 $1 小時還沒做完"; continue
+    fi
+    if leader_seen "$s"; then dk_queue_set "$s" miss 0; continue; fi
+    m=$(dk_queue_get "$s" miss); m=$((${m:-0} + 1)); dk_queue_set "$s" miss "$m"
+    if [ "$m" -ge 3 ]; then stop_item "$s" choice "領導 pane 連續 $m 次查不到"; fi
+  done
+}
+launch() { # SHORT — 已標成 running；鎖外
+  local out
+  note "running $1：開規劃領導"
+  if out=$("$DK_ROOT/bin/dk-leader" "$1" "$(dk_queue_get "$1" display)" --queue "$(dk_queue_dir "$1")/request.md" 2>&1 </dev/null); then return 0; fi
+  # 取 dk-leader 自己的診斷行：提示逾時的時候最後一行只是「leader-x <pane>」，看不出發生什麼事
+  out=$(printf '%s\n' "$out" | awk '/^(dk-leader|dk): / { d = $0 } { l = $0 } END { print (d != "" ? d : l) }')
+  lock; stop_item "$1" choice "開不起規劃領導：$out"; unlock
+}
+finish() { # 要在鎖內：先通知再拿掉 pid 檔，看到 pid 檔消失的人就看得到結果
+  local m=0 h st s msg
+  for s in $(in_state merged); do [ -n "$(dk_queue_get "$s" old)" ] || m=$((m + 1)); done
+  h=$(in_state held | grep -c . || true); st=$(in_state stopped | grep -c . || true)
+  msg="合併 $m 項、等人 $h 項、停了 $st 項"
+  note "佇列結束：$msg"
+  herdr notification show "dkbo: 佇列結束，$msg" --body "dk-queue 看清單，dk-pending 看待決" >/dev/null 2>&1 </dev/null 8>&- || true
+  rm -f "$pidf"
+}
+nap() { # SEC — 長間隔切成一秒一段，stop 才不必等滿一輪
+  local i=0
+  if ! [[ "$1" =~ ^[0-9]+$ ]]; then sleep "$1"; return 0; fi
+  while [ "$i" -lt "$1" ] && [ ! -f "$stopf" ]; do sleep 1; i=$((i + 1)); done
+}
+# shellcheck disable=SC2317,SC2329  # 只經 trap EXIT 呼叫
+runner_exit() { # RC — 正常結束時 pid 檔已經拿掉；還在就是中途死的，留一行遺言
+  [ "$(cat "$pidf" 2>/dev/null || true)" = "$$" ] || return 0
+  rm -f "$pidf"; note "執行器中斷（rc $1）；dk-queue resume 接著跑"
+}
+runner() {
+  local iv max s next
+  trap 'runner_exit $?' EXIT; trap 'exit 143' TERM; trap 'exit 130' INT
+  lock
+  # pid 檔不是自己＝有人直接打 --runner，或已被新的執行器取代
+  [ "$(cat "$pidf" 2>/dev/null || true)" = "$$" ] || { echo "dk-queue: --runner 是內部用的，請用 start 或 resume" >&2; exit 2; }
+  for s in $(in_state running); do dk_queue_set "$s" miss 0; done
+  unlock; note "執行器啟動（pid $$）"
+  while :; do
+    next=""
+    lock
+    read -r iv max < "$S/queue.run"   # 在鎖內讀：start／resume 是先清空再寫
+    [ "$(cat "$pidf" 2>/dev/null || true)" = "$$" ] || { note "執行器 $$ 已被取代，退出"; exit 0; }
+    reconcile; watch_running "$max"
+    if [ -f "$stopf" ]; then rm -f "$stopf" "$pidf"; note "執行器依 stop 退出"; exit 0; fi
+    if [ -z "$(in_state running)" ]; then
+      [ -n "$(in_state stopped)" ] || next=$(covered_queued | first_line)
+      [ -n "$next" ] || { finish; exit 0; }
+      if [ -n "$(task_dir "$next")" ]; then stop_item "$next" choice "已經有同名任務，沒有開"; unlock; continue; fi
+      dk_queue_set "$next" since "$(dk_now)"; dk_queue_set "$next" miss 0
+      dk_queue_set "$next" reason "規劃或執行中"; dk_queue_set "$next" state running
+    fi
+    unlock
+    if [ -n "$next" ]; then launch "$next"; else nap "$iv"; fi
+  done
+}
+start_runner() { # 要在鎖內。脫離呼叫者的 session：關掉那個 pane 送的 HUP 打不到它（同 dk-watch 的 bg_start）
+  local l=nohup i=0; command -v setsid >/dev/null 2>&1 && l=setsid
+  rm -f "$stopf"
+  # 3>&-：bats 與 herdr 不等它；8>&-：鎖不能跟著常駐行程活下去
+  "$l" "$DK_ROOT/bin/dk-queue" --runner </dev/null >>"$qlog" 2>&1 3>&- 8>&- &
+  echo "$!" > "$pidf"
+  while [ "$i" -lt 30 ] && ! runner_pid >/dev/null; do sleep 0.1; i=$((i + 1)); done
+  echo "執行器已在背景啟動（pid $(cat "$pidf")，log：$qlog）"
+}
+
+# ── 子指令 ────────────────────────────────────────────────────────────────────
+iv=""; max=""
+parse_opts() { # --interval／--max-hours
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in
+      --interval) [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ && "$2" =~ [1-9] ]] || bad "--interval 要是大於 0 的秒數：$2"; iv="$2";;
+      --max-hours) [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || bad "--max-hours 要是正整數：$2"; max="$2";;
+      *) usage;;
+    esac
+    shift 2
+  done
+}
+opts_from() { # FILE — 沒給的旗標用檔裡的值，再沒有就用預設
+  local a="" b=""
+  if [ -f "$1" ]; then read -r a b < "$1" || true; fi
+  iv="${iv:-${a:-30}}"; max="${max:-${b:-6}}"
+}
+cmd_add() {
+  local short="${1:-}" display="${2:-}" n=0 s x
+  [ $# -eq 4 ] && [ "$3" = --from ] || usage
+  [[ "$short" =~ $SHORT_RE ]] || bad "短名要是小寫英文開頭、≤12 字的 a-z 0-9 -：'$short'"
+  [ -n "${display//[[:space:]]/}" ] || bad "顯示名不得為空"
+  [[ "$display" != *[\"\$\`\\]* && "$display" != *$'\n'* && "$display" != *$'\r'* ]] || bad "顯示名不得含 \" \$ \` 反斜線或換行"
+  [ -f "$4" ] && [ -r "$4" ] && [ -s "$4" ] || bad "讀不到需求檔或它是空的：$4"
+  lock
+  [ ! -d "$Q/$short" ] || bad "$short 已在佇列裡"
+  [ -z "$(task_dir "$short")" ] || bad "短名 $short 已有任務，換一個"
+  for s in $(items); do x=$(dk_queue_get "$s" seq); [ "$x" -le "$n" ] || n="$x"; done
+  mkdir "$Q/$short"; cp "$4" "$Q/$short/request.md"
+  dk_queue_set "$short" seq $((n + 1)); dk_queue_set "$short" display "$display"; dk_queue_set "$short" ndecl 0
+  dk_queue_set "$short" state queued   # 最後才寫：有 state 才算一項
+  note "queued $short"
+  echo "已排入：$short「$display」（要人說開始，dk-queue start 才會涵蓋它）"
+}
+cmd_remove() {
+  local short="${1:-}" st
+  [ $# -eq 1 ] || usage
+  [[ "$short" =~ $SHORT_RE ]] || bad "短名不合法：'$short'"
+  lock
+  if [ ! -d "$Q/$short" ]; then echo "$short 不在佇列裡"; return 0; fi
+  reconcile
+  if [ ! -d "$Q/$short" ]; then echo "$short 不在佇列裡（關卡①停下後已放棄）"; return 0; fi
+  st=$(dk_queue_get "$short" state)
+  case "$st" in running|merged) bad "$short 是 $st，不能移除（只能移除 queued、held、stopped）";; esac
+  rm -r "${Q:?}/$short"; note "removed $short（原本 $st）"
+  echo "已移除：$short（原本 $st；任務、分支與 worktree 都沒動）"
+}
+cmd_start() {
+  local words="${1:-}" s p blocked
+  [ $# -ge 1 ] || usage
+  shift; parse_opts "$@"
+  [ -n "${words//[[:space:]]/}" ] || bad "start 要帶人的原話，不得為空"
+  case "$words" in *$'\n'*|*$'\r'*) bad "原話不得含換行";; --*) usage;; esac
+  dk_require_herdr
+  lock; reconcile
+  blocked=$(in_state stopped | join)
+  [ -z "$blocked" ] || bad "還有停住沒處理的項目：$blocked —— 合併它或 dk-queue remove <短名> 之後再 start（原因見 dk-queue、dk-pending）"
+  for s in $(items); do [ "$(dk_queue_get "$s" state)" = merged ] || dk_queue_set "$s" words "$words"; done
+  note "start：$words"
+  if p=$(runner_pid); then
+    rm -f "$stopf"; opts_from "$S/queue.run"; echo "$iv $max" | tee "$S/queue.opts" > "$S/queue.run"
+    echo "執行器已在跑（pid $p）；更新原話：$words"
+    echo "涵蓋：$( { in_state running; in_state held; in_state queued; } | join)"; return 0
+  fi
+  opts_from /dev/null; echo "$iv $max" | tee "$S/queue.opts" > "$S/queue.run"
+  for s in $(in_state merged); do dk_queue_set "$s" old 1; done   # 之前那幾批的，不算進這一批的結果
+  if [ -z "$(in_state running)$(covered_queued)" ]; then echo "佇列裡沒有要跑的項目"; return 0; fi
+  echo "原話：$words"; echo "涵蓋：$( { in_state running; in_state held; in_state queued; } | join)"
+  start_runner
+}
+cmd_resume() {
+  local p blocked run
+  parse_opts "$@"; dk_require_herdr
+  lock; reconcile
+  blocked=$(in_state stopped | join); run=$(in_state running)
+  [ -z "$blocked" ] || echo "停住沒處理的項目擋著，不會取新的：$blocked（合併它或 dk-queue remove <短名>）"
+  if p=$(runner_pid); then
+    rm -f "$stopf"; opts_from "$S/queue.run"; echo "$iv $max" > "$S/queue.run"
+    echo "執行器已在跑（pid $p）"; return 0
+  fi
+  if [ -z "$run" ] && { [ -n "$blocked" ] || [ -z "$(covered_queued)" ]; }; then echo "沒有要接著跑的項目"; return 0; fi
+  opts_from "$S/queue.opts"; echo "$iv $max" > "$S/queue.run"
+  start_runner
+}
+cmd_stop() {
+  local p
+  [ $# -eq 0 ] || usage
+  lock
+  if ! p=$(runner_pid); then rm -f "$stopf"; echo "執行器沒在跑"; return 0; fi
+  : > "$stopf"; note "stop"
+  echo "已請執行器（pid $p）退出，不再取下一項；正在跑的任務不動：$(in_state running | join)"
+}
+cmd_list() {
+  local s i=0 p st why
+  [ $# -eq 0 ] || usage
+  if [ -z "${DK_AGENT:-}" ] && [ -n "$(items)" ]; then lock; reconcile; unlock; fi   # 員工看得到，但不由他改狀態
+  if p=$(runner_pid); then echo "執行器：在跑（pid $p）"; else echo "執行器：沒在跑"; fi
+  for s in $(items); do
+    i=$((i + 1)); st=$(dk_queue_get "$s" state); why=$(dk_queue_get "$s" reason)
+    if [ "$st" = queued ]; then
+      if [ -n "$(dk_queue_get "$s" words)" ]; then why="等前面的做完"; else why="還沒被 dk-queue start 涵蓋"; fi
+    fi
+    echo "$i. $s「$(dk_queue_get "$s" display)」 $st — $why"
+  done
+  [ "$i" -gt 0 ] || echo "佇列是空的"
+}
+
+cmd="${1:-list}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  list) cmd_list "$@";;
+  add|remove|start|resume|stop) not_employee; "cmd_$cmd" "$@";;
+  --runner) not_employee; runner;;
+  *) usage;;
+esac

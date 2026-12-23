@@ -75,6 +75,10 @@ VER=v0.21.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 
 kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet）、`codex`（gpt-5.5）、`agy`（gemini）。reviewer 可指定不同 kind 取得真正的第二意見。
 
+## 自動佇列
+
+說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
+
 ## 指令一覽
 
 全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
@@ -95,6 +99,8 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
 | `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab；結案是合併佇列：持 `merge.lock`、主分支有新變動就先 merge 接進任務分支並重跑測試，綠了才合併（衝突 exit 3、接入後測試紅 exit 7，`--no-sync` 跳過） |
 | `dk-chore` / `dk-chore-close` | 派與收一件雜務 |
+| `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
+| `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
 | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望 |
 | `dk-leader` / `dk-version` | 開第二位領導（kind 取 `DK_LEADER_KIND`，檔位取該 kind 的 L）；`--run` 實體化任務（依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab）並交棒給該 tab 根 pane 的執行領導；印版本 |
@@ -105,10 +111,10 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 .dkbo/
   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
-  skills/             init、add-role，與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+  skills/             init、add-role、auto（自動佇列），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
   bin/  lib/          dk-* 腳本與共用函式
@@ -139,5 +145,5 @@ CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個
 ## 文件
 
 - [.dkbo/README.md](.dkbo/README.md)：安裝、驗證、日常使用、更新、疑難排解
-- [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
+- [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run,auto}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
 - 設計文件不進版控（`docs/` 已 gitignore）：定案的結論寫進 `.dkbo/decisions.md`，待實作的寫成任務的 `plan.md`。

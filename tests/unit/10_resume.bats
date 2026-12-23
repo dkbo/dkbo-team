@@ -199,3 +199,21 @@ stop_procs() { local p; [ ! -f "$PROJECT/procs" ] || while read -r p; do kill "$
   run dk-resume; stop_procs; [ "$status" -eq 0 ]
   [[ "$output" == *"再 dk-review --task 補派"* ]]
 }
+
+# ---- autoq AC3：待決清單 ------------------------------------------------------------------------
+@test "autoq AC3: 有未決項時開頭摘要印一行待決數，已決的不算；仍唯讀、≤150 行" {
+  dk-pending add "甲" a b; dk-pending add --task - "乙" a b; dk-pending add --auth "放行"
+  dk-pending drop 2 "不要了" >/dev/null
+  before=$(cksum "$DK_ROOT/.sessions/pending.log" "$d/process.md")
+  run dk-resume; [ "$status" -eq 0 ]; [ "${#lines[@]}" -le 150 ]
+  [ "$(printf '%s\n' "$output" | grep -c '^待決：')" -eq 1 ]
+  n=$(printf '%s\n' "$output" | grep -nx '待決：2 項（dk-pending 看清單）' | cut -d: -f1)
+  [ "$n" -lt "$(printf '%s\n' "$output" | grep -n '^## brief$' | cut -d: -f1)" ]
+  [ "$(cksum "$DK_ROOT/.sessions/pending.log" "$d/process.md")" = "$before" ]
+}
+@test "autoq AC3: 沒有未決項（沒有清單檔、或全部決定了）就不印，也不建清單檔" {
+  run dk-resume; [ "$status" -eq 0 ]; [[ "$output" != *"待決："* ]]
+  [ ! -e "$DK_ROOT/.sessions/pending.log" ]
+  dk-pending add --task - "甲" a b; dk-pending answer 1A >/dev/null
+  run dk-resume; [ "$status" -eq 0 ]; [[ "$output" != *"待決："* ]]
+}

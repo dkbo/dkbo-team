@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# dk-pending [list [--all]]｜add [--auth] [--task <資料夾名>] "<題目>" [選項…]｜answer "1A 3B"｜
+#   grant <N> "<人的原話>"｜drop <N> "<原因>"
+# 所有要人決定的事集中成一份編號清單。退出碼：0 成功／2 用法或驗證不過／1 其他。
+# 資料在 .sessions/pending.log，只追加、一行一個 JSON 物件（題目與原話是任意字串，只經 jq 進出，
+# 不 eval、不 source、不內插進 awk／sed）。編號在 flock 裡取。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+log="$DK_ROOT/.sessions/pending.log"
+
+bad() { echo "dk-pending: $*" >&2; exit 2; }
+usage() { bad '用法：dk-pending [list [--all]]｜add [--auth] [--task <資料夾名>] "<題目>" [選項…]｜answer "1A 3B"｜grant <N> "<原話>"｜drop <N> "<原因>"'; }
+one_line() { # LABEL TEXT — 去掉空白後非空、不含換行
+  [ -n "${2//[[:space:]]/}" ] || bad "$1不得為空"
+  case "$2" in *$'\n'*|*$'\r'*) bad "$1不得含換行";; esac
+}
+lock() { # 在呼叫端開好的 fd 9 上拿鎖；沒有 flock 的機器照舊往下走
+  command -v flock >/dev/null 2>&1 || return 0
+  flock -w 10 9 || dk_die "dk-pending: 拿不到 $log 的鎖"
+}
+# log → 依編號排序的陣列，每項是 add 那一筆、決定過的多一個 done。寫到一半的壞行略過。
+items() {
+  [ -f "$log" ] || { echo '[]'; return 0; }
+  jq -Rnc '[inputs | fromjson?] | reduce .[] as $r ({};
+      if $r.op == "add" then .[$r.n | tostring] = $r
+      elif .[$r.n | tostring] then .[$r.n | tostring].done = $r else . end)
+    | [.[]] | sort_by(.n)' "$log"
+}
+
+cmd_add() {
+  local auth=0 task="" have_task=0 q o n d opts
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --auth) auth=1; shift;;
+      --task) [ $# -ge 2 ] || usage; task="$2"; have_task=1; shift 2;;
+      --) shift; break;;
+      --*) usage;;
+      *) break;;
+    esac
+  done
+  [ $# -ge 1 ] || usage
+  q="$1"; shift
+  one_line 題目 "$q"
+  for o in "$@"; do one_line 選項 "$o"; done
+  if [ "$auth" = 1 ]; then [ $# -eq 0 ] || bad "--auth 不帶選項"
+  else [ $# -ge 2 ] && [ $# -le 5 ] || bad "選擇題要 2–5 個選項（給了 $# 個）"; fi
+  if [ "$have_task" = 0 ]; then
+    d=$(dk_task_dir 2>/dev/null) || d=""
+    if [ -n "$d" ] && [ -d "$d" ]; then task="${d##*/}"; else task="-"; fi
+  elif [ "$task" != "-" ]; then
+    case "$task" in ""|.|..|*/*|*$'\n'*) bad "--task 要是任務資料夾名";; esac
+    [ -d "$DK_ROOT/tasks/$task" ] || bad "沒有任務資料夾 $task"
+  fi
+  opts='[]'
+  [ $# -eq 0 ] || opts=$(printf '%s\n' "$@" | jq -Rnc '[inputs]')
+  mkdir -p "$DK_ROOT/.sessions"
+  n=$(
+    exec 9>"$log.lock"; lock
+    n=$(items | jq '(map(.n) | max // 0) + 1')
+    jq -nc --argjson n "$n" --arg kind "$([ "$auth" = 1 ] && echo auth || echo choice)" \
+      --arg task "$task" --arg q "$q" --argjson opts "$opts" --arg at "$(dk_now)" \
+      '{op: "add", n: $n, kind: $kind, task: $task, q: $q, opts: $opts, at: $at}' >> "$log"
+    echo "$n"
+  )
+  herdr notification show "dkbo: 待決 $n" --body "$q" --sound request >/dev/null 2>&1 </dev/null || true
+  echo "$n"
+}
+
+cmd_list() {
+  local all=false
+  if [ "${1:-}" = --all ]; then all=true; shift; fi
+  [ $# -eq 0 ] || usage
+  items | jq -r --argjson all "$all" '
+    def letter: ["A", "B", "C", "D", "E"][.];
+    map(select($all or (.done | not))) | if length == 0 then "沒有待決事項" else .[] |
+      "\(.n). [\(.task | sub("^[0-9]{4}-[0-9]{2}-[0-9]{2}-"; ""))] \(.q)",
+      (if .kind == "auth" then "   需要授權：請用一句話講明同意什麼"
+       else .opts | to_entries[] | "   \(.key | letter)\(if .key == 0 then "（建議）" else " " end)\(.value)" end),
+      (if .done | not then empty
+       elif .done.op == "answer" then "   → 已答 \(.done.code)：\(.done.text)"
+       elif .done.op == "grant" then "   → 已授權：\(.done.text)"
+       else "   → 已撤回：\(.done.text)" end)
+    end'
+}
+
+# ── 決定（answer／grant／drop）────────────────────────────────────────────────
+# 授權只認人的原話：員工 pane 一律不收；腳本不替人補字。
+person_only() { [ -z "${DK_AGENT:-}" ] || bad "員工 pane 不能 $1：待決事項由人決定，請轉告領導"; }
+take_lock() { mkdir -p "$DK_ROOT/.sessions"; exec 9>"$log.lock"; lock; state=$(items); }
+# 已結案＝任務資料夾沒有 .panes（dk-task-close 的每條結案路徑都刪它）。合併失敗與退回不刪，照樣算未結案。
+task_closed() { [ ! -f "$1/.panes" ]; }
+item() { jq -r --argjson n "$1" ".[] | select(.n == \$n) | $2" <<< "$state"; } # N JQ-欄位
+
+told=""; notes="" # told＝要通知的「資料夾<TAB>編號」列；notes＝放鎖後印給人看的話
+record() { # OP N CODE TEXT — 呼叫端持鎖且驗證過；TEXT 是選項文字、人的原話或原因
+  local op="$1" n="$2" code="$3" text="$4" q task sep="→"
+  q=$(item "$n" .q); task=$(item "$n" .task)
+  jq -nc --arg op "$op" --argjson n "$n" --arg code "$code" --arg text "$text" --arg at "$(dk_now)" \
+    '{op: $op, n: $n, code: $code, text: $text, at: $at}' >> "$log"
+  notes="$notes已記下 $n$code"$'\n'
+  if [ "$task" = "-" ]; then notes="$notes沒有綁定任務：由轉達的人接著處理"$'\n'; return 0; fi
+  if task_closed "$DK_ROOT/tasks/$task"; then notes="$notes任務已結案：要改就排進佇列（dk-queue add）"$'\n'; return 0; fi
+  [ "$op" != drop ] || sep="—"
+  printf '%s pending-%s %s%s: %s %s %s\n' "$(dk_now)" "$op" "$n" "$code" "$q" "$sep" "$text" >> "$DK_ROOT/tasks/$task/process.md"
+  told="$told$task"$'\t'"$n$code"$'\n'
+}
+# 背景等該任務領導閒下來再送（就是 dk-msg 的前景那條路，整支丟到背景）。內文只帶編號與結果代號：
+# 題目與原話在 process.md，帶進來會超過 200 字元。寄件人就是領導本人，dk-msg 送不到時自己記
+# `undelivered leader-<短名> [DECISION]`。
+notify_leader() { # 資料夾名 編號串 結果
+  local td="$DK_ROOT/tasks/$1"
+  if [ "${HERDR_ENV:-}" != 1 ] || [ ! -f "$td/.task.env" ]; then
+    printf '%s undelivered leader-%s [DECISION]\n' "$(dk_now)" "${1#????-??-??-}" >> "$td/process.md"; return 0
+  fi
+  ( unset DK_MSG_BG DK_MSG_QUEUED DK_CHORE_FILE
+    DK_TASK_DIR="$td" DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$DK_ROOT/bin/dk-msg" leader \
+      "[DECISION] 待決 $2 $3，見 process.md" </dev/null >/dev/null 2>&1 3>&- 9>&- & )
+}
+finish() { # 結果
+  local task labels
+  exec 9>&-
+  printf '%s' "$notes"
+  while IFS=$'\t' read -r task labels; do
+    [ -n "$task" ] || continue
+    notify_leader "$task" "$labels" "$1"
+  done <<< "$(awk -F'\t' 'NF == 2 { if (!($1 in l)) o[++k] = $1; l[$1] = l[$1] (l[$1] == "" ? "" : "、") $2 }
+                           END { for (i = 1; i <= k; i++) print o[i] "\t" l[o[i]] }' <<< "$told")"
+}
+
+cmd_answer() {
+  local input tok n code why errs="" seen=" " picks=""
+  local -a toks=()
+  person_only answer
+  input="$*"; input="${input//,/ }"; input="${input//，/ }"; input="${input//、/ }"
+  input="${input//$'\n'/ }"
+  read -r -a toks <<< "$input" || true
+  [ "${#toks[@]}" -gt 0 ] || usage
+  take_lock
+  for tok in "${toks[@]}"; do
+    if ! [[ "$tok" =~ ^([0-9]{1,9})([A-Za-z])$ ]]; then errs="$errs看不懂「$tok」（要像 1A）"$'\n'; continue; fi
+    n=$((10#${BASH_REMATCH[1]})); code=$(printf '%s' "${BASH_REMATCH[2]}" | tr '[:lower:]' '[:upper:]')
+    why=$(jq -r --argjson n "$n" --arg c "$code" '
+      (map(select(.n == $n)) | .[0]) as $i
+      | if $i == null then "missing" elif $i.done then "done" elif $i.kind == "auth" then "auth"
+        elif $i.opts[(["A", "B", "C", "D", "E"] | index($c)) // 9] == null then "nooption" else "ok" end' <<< "$state")
+    case "$seen" in *" $n "*) errs="$errs$n 在同一批出現兩次"$'\n'; continue;; esac
+    seen="$seen$n "
+    case "$why" in
+      missing) errs="$errs沒有編號 $n"$'\n';;
+      done) errs="$errs$n 已經決定過"$'\n';;
+      auth) errs="$errs$n 是授權項，不收代號：dk-pending grant $n \"<人的原話>\""$'\n';;
+      nooption) errs="$errs$n 沒有選項 $code"$'\n';;
+      *) picks="$picks$n $code"$'\n';;
+    esac
+  done
+  if [ -n "$errs" ]; then printf '%s' "$errs" >&2; bad "整批沒有寫入"; fi
+  while read -r n code; do
+    [ -n "$n" ] || continue
+    record answer "$n" "$code" "$(item "$n" ".opts[[\"A\", \"B\", \"C\", \"D\", \"E\"] | index(\"$code\")]")"
+  done <<< "$picks"
+  finish 已回答
+}
+
+check_open() { # N — 呼叫端持鎖
+  local st
+  st=$(jq -r --argjson n "$1" '(map(select(.n == $n)) | .[0]) as $i
+    | if $i == null then "missing" elif $i.done then "done" else $i.kind end' <<< "$state")
+  case "$st" in
+    missing) bad "沒有編號 $1";;
+    done) bad "$1 已經決定過";;
+  esac
+  kind="$st"
+}
+
+cmd_grant() {
+  local n text len bare kind
+  person_only grant
+  [ $# -eq 2 ] && [[ "$1" =~ ^[0-9]{1,9}$ ]] || usage
+  n=$((10#$1))
+  one_line 原話 "$2"
+  text=$(jq -rn --arg s "$2" '$s | sub("^[\\s　]+"; "") | sub("[\\s　]+$"; "")')
+  len=$(jq -rn --arg s "$text" '$s | length') # 數字元不數位元組，跟 locale 無關
+  [ "$len" -ge 4 ] || bad "要一句講明同意什麼的話（至少 4 個字）"
+  bare="${text//[[:space:]]/}"; bare="${bare//,/}"; bare="${bare//，/}"; bare="${bare//、/}"
+  [[ ! "$bare" =~ ^([0-9]+[A-Za-z])+$ ]] || bad "授權不收代號，要人親口的一句話"
+  take_lock
+  check_open "$n"
+  [ "$kind" = auth ] || bad "$n 不是授權項，用 dk-pending answer"
+  record grant "$n" "" "$text"
+  finish 已授權
+}
+
+cmd_drop() {
+  local n kind
+  person_only drop
+  [ $# -eq 2 ] && [[ "$1" =~ ^[0-9]{1,9}$ ]] || usage
+  n=$((10#$1))
+  one_line 原因 "$2"
+  take_lock
+  check_open "$n"
+  record drop "$n" "" "$2"
+  finish 已撤回
+}
+
+cmd="${1:-list}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  add) cmd_add "$@";;
+  list) cmd_list "$@";;
+  answer) cmd_answer "$@";;
+  grant) cmd_grant "$@";;
+  drop) cmd_drop "$@";;
+  *) usage;;
+esac
