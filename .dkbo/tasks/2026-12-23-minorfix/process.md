@@ -37,3 +37,5 @@
 2026-12-23T13:56 wave-close 1 tests ok (tests/run.sh) 2 agents closed
 2026-12-23T13:56 wave 1 耗時 57m（dev 32m、審查 5m）
 2026-12-23T13:56 commit ae1adf9 wave 1
+2026-12-23T13:56 task-close merged dad554c
+2026-12-23T13:56 task tab close scheduled wC:t4

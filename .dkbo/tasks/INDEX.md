@@ -17,4 +17,4 @@
 | 2026-12-20 | 多任務並跑：重疊檢查與合併佇列 | task | done | merged a6cb99b |
 | 2026-12-22 | 檔位首次通過率統計 | task | done | merged 9110d46 |
 | 2026-12-23 | CI 修綠 | task | done | merged fc7e674 |
-| 2026-12-23 | BACKLOG 小修第二批 | task | running | — |
+| 2026-12-23 | BACKLOG 小修第二批 | task | done | merged dad554c |
