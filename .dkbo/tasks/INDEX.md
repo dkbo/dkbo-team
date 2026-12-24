@@ -23,3 +23,4 @@
 | 2026-12-23 | CI 在 Ubuntu 26 修綠 | task | done | merged 9ff3298 |
 | 2026-12-24 | PR 與 CI 後段 | task | done | merged 36a150f |
 | 2026-12-24 | 自動取名與遠端控制 | task | done | merged 6bd870f |
+| 2026-12-24 | 清對話自動恢復與雜務測試關卡 | task | running | — |

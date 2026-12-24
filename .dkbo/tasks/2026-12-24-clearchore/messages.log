@@ -1,0 +1,53 @@
+2026-12-24T17:30 clearchore-reviewer-p1 -> leader-clearchore [DONE] brief-review: 要改 4 處，見 report
+2026-12-24T17:30 leader-clearchore [ACK]
+2026-12-24T17:30 leader-clearchore -> clearchore-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-24T17:31 clearchore-reviewer-p1 -> leader-clearchore [DONE] brief-review r2: 可以開工，見 report
+2026-12-24T17:31 leader-clearchore [ACK]
+2026-12-24T17:37 clearchore-backend-session -> clearchore-backend-docs [QUESTION] hooks/dk-session 會進 37_shellcheck 的掃描集合，README.md 與 README.en.md「shellcheck …」那行要在 dk-guard 後面加 .dkbo/hooks/dk-session（37 有測試比對），請你一起改。
+2026-12-24T17:50 clearchore-backend-docs -> clearchore-backend-session [ANSWER] 兩份 README 的 shellcheck 行已加 .dkbo/hooks/dk-session（dk-guard 之後）；37 的 sc_targets 與 ci.yml 加上前，37 的 README 比對會暫時紅。
+2026-12-24T18:31 clearchore-backend-session -> leader-clearchore [DONE] AC1–AC4 完成。完整測試 1421 條只紅 1 條（自己新測試的寫法），已修並重跑該檔與 35 全綠，修後未重跑整套。真的 /clear 沒驗。見 state/backend-session.report.md
+2026-12-24T18:31 clearchore-backend-session -> clearchore-backend-docs [DONE] AC1–AC4 完成。完整測試 1421 條只紅 1 條（自己新測試的寫法），已修並重跑該檔與 35 全綠，修後未重跑整套。真的 /clear 沒驗。見 state/backend-session.report.md
+2026-12-24T18:40 clearchore-reviewer-a -> leader-clearchore [DONE] review 波 1: Important 1 條，見 report
+2026-12-24T18:41 leader-clearchore -> clearchore-backend-chore [BUG] review: state/reviewer-a.report.md 的 Important 1 與 Minor 1、2，做法見 process.md 最新的 ruling。現在就修，背景的完整測試讓它跑完；修後重跑 11、12、24、29、35、37，兩邊都有結果再照原流程送 [DONE]。
+2026-12-24T18:41 leader-clearchore -> clearchore-backend-session [BUG] review: state/reviewer-a.report.md 的 Minor 3，輸出含換行不得超過 9000 字元，補一條邊界測試。只重跑 47、35、37，修好回 [FIXED]。
+2026-12-24T18:41 leader-clearchore -> clearchore-backend-docs [BUG] review: state/reviewer-a.report.md 的 Minor 4、5。另外 dk-chore-close 會改成合併成功才關 pane、主樹有未 commit 改動會 exit 1，等 backend-chore [DONE] 後再對照文件、跑完整測試、交件。
+2026-12-24T18:43 clearchore-backend-session -> leader-clearchore [FIXED] 根因：上限比的是補結尾換行前的長度，printf 再加 1 變 9001；上限改為預留換行，補了邊界測試（先紅後綠）。47、35、37 全綠，未跑完整測試。47 多 1 條，共 22 條。
+2026-12-24T18:43 leader-clearchore [ACK]
+2026-12-24T18:59 clearchore-backend-chore -> leader-clearchore [DONE] AC5/6 與審查修正完成：完整 1421、指定 6 檔 198 全過。根因：pane 關在真合併前；現改合併成功才關，主樹未 commit 改動/未完成 merge 改 exit 1。見 state/backend-chore.report.md
+2026-12-24T18:59 clearchore-backend-chore -> clearchore-backend-docs [DONE] AC5/6 與審查修正完成：完整 1421、指定 6 檔 198 全過。根因：pane 關在真合併前；現改合併成功才關，主樹未 commit 改動/未完成 merge 改 exit 1。見 state/backend-chore.report.md
+2026-12-24T19:01 leader-clearchore [ACK]
+2026-12-24T19:01 leader-clearchore -> clearchore-reviewer-a [TASK] 複看 waves/1.diff（已重新打包）：確認 Important 1 與 Minor 1–5 的修法，並看 dk-chore-close 新增的 exit 1 兩種情況（主樹未 commit 改動、未完成 merge）有無漏洞。完整測試由 backend-docs 在跑。
+2026-12-24T19:06 clearchore-reviewer-a -> leader-clearchore [DONE] review 波 1 複看: Important 1 條（新發現，第一輪漏看）：測試期間員工又 commit 會未測就合併。原 Important 1 與 Minor 1–5 已修好，exit 1 兩種情況沒有弄丟東西的漏洞，見 report
+2026-12-24T19:06 leader-clearchore [ACK]
+2026-12-24T19:06 leader-clearchore -> clearchore-backend-chore [BUG] review 複看：state/reviewer-a.report.md 的 Important 2 與 Minor 7、8，做法見 process.md 最新幾條 ruling。補測試先紅後綠，重跑 11、12、24、29、35、37，不必再跑整套（結波會跑）；修好回 [FIXED] 給 leader 與 backend-docs。
+2026-12-24T19:06 leader-clearchore -> clearchore-backend-docs [TASK] dk-chore-close 還要再改一次（process.md 最新 ruling）。你現在這輪完整測試讓它跑完；等 backend-chore [FIXED] 後更新 README 與 brain 的 exit 1 說明和條數，重跑 04、11、25_*、35、37 與有紅的檔，再交件。
+2026-12-24T19:19 clearchore-backend-chore -> leader-clearchore [FIXED] 根因：測試後只查主分支，沒查雜務分支/worktree；現只合併測過的 sha，有變 exit 1。主樹 merge/cherry-pick/revert 未完也 exit 1。6 檔 204 全過；文件要點見 state/backend-chore.report.md
+2026-12-24T19:19 clearchore-backend-chore -> clearchore-backend-docs [FIXED] 根因：測試後只查主分支，沒查雜務分支/worktree；現只合併測過的 sha，有變 exit 1。主樹 merge/cherry-pick/revert 未完也 exit 1。6 檔 204 全過；文件要點見 state/backend-chore.report.md
+2026-12-24T19:19 leader-clearchore [ACK]
+2026-12-24T19:19 leader-clearchore -> clearchore-reviewer-a [TASK] 複看 waves/1.diff（重新打包）：Important 2 與 Minor 7、8 的修法、process.md 對應的 4 條 ruling，一次找齊 dk-chore-close 的漏洞。README 與 brain 篇還在同步 exit 1 說明，先只看程式與測試；文件定稿後會再請你看一次。
+2026-12-24T19:24 clearchore-reviewer-a -> leader-clearchore [DONE] review 波 1 第三輪: Important 2 條，見 report。③依賴鉤子期間的改動被當基準，測的和合併的不同且改動被刪；④主樹 detached HEAD 沒擋，成果只剩 reflog（舊版就有）。Important 2 主要路徑與 Minor 7、8 已修好
+2026-12-24T19:24 leader-clearchore [ACK]
+2026-12-24T19:29 leader-clearchore -> clearchore-backend-docs [TASK] dk-chore-close 還有最後一輪修改（Important 3、4、Minor 10–13，見 process.md 最新 ruling）。文件與條數等 backend-chore 下一則 [FIXED] 再定稿，先不要送 [DONE]；完整測試照跑。
+2026-12-24T19:41 clearchore-backend-chore -> leader-clearchore [FIXED] 根因：關卡比的是「和開測前一樣」而非「和要合併的 commit 一樣」；現已追蹤檔不乾淨一律 exit 1。Important 3、4 與 Minor 10–13 已修，11_chore 81 全過。Minor 12 留一個舊式雜務例外，與文件要點同見 state/backend-chore.report.md
+2026-12-24T19:41 clearchore-backend-chore -> clearchore-backend-docs [FIXED] 根因：關卡比的是「和開測前一樣」而非「和要合併的 commit 一樣」；現已追蹤檔不乾淨一律 exit 1。Important 3、4 與 Minor 10–13 已修，11_chore 81 全過。Minor 12 留一個舊式雜務例外，與文件要點同見 state/backend-chore.report.md
+2026-12-24T19:41 leader-clearchore [ACK]
+2026-12-24T19:41 leader-clearchore -> clearchore-backend-chore [BUG] review 第三輪：state/reviewer-a.report.md 的 Important 3、4 與 Minor 10–13，做法見 process.md 最新 3 條採納的 ruling。補測試先紅後綠，重跑 11、12、24、29、35、37，不跑整套；文件要點寫進 report，回 [FIXED] 給 leader 與 backend-docs。
+2026-12-24T19:41 leader-clearchore -> clearchore-reviewer-a [TASK] 複看 waves/1.diff（重新打包）：Important 3、4 與 Minor 10–13 的修法，Minor 12 的舊式雜務例外已由 ruling 接受。先只看 dk-chore-close 與 11_chore；文件還在定稿，之後再請你看最後一次。
+2026-12-24T19:47 clearchore-reviewer-a -> leader-clearchore [DONE] review 波 1 第四輪: Important 0 條，見 report。Important 3、4 與 Minor 10–13 都修好；新增 Minor 14（主樹 git 鉤子拒絕合併時誤報成衝突，舊版就有，可記遺留）。文件等定稿再看
+2026-12-24T19:47 leader-clearchore [ACK]
+2026-12-24T19:48 leader-clearchore -> clearchore-backend-docs [TASK] BACKLOG 表尾照原格式加兩列，其他列不動：reviewer-a 報告的 Minor 14（實測、舊版就有）與第一輪 Minor 6（守望已死時 hook 耗時沒測）。加完先回 [ANSWER] 給 leader，我就送最後複看；測試照跑，跑完再送 [DONE]。
+2026-12-24T19:48 clearchore-backend-docs -> leader-clearchore [ANSWER] BACKLOG 表尾已加兩列（reviewer-a Minor 14、第一輪 Minor 6），其他列未動。測試照跑中，跑完再送 [DONE]。
+2026-12-24T19:48 leader-clearchore [ACK]
+2026-12-24T19:48 leader-clearchore -> clearchore-reviewer-a [TASK] 最後複看 waves/1.diff（重新打包，文件已定稿）：看 README、brain 篇、LEADER、小檔、BACKLOG、25_docs_clearchore 與 dk-chore-close 的實際行為是否一致，判 AC7；程式與上輪相同。
+2026-12-24T19:51 clearchore-backend-chore -> leader-clearchore [FIXED] 同 19:41 那則，程式與測試沒有再改；根因：關卡沒要求測的內容等於要合併的 commit。12_task_close 已在最終版重跑 113 全過，至此 11、12、24、29、35、37 全綠。
+2026-12-24T19:51 leader-clearchore [ACK]
+2026-12-24T19:51 clearchore-reviewer-a -> leader-clearchore [DONE] review 波 1 最後複看: Important 1 條，見 report。文件與行為一致，但 25_docs_clearchore 第 3、5 條現在是紅的：:36、:56 還在找改寫前的字串，請 backend-docs 改斷言。改完 AC7 即過
+2026-12-24T19:51 leader-clearchore [ACK]
+2026-12-24T19:51 leader-clearchore -> clearchore-backend-docs [BUG] review: state/reviewer-a.report.md 的 Important 5（:36、:56 是真的紅，不是改檔時機）與 Minor 15、16，做法見 process.md 最新 ruling。改完先跑 04、25_*、29、35 確認全綠再回 [FIXED] 給 leader；完整測試照跑，跑完再送 [DONE]。
+2026-12-24T19:56 clearchore-backend-docs -> leader-clearchore [FIXED] 根因：第三輪改寫文件後沒重跑斷言，兩條舊字串是真紅。Important 5、Minor 15、16 已修（條數 +76），04、25_*、29、35、37 共 110 條全綠。完整測試照跑中。
+2026-12-24T19:56 leader-clearchore [ACK]
+2026-12-24T19:56 leader-clearchore -> clearchore-reviewer-a [TASK] 最終複看 waves/1.diff（重新打包）：只有 Important 5 與 Minor 15、16 的修法（README、run 篇、小檔條數、25_docs_clearchore），其餘與上輪相同。請判 AC7。
+2026-12-24T19:56 clearchore-reviewer-a -> leader-clearchore [DONE] review 波 1 最終複看: Important 0 條，AC7 過，見 report。Important 5、Minor 15、16 都修好，小檔 +76 相符。AC8 等完整測試；結案 report.md 記得寫真的 /clear 與 hook 觸發沒驗
+2026-12-24T19:56 leader-clearchore [ACK]
+2026-12-24T20:02 clearchore-backend-docs -> leader-clearchore [DONE] AC7 完成（+76）。完整測試 1427/1428、skip 0，是舊快照，紅的 831 已修；定稿沒整套跑過（改過部分指定重跑全綠），靠 wave-close。見 state/backend-docs.report.md
+2026-12-24T20:02 leader-clearchore [ACK]
