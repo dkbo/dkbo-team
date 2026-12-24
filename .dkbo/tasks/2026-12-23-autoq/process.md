@@ -75,3 +75,7 @@
 2026-12-23T22:52 wave 1 耗時 221m（dev 196m、審查 36m）
 2026-12-23T22:52 commit 6e8cd8e wave 1
 2026-12-23T22:52 auto-declined: 波 1 審查後有改動
+2026-12-24T09:04 main-sync 6e8cd8e 4e287a6 6a6f240
+2026-12-24T09:24 ruling: 人同意合併 autoq（自動合併因審查後改過一行測試條數退回） — 人的原話「同意合併 autoq 並 push」 — 若錯：git revert 合併 commit
+2026-12-24T09:26 main-sync tests ok (tests/run.sh)
+2026-12-24T09:26 task-close merged d5a768c
