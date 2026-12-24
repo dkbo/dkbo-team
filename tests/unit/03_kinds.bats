@@ -199,3 +199,8 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
   dk_kind_load claude; [ "$(kind_rc_args '店・金 流')" = "$(printf '%s\n' --remote-control '店・金 流')" ]; [ -z "$(kind_rc_args '')" ]
   for k in codex agy; do dk_kind_load "$k"; [ -z "$(kind_rc_args '店・金 流')" ]; done
 }
+@test "kind_leader_args: claude 一行一個參數帶恢復 hook 的設定檔，codex 與 agy 回空" {
+  dk_kind_load claude; [ "$(kind_leader_args)" = "$(printf '%s\n' --settings "$DK_ROOT/hooks/claude-leader.settings.json")" ]
+  [ -f "$DK_ROOT/hooks/claude-leader.settings.json" ]
+  for k in codex agy; do dk_kind_load "$k"; [ -z "$(kind_leader_args)" ]; done
+}

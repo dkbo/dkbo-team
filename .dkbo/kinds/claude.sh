@@ -47,4 +47,7 @@ kind_rc_args() { [ -z "${1:-}" ] || printf '%s\n' --remote-control "$1"; }
 # 只由 dk-spawn、dk-chore 接在 kind_args 後面；dk-leader 不接，所以不併進 kind_args。
 # --settings 吃檔案路徑，檔內 command 用 "$DK_ROOT" 展開（員工 pane 的環境變數），.dkbo/ 整個搬走也不用改。
 kind_guard_args() { echo "--settings $DK_ROOT/hooks/claude-employee.settings.json"; }
+# 領導專用的 SessionStart／Stop hook（hooks/dk-session：清完對話自動補進度、太長時提醒）。只有 dk-leader 會帶。
+# 一行一個參數，路徑可以含空白。
+kind_leader_args() { printf '%s\n' --settings "$DK_ROOT/hooks/claude-leader.settings.json"; }
 kind_mcp_list() { claude mcp list 2>/dev/null | awk -F: 'NF>1{print $1}'; }

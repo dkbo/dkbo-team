@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck --version
-      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh
+      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh
 
   release:
     name: tag matches VERSION

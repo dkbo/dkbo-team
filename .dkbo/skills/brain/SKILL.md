@@ -8,12 +8,21 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指�
 
 ## 收到人的請求時分流
 - 是進行中任務的一部分 → 調波次表（記 process.md），不改 brief 的需求與驗收。
-- 獨立、不改程式（翻譯、畫圖、整理） → `dk-chore <角色> "<交代>"`。雜務不屬於任務，對雜務員工回話用 `herdr agent wait <agent> --until idle --timeout 300000 && herdr agent prompt <agent> "..."` —— 一定要先等它閒下來，直接 prompt 一個正在工作的 agent 會不會被吃掉目前沒人知道（領導這一側不用 dk-msg；員工那一側用 `dk-msg leader`，訊息記在 `tasks/_chores/messages.log`）；收到它的 `[DONE] from chore-…` 後看結果，再 `dk-chore-close <agent>`（`--code` 的會合併回 main）。若懷疑漏收（例如剛清過自己的上下文），看 `tasks/_chores/messages.log` 的 `[DONE]`；雜務檔一天一夾（`_chores/<日期>/`），堆多了跑 `dk-chore-tidy` —— 舊檔歸位、`messages.log` 整份進 `archive/YYYY-MM.log`，只在沒有雜務在跑時動得了（它會告訴你還有誰在跑）；
+- 獨立、不改程式（翻譯、畫圖、整理） → `dk-chore <角色> "<交代>"`。雜務不屬於任務，對雜務員工回話用 `herdr agent wait <agent> --until idle --timeout 300000 && herdr agent prompt <agent> "..."` —— 一定要先等它閒下來，直接 prompt 一個正在工作的 agent 會不會被吃掉目前沒人知道（領導這一側不用 dk-msg；員工那一側用 `dk-msg leader`，訊息記在 `tasks/_chores/messages.log`）；收到它的 `[DONE] from chore-…` 後看結果，再 `dk-chore-close <agent>`（`--code` 的會先跑完整測試才合併回 main，見「程式雜務的測試關卡」）。若懷疑漏收（例如剛清過自己的上下文），看 `tasks/_chores/messages.log` 的 `[DONE]`；雜務檔一天一夾（`_chores/<日期>/`），堆多了跑 `dk-chore-tidy` —— 舊檔歸位、`messages.log` 整份進 `archive/YYYY-MM.log`，只在沒有雜務在跑時動得了（它會告訴你還有誰在跑）；
 還活著的雜務是 `.dkbo/.sessions/chores/` 裡剩下的那些。雜務檔的 `status:` 是員工的欄位，
 不是完成訊號，別拿它判斷。
-- 獨立、改程式、範圍小 → 先評估：涉及檔案、是否落在在線成員所有權內、嚴重度。給三選一附建議：立刻修（`dk-chore <角色> --code`）/ 併入當前任務 / 延後進 `tasks/BACKLOG.md`。人選後執行；人說「照建議」就直接做。
+- 獨立、改程式、範圍小 → 先評估：涉及檔案、是否落在在線成員所有權內、嚴重度。原因清楚、同一模組、三處以內、不碰 guard／授權／合併這類安全閘的才用雜務，其餘開任務。給三選一附建議：立刻修（`dk-chore <角色> --code`，交代裡叫員工把進度寫進雜務檔，換人時能接手）/ 併入當前任務 / 延後進 `tasks/BACKLOG.md`。人選後執行；人說「照建議」就直接做。
 - 範圍大 → 建議開新任務，問人。告訴人「叫 `/dkbo-plan`（`.dkbo/skills/plan/SKILL.md`）」，不要自己開。
 - 角色檔不存在 → 先讀 `.dkbo/skills/add-role/SKILL.md` 並照做建立（Claude Code 可用 `/dkbo-add-role`），再派工。不用通用員工矇混。
+
+## 程式雜務的測試關卡
+`dk-chore-close` 對 `--code` 雜務會先跑完整測試才合併：先接主分支，再在雜務 worktree 跑 `DK_TEST_CMD`。完整測試可能很久，用背景跑它，別讓工具逾時把它砍掉。
+- exit 7（測試紅）：pane 與 worktree 都還在。等員工閒下來，把 `.dkbo/.sessions/chores/<agent>.test.log` 的失敗轉給他修，修完重跑 `dk-chore-close`；測試留下的產物清掉就好，別 commit。
+- exit 3（接主分支衝突）：請員工在 worktree 內接主分支解掉、commit，再重跑。exit 1 看它印的原因：
+  - 主樹不能合併（detached HEAD、有未 commit 改動、做到一半的 merge／cherry-pick／revert 或未解檔）：主樹處理完再重跑。
+  - 雜務這邊（沒回報、沒 commit、已追蹤檔被改、測試期間分支有新 commit、找不到雜務分支的 worktree）：讓員工收好、切回分支、回 `[DONE]` 再重跑。依賴鉤子或測試自己改到已追蹤檔就先還原再修，或 `--skip-tests`。
+  - 依賴鉤子失敗、追不上主分支、接主分支失敗但不是衝突：照訊息處理後重跑。
+- `--skip-tests "<原因>"` 不測就合併，原因會寫進雜務檔與 INDEX；紅燈是這次改動造成的就修，不要拿它繞過。
 
 ## 雜務故障
 - 收到雜務員工的 `[BLOCKED]`：雜務也有守望了（`dk-watch --chores`，由 `dk-chore` 起、最後一件雜務關掉後自己退）。切到該 pane 按審批即可。

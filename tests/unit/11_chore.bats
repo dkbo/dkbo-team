@@ -436,3 +436,493 @@ X
   [[ "$start" != *"--settings"* ]]
   grep -qx 'kind=codex' "$DK_ROOT/.sessions/chores/chore-frontend-2"
 }
+
+# ── clearchore AC5／AC6：程式雜務合併前的測試關卡 ─────────────────────────────
+# 測試指令跑在剝掉 DK_*／HERDR_* 的環境裡，所以需要的路徑一律直接寫進腳本本文。
+set_cmd() { # $1=settings 鍵 $2=腳本本文
+  printf '%s\n' "$2" > "$PROJECT/.$1.sh"
+  echo "$1=\"bash $PROJECT/.$1.sh\"" >> "$DK_ROOT/settings.env"
+}
+code_chore() { # 開一件 --code 雜務、commit 一個檔、回報 [DONE]
+  dk-chore frontend "fix" --code >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  echo x > "$wt/x.txt"; git -C "$wt" add x.txt; git -C "$wt" commit -q -m fix
+  done_msg chore-frontend-1 "fix done"
+}
+main_commit() { # $1=路徑 $2=內容
+  mkdir -p "$(dirname "$PROJECT/$1")"; echo "$2" > "$PROJECT/$1"
+  git -C "$PROJECT" add "$1"; git -C "$PROJECT" commit -q -m "main $1"
+}
+runs() { wc -l < "$PROJECT/.runs" | tr -d ' '; }
+assert_untouched() { # 沒合併、pane、worktree、分支、記錄檔、INDEX 全都還在
+  [ ! -f "$PROJECT/x.txt" ]
+  refute_grep -q '^pane close' "$HERDR_STUB_LOG"
+  [ -d "$PROJECT/.worktrees/chore-fix" ]
+  git -C "$PROJECT" rev-parse --verify -q chore/fix >/dev/null
+  [ -f "$DK_ROOT/.sessions/chores/chore-frontend-1" ]
+  grep -q '| fix | chore | working |' "$DK_ROOT/tasks/INDEX.md"
+}
+
+@test "clearchore AC5: 綠才合併；測試在雜務 worktree、乾淨環境、關 pane 之前跑" {
+  code_chore
+  set_cmd DK_TEST_CMD "pwd >> $PROJECT/.runs; env | grep -cE '^(DK_|HERDR_)' > $PROJECT/.envn; grep -c '^pane close' $HERDR_STUB_LOG > $PROJECT/.closed; true"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$PROJECT/.runs")" = "$wt" ]
+  [ "$(cat "$PROJECT/.envn")" = 0 ]
+  [ "$(cat "$PROJECT/.closed")" = 0 ]
+  [ -f "$PROJECT/x.txt" ]; [ ! -d "$wt" ]
+  [ -z "$(ls "$DK_ROOT/.sessions/chores")" ]   # test log 不留下來：tidy 與守望把那裡的每個檔都當成還在跑的雜務
+}
+
+@test "clearchore AC5: 測試紅 → exit 7、印最後 20 行與下一步，什麼都不動" {
+  code_chore
+  set_cmd DK_TEST_CMD 'seq 1 30 | sed s/^/line/; exit 1'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 7 ] || { echo "$output"; false; }
+  [[ "$output" == *"line11"* ]]; [[ "$output" == *"line30"* ]]; [[ "$output" != *$'line10\n'* ]]
+  [[ "$output" == *"herdr agent prompt chore-frontend-1"* ]]; [[ "$output" == *"重跑"* ]]
+  grep -qx line1 "$DK_ROOT/.sessions/chores/chore-frontend-1.test.log"
+  assert_untouched
+}
+
+@test "clearchore AC5: 主分支有新的程式 commit → 先接進雜務分支再測" {
+  code_chore
+  main_commit m.txt new
+  set_cmd DK_TEST_CMD "[ -f m.txt ] && [ -f x.txt ] && echo . >> $PROJECT/.runs"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(runs)" = 1 ]; [ -f "$PROJECT/x.txt" ]
+}
+
+@test "clearchore AC5: 接主分支衝突 → abort、exit 3、pane 與 worktree 留著、不跑測試" {
+  code_chore
+  main_commit x.txt other
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 3 ] || { echo "$output"; false; }
+  [[ "$output" == *"x.txt"* ]]
+  [ ! -f "$PROJECT/.runs" ]
+  [ -z "$(git -C "$wt" status --porcelain)" ]
+  refute git -C "$wt" rev-parse -q --verify MERGE_HEAD
+  [ "$(cat "$PROJECT/x.txt")" = other ]
+  refute_grep -q '^pane close' "$HERDR_STUB_LOG"
+  [ -f "$DK_ROOT/.sessions/chores/chore-frontend-1" ]
+}
+
+@test "clearchore AC5: 測試期間主分支又前進 → 再接、再測，綠了合併" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs
+if [ ! -f m.txt ] && [ ! -f $PROJECT/m.txt ]; then echo n > $PROJECT/m.txt; git -C $PROJECT add m.txt; git -C $PROJECT commit -q -m adv; fi"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(runs)" = 2 ]; [ -f "$PROJECT/x.txt" ]
+}
+
+@test "clearchore AC5: 測試期間主分支只多任務記憶 commit → 不重測、直接合併" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs
+mkdir -p $PROJECT/.dkbo/tasks/t; echo m > $PROJECT/.dkbo/tasks/t/process.md; echo d > $PROJECT/.dkbo/decisions.md
+git -C $PROJECT add .dkbo/tasks/t/process.md .dkbo/decisions.md; git -C $PROJECT commit -q -m 'dkbo memory'"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(runs)" = 1 ]; [ -f "$PROJECT/x.txt" ]
+}
+
+@test "clearchore AC5: 重接 3 次仍追不上 → exit 1、不合併" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs; n=\$(wc -l < $PROJECT/.runs)
+echo \$n > $PROJECT/m.txt; git -C $PROJECT add m.txt; git -C $PROJECT commit -q -m adv"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"追不上"* ]]
+  [ "$(runs)" = 4 ]   # 第一次＋重接 3 次
+  assert_untouched
+}
+
+@test "clearchore AC5: 查不出要不要接主分支 → exit 1、不合併" {
+  code_chore
+  mkdir -p "$PROJECT/.bin"
+  printf '#!/usr/bin/env bash\ncase "$*" in *":(exclude)"*) exit 128;; esac\nexec %s "$@"\n' "$(command -v git)" > "$PROJECT/.bin/git"
+  chmod +x "$PROJECT/.bin/git"
+  PATH="$PROJECT/.bin:$PATH" run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"查不出"* ]]
+  assert_untouched
+}
+
+@test "clearchore AC5: 依賴鉤子先跑；失敗 → exit 1、說明不是測試紅、不跑測試" {
+  code_chore
+  set_cmd DK_SETUP_CMD 'echo dep > .dep; exit 1'
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs; [ -f .dep ]"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"依賴鉤子失敗，不是測試紅"* ]]
+  [ ! -f "$PROJECT/.runs" ]
+  assert_untouched
+  echo 'echo dep > .dep' > "$PROJECT/.DK_SETUP_CMD.sh"; rm -f "$wt/.dep"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "clearchore AC5: 雜務分支沒有任何 commit → 不跑依賴鉤子與測試、照舊關閉" {
+  dk-chore frontend "fix" --code >/dev/null
+  done_msg chore-frontend-1 "沒改東西"
+  set_cmd DK_SETUP_CMD 'exit 1'
+  set_cmd DK_TEST_CMD 'exit 1'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '| fix | chore | done |' "$DK_ROOT/tasks/INDEX.md"
+}
+
+@test "clearchore AC5: merge.lock 被占住超過 DK_MERGE_LOCK_WAIT → exit 1、不合併" {
+  code_chore
+  exec 7>"$DK_ROOT/.sessions/merge.lock"; flock 7
+  DK_MERGE_LOCK_WAIT=1 run dk-chore-close chore-frontend-1
+  exec 7>&-
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"merge.lock"* ]]
+  assert_untouched
+}
+
+@test "clearchore AC5: 沒有 flock → 警告照走" {
+  code_chore
+  local p f b
+  mkdir -p "$PROJECT/nofl"
+  local IFS=:
+  for p in $PATH; do   # 原 PATH 的每個指令都連過來（先出現的優先），唯獨 flock 不連
+    for f in "$p"/*; do b=${f##*/}; [ "$b" = flock ] && continue; [ -e "$PROJECT/nofl/$b" ] || ln -s "$f" "$PROJECT/nofl/$b" 2>/dev/null || true; done
+  done
+  unset IFS
+  PATH="$PROJECT/nofl" run "$DK_ROOT/bin/dk-chore-close" chore-frontend-1   # 連過去的 dk-* 找不到 ../lib，用本體
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"沒有 flock"* ]]; [ -f "$PROJECT/x.txt" ]
+}
+
+@test "clearchore AC5: 測試指令不繼承 merge.lock 的 fd" {
+  code_chore
+  set_cmd DK_TEST_CMD '[ ! -e /proc/$$/fd/7 ]'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "clearchore AC6: DK_TEST_CMD 空 → 警告沒有測試就合併，照走" {
+  code_chore
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"沒有測試就合併"* ]]; [ -f "$PROJECT/x.txt" ]
+}
+
+@test "clearchore AC6: --skip-tests 只略過鉤子與測試，仍接主分支，原因寫進關閉行與 INDEX" {
+  code_chore
+  main_commit m.txt new
+  set_cmd DK_SETUP_CMD "echo . >> $PROJECT/.runs"
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs; exit 1"
+  run dk-chore-close chore-frontend-1 --skip-tests 'CI 掛了 | 見 a\nb'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -f "$PROJECT/.runs" ]; [ -f "$PROJECT/x.txt" ]
+  git -C "$PROJECT" log --format=%s | grep -c "^Merge commit" >/dev/null   # 主分支先接進了雜務分支
+  grep -qF '略過測試：CI 掛了 | 見 a\nb' "$(chore_files)"
+  grep -Eq '^\| [^|]+ \| fix \| chore \| done \| merged [0-9a-f]{7}（略過測試：CI 掛了 ／ 見 a＼nb） \|' "$DK_ROOT/tasks/INDEX.md"
+}
+
+@test "clearchore AC6: --skip-tests 仍檢查衝突" {
+  code_chore
+  main_commit x.txt other
+  run dk-chore-close chore-frontend-1 --skip-tests "趕"
+  [ "$status" -eq 3 ] || { echo "$output"; false; }
+  refute_grep -q '^pane close' "$HERDR_STUB_LOG"
+}
+
+@test "clearchore AC6: --skip-tests 原因空或含換行、缺值、與 --abandon 同給 → exit 1、什麼都不動" {
+  code_chore
+  run dk-chore-close chore-frontend-1 --skip-tests;           [ "$status" -eq 1 ]; [[ "$output" == *"原因"* ]]
+  run dk-chore-close chore-frontend-1 --skip-tests "";        [ "$status" -eq 1 ]; [[ "$output" == *"原因"* ]]
+  run dk-chore-close chore-frontend-1 --skip-tests "   ";     [ "$status" -eq 1 ]; [[ "$output" == *"原因"* ]]
+  run dk-chore-close chore-frontend-1 --skip-tests $'a\nb';   [ "$status" -eq 1 ]; [[ "$output" == *"換行"* ]]
+  run dk-chore-close chore-frontend-1 --skip-tests r --abandon; [ "$status" -eq 1 ]; [[ "$output" == *"--abandon"* ]]
+  run dk-chore-close chore-frontend-1 --abandon --skip-tests r; [ "$status" -eq 1 ]; [[ "$output" == *"--abandon"* ]]
+  run dk-chore-close chore-frontend-1 --bogus;                [ "$status" -eq 1 ]; [[ "$output" == *"--bogus"* ]]
+  assert_untouched
+}
+
+@test "clearchore AC6: 非 --code 雜務給 --skip-tests → exit 1；不給就照舊、不跑測試" {
+  dk-chore frontend "翻譯 README" >/dev/null
+  done_msg chore-frontend-1 "ok"
+  set_cmd DK_TEST_CMD 'exit 1'
+  run dk-chore-close chore-frontend-1 --skip-tests r
+  [ "$status" -eq 1 ]; [[ "$output" == *"--code"* ]]
+  refute_grep -q '^pane close' "$HERDR_STUB_LOG"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+@test "clearchore AC6: --abandon 不跑測試，並收掉先前紅掉留下的 test log" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs; exit 1"
+  run dk-chore-close chore-frontend-1; [ "$status" -eq 7 ]
+  run dk-chore-close chore-frontend-1 --abandon
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(runs)" = 1 ]
+  [ -z "$(ls "$DK_ROOT/.sessions/chores")" ]
+}
+
+# ── reviewer-a Important 1／Minor 1、2 ────────────────────────────────────────
+@test "clearchore AC5: 真合併衝突（主分支只多記憶 commit）→ exit 3、pane 與 worktree 留著；員工解完可重跑合併" {
+  local f=.dkbo/tasks/BACKLOG.md
+  mkdir -p "$PROJECT/.dkbo/tasks"; printf 'a\nb\n' > "$PROJECT/$f"
+  git -C "$PROJECT" add "$f"; git -C "$PROJECT" commit -q -m backlog
+  code_chore
+  printf 'a\n' > "$wt/$f"; git -C "$wt" commit -qam 'drop row'
+  printf 'a\nb2\n' > "$PROJECT/$f"; git -C "$PROJECT" commit -qm 'dkbo memory' "$f"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 3 ] || { echo "$output"; false; }
+  [[ "$output" == *"BACKLOG.md"* ]]; [[ "$output" == *"$wt"* ]]
+  refute git -C "$PROJECT" rev-parse -q --verify MERGE_HEAD
+  assert_untouched
+  refute git -C "$wt" merge main
+  printf 'a\n' > "$wt/$f"; git -C "$wt" commit -qam resolve
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$PROJECT/x.txt" ]; [ ! -d "$wt" ]
+}
+
+@test "clearchore AC5: 主樹未 commit 改動會被覆蓋 → exit 1、不當成衝突、什麼都留著" {
+  main_commit y.txt base
+  code_chore
+  echo chore > "$wt/y.txt"; git -C "$wt" commit -qam y
+  echo dirty > "$PROJECT/y.txt"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"未 commit"* ]]; [[ "$output" != *"衝突"* ]]
+  [ "$(cat "$PROJECT/y.txt")" = dirty ]
+  assert_untouched
+}
+
+@test "clearchore AC5: 主樹有還沒做完的 merge → exit 1、不 abort 別人的 merge" {
+  code_chore
+  git -C "$PROJECT" checkout -q -b other; main_commit o.txt o; git -C "$PROJECT" checkout -q main
+  git -C "$PROJECT" merge -q --no-ff --no-commit other
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  git -C "$PROJECT" rev-parse -q --verify MERGE_HEAD
+  assert_untouched
+}
+
+@test "clearchore AC5: 真合併與記憶 commit 的 git 鉤子不繼承 merge.lock 的 fd" {
+  code_chore
+  local h
+  for h in post-merge post-commit; do
+    printf '#!/usr/bin/env bash\n[ ! -e /proc/$$/fd/7 ] || echo %s >> %s\necho ran-%s >> %s\n' \
+      "$h" "$PROJECT/.fd7" "$h" "$PROJECT/.hooks" > "$PROJECT/.git/hooks/$h"
+    chmod +x "$PROJECT/.git/hooks/$h"
+  done
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx ran-post-merge "$PROJECT/.hooks"; grep -qx ran-post-commit "$PROJECT/.hooks"
+  [ ! -e "$PROJECT/.fd7" ] || { cat "$PROJECT/.fd7"; false; }
+}
+
+@test "clearchore AC5: 測試在 worktree 留下產物 → 下一步與重跑的訊息都叫人清掉、別 commit" {
+  code_chore
+  set_cmd DK_TEST_CMD 'echo o > artifact.out; exit 1'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 7 ]; [[ "$output" == *"產物"* ]]
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ]; [[ "$output" == *"uncommitted"* ]]; [[ "$output" == *"產物"* ]]
+}
+
+# ── reviewer-a Important 2／Minor 7、8 ────────────────────────────────────────
+@test "clearchore AC5: 測試期間分支又有 commit → exit 1、不合併、什麼都留著" {
+  code_chore
+  set_cmd DK_TEST_CMD 'echo z > z.txt; git add z.txt; git commit -qm late'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"新 commit"* ]]
+  [ ! -f "$PROJECT/z.txt" ]
+  assert_untouched
+}
+
+@test "clearchore AC5: 測試期間已追蹤檔被改、沒 commit → exit 1、改動留著" {
+  code_chore
+  set_cmd DK_TEST_CMD 'echo more >> x.txt'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  grep -qx more "$wt/x.txt"
+  assert_untouched
+}
+
+@test "clearchore AC5: 綠燈之後、真合併之前又有 commit → exit 1、不合併" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  mkdir -p "$PROJECT/.bin"   # 測試跑完後第一次查主分支時，扮演員工補一個 commit
+  cat > "$PROJECT/.bin/git" <<X
+#!/usr/bin/env bash
+real=$(command -v git)
+case "\$*" in *":(exclude)"*)
+  if [ -f "$PROJECT/.runs" ] && [ ! -f "$PROJECT/.late" ]; then
+    : > "$PROJECT/.late"; echo z > "$wt/z.txt"; "\$real" -C "$wt" add z.txt; "\$real" -C "$wt" commit -qm late
+  fi;;
+esac
+exec "\$real" "\$@"
+X
+  chmod +x "$PROJECT/.bin/git"
+  PATH="$PROJECT/.bin:$PATH" run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ -f "$PROJECT/.late" ]; [ ! -f "$PROJECT/z.txt" ]
+  assert_untouched
+}
+
+@test "clearchore AC5: 等 merge.lock 的期間檔被改 → exit 1、不測、不合併" {
+  command -v flock >/dev/null || skip "no flock"
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  ( flock 9; : > "$PROJECT/.held"; sleep 1; echo more >> "$wt/x.txt" ) 9>"$DK_ROOT/.sessions/merge.lock" >/dev/null 2>&1 3>&- &
+  while [ ! -f "$PROJECT/.held" ]; do sleep 0.1; done
+  run dk-chore-close chore-frontend-1
+  wait
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ ! -f "$PROJECT/.runs" ]
+  assert_untouched
+}
+
+@test "clearchore AC5: 測試多出的未追蹤檔不擋，刪 worktree 前列出檔名" {
+  code_chore
+  set_cmd DK_TEST_CMD 'echo o > artifact.out; echo p > 產物.txt'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"artifact.out"* ]]; [[ "$output" == *"產物.txt"* ]]
+  [ -f "$PROJECT/x.txt" ]; [ ! -d "$wt" ]
+}
+
+busy_main() { # $1=cherry-pick|revert|unmerged|merge —— 把主樹停在做到一半的狀態
+  main_commit c.txt base
+  if [ "$1" = revert ]; then
+    main_commit c.txt two; main_commit c.txt three
+    refute git -C "$PROJECT" revert --no-edit HEAD~1
+    return 0
+  fi
+  git -C "$PROJECT" checkout -q -b other; main_commit c.txt other; git -C "$PROJECT" checkout -q main
+  main_commit c.txt mine
+  case "$1" in
+    merge) refute git -C "$PROJECT" merge other;;
+    *) refute git -C "$PROJECT" cherry-pick other
+       [ "$1" != unmerged ] || git -C "$PROJECT" update-ref -d CHERRY_PICK_HEAD;;
+  esac
+}
+
+@test "clearchore AC5: 主樹做到一半的 merge／cherry-pick／revert／未解檔 → 跑測試前就 exit 1，不當成雜務衝突" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  local k
+  for k in merge cherry-pick revert unmerged; do
+    busy_main "$k"
+    run dk-chore-close chore-frontend-1
+    [ "$status" -eq 1 ] || { echo "$k: $status $output"; false; }
+    [[ "$output" == *"主樹"* ]]; [[ "$output" != *"merge conflict"* ]]
+    [ ! -f "$PROJECT/.runs" ] || { echo "$k: 測試跑了"; false; }
+    [ -n "$(git -C "$PROJECT" status --porcelain --untracked-files=no -- c.txt)" ]   # 主樹的半成品原樣
+    assert_untouched
+    git -C "$PROJECT" reset -q --hard; git -C "$PROJECT" branch -q -D other 2>/dev/null || true
+    git -C "$PROJECT" rm -q c.txt; git -C "$PROJECT" commit -q -m "drop c.txt"
+  done
+}
+
+# ── reviewer-a Important 3、4／Minor 10–13 ────────────────────────────────────
+@test "clearchore AC5: 依賴鉤子期間已追蹤檔被改 → exit 1、列檔名、不測不合併、改動留著" {
+  code_chore
+  set_cmd DK_SETUP_CMD 'echo more >> x.txt'
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs; grep -qx more x.txt"   # 靠沒 commit 的那一行才會綠
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"x.txt"* ]]; [[ "$output" == *"還原"* ]]; [[ "$output" == *"--skip-tests"* ]]
+  [ ! -f "$PROJECT/.runs" ]
+  grep -qx more "$wt/x.txt"
+  assert_untouched
+}
+
+@test "clearchore AC5: DK_TEST_CMD 空、依賴鉤子改到已追蹤檔 → 一樣 exit 1" {
+  code_chore
+  set_cmd DK_SETUP_CMD 'echo more >> x.txt'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"x.txt"* ]]
+  grep -qx more "$wt/x.txt"
+  assert_untouched
+}
+
+@test "clearchore AC5: 重接主分支的當下已追蹤檔被改 → exit 1、不拿改過的內容再測" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs
+if [ ! -f $PROJECT/m.txt ]; then echo n > $PROJECT/m.txt; git -C $PROJECT add m.txt; git -C $PROJECT commit -q -m adv; fi"
+  # 重接的 merge 一完成就改檔，扮演員工在兩次測試之間動手
+  printf '#!/usr/bin/env bash\n[ ! -f m.txt ] || [ ! -f x.txt ] || [ "$PWD" != "%s" ] || echo more >> x.txt\n' "$wt" > "$PROJECT/.git/hooks/post-merge"
+  chmod +x "$PROJECT/.git/hooks/post-merge"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [ "$(runs)" = 1 ]
+  grep -qx more "$wt/x.txt"
+  assert_untouched
+}
+
+@test "clearchore AC5: 測試自己改到已追蹤檔 → 訊息列檔名、叫人先還原" {
+  code_chore
+  set_cmd DK_TEST_CMD 'echo more >> x.txt'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"x.txt"* ]]; [[ "$output" == *"還原"* ]]; [[ "$output" == *"--skip-tests"* ]]
+  assert_untouched
+}
+
+@test "clearchore AC5: 主樹是 detached HEAD → 跑測試前就 exit 1、什麼都留著；切回分支可重跑" {
+  code_chore
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  git -C "$PROJECT" checkout -q --detach
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"detached HEAD"* ]]
+  [ ! -f "$PROJECT/.runs" ]
+  assert_untouched
+  git -C "$PROJECT" checkout -q main
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$PROJECT/x.txt" ]
+}
+
+@test "clearchore AC5: 接主分支失敗但不是衝突（未追蹤檔擋著）→ exit 1、不說成衝突、檔留著" {
+  code_chore
+  main_commit m.txt new
+  mkdir -p "$PROJECT/.bin"   # 開頭的檢查會擋未追蹤檔，所以在接主分支前一刻才放進去
+  cat > "$PROJECT/.bin/git" <<X
+#!/usr/bin/env bash
+case "\$*" in *":(exclude)"*) echo mine > "$wt/m.txt";; esac
+exec $(command -v git) "\$@"
+X
+  chmod +x "$PROJECT/.bin/git"
+  PATH="$PROJECT/.bin:$PATH" run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"m.txt"* ]]; [[ "$output" != *"衝突"* ]]
+  [ "$(cat "$wt/m.txt")" = mine ]
+  assert_untouched
+}
+
+@test "clearchore AC5: 員工換到別的分支 commit → exit 1、不記 done" {
+  dk-chore frontend "fix" --code >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  git -C "$wt" checkout -q -b elsewhere
+  echo x > "$wt/x.txt"; git -C "$wt" add x.txt; git -C "$wt" commit -q -m fix
+  done_msg chore-frontend-1 "fix done"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"chore/fix"* ]]
+  assert_untouched
+}
+
+@test "clearchore AC5: 未追蹤檔很多 → 只列前 20 個加總數" {
+  code_chore
+  set_cmd DK_TEST_CMD 'for i in $(seq 101 125); do echo o > "art$i.out"; done'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"art120.out"* ]]; [[ "$output" != *"art121.out"* ]]; [[ "$output" == *"25 個"* ]]
+  [ -f "$PROJECT/x.txt" ]; [ ! -d "$wt" ]
+}

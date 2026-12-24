@@ -27,4 +27,4 @@
 派 reviewer 或員工前先 `dk-kind`（看專案層熔斷）。任何來源確認某 kind 額度耗盡（畫面、CLI 狀態列、前一個任務的 ruling、人告知），當下 `dk-kind down <k> [--until …]`，不能只寫在 ruling 裡：只寫 ruling 的話下一次派工照樣派它、白燒一個 pane 才重新撞出來。知道恢復時間就給 `--until YYYY-MM-DDTHH:MM`（本地時間，標 exact），不知道就省略（現在＋5 小時，標 guess）；誤登記用 `dk-kind up <k>` 解除。額度跟著 CLI 帳號走：登記同時寫進帳號層（`$XDG_STATE_HOME/dkbo/kinds-down`），同一台機器的其他專案也會跳過它，`dk-kind up` 兩層一起清。
 
 ## 自己上下文吃緊
-清掉自己的上下文（Claude Code 是 `/clear`，其他 CLI 用它自己的清法），然後重新叫你原本那個 skill。執行階段是 `/dkbo-run`，它第一步就是 `dk-resume`，會告訴你本波做到哪。
+`dk-leader` 起的 claude 領導：先把還沒寫下的裁定與進度存檔，請人打 `/clear` 即可——進度會自動補回並接著做，你不用重新叫 skill。人自己開的 session、codex、agy：用該 CLI 的清法，然後重新叫你原本那個 skill（執行階段是 `/dkbo-run`，它第一步就是 `dk-resume`，會告訴你本波做到哪）。

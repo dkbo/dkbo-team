@@ -24,4 +24,6 @@ kind_session_args() { return 0; }
 kind_rc_args() { return 0; }
 # guard 只掛 claude 員工的 PreToolUse hook，codex 沒有對應機制，回空字串（契約同 kind_session_args）。
 kind_guard_args() { return 0; }
+# 領導的恢復 hook 只有 claude 有，codex 回空。
+kind_leader_args() { return 0; }
 kind_mcp_list() { codex mcp list 2>/dev/null | awk 'NR>1{print $1}'; }
