@@ -15,3 +15,8 @@
 | 2026-12-23 | minorfix3 整枝評議 Minor 2 | `dk-spawn` 的 `--report`、`--tier`、`--kind` 放最後又漏了值時 exit 1 而沒有訊息（讀碼推論） | 比照 `--model` 補「要帶值」的錯誤訊息 |
 | 2026-12-23 | minorfix3 計畫審查 r2 Minor 1 | `dk-resume` 提示補派 reviewer 時若沒帶 `--kinds <k>`，會照預設清單派，只壞一位時可能多派人 | 先確認現行提示有沒有帶；沒有就取該 agent 最後一條 `model` 行的 kind 補上 |
 | 2026-12-23 | 自動修 issue 收尾時實測 | 對已結案的任務跑 `dk-resume <任務>` 會重啟守望、改寫已 commit 的 `.task.env`、在 `process.md` 多記四行 `watch …`／`events …`，主樹因此變髒（守望隨後自己退出） | `dk-resume` 叫回守望前先看 `.panes` 在不在（`dk-msg` 的 `wake_watch` 已有同一個判斷） |
+| 2026-12-24 | autoq 整枝評議 Minor（累積） | `dk-wave-open:31` 比對「 wave-open N 」沒錨定行首，待決題目或原話剛好含這串字時會誤判該波已開過（讀碼） | 比對改成錨定時間戳後的第一個 token |
+| 2026-12-24 | autoq 整枝評議 M5 | `dk-queue` 停住的項目後來合併了，舊待決項還留在清單上，多問一題（reviewer 實測，回答無損害） | 對帳轉 `merged` 時一併收掉該項未決的待決項 |
+| 2026-12-24 | autoq 複看 N2 | 停住的佇列項被 `grant` 放行後狀態仍是 `stopped`，`dk-queue resume` 不派執行器看著它；再退回或失聯沒人建待決項（reviewer 實測；合併後對帳會轉 `merged`） | 對帳看到停住之後的 `pending-grant` 就轉回 `running`，逾時從放行起算 |
+| 2026-12-24 | autoq backend-queue 自我審查 | `lib/review.sh` 的 `dk_brief_tally` 把空行算成一個有效輪；`dk-task-new --auto` 已自己擋掉，共用函式沒修 | awk 加 `NF` 條件並補一條空輸入測試 |
+| 2026-12-24 | autoq backend-pending 疑慮 | 沒有 `flock` 的機器上並行 `dk-pending add` 可能撞號（推測，未測） | 先實測；成立就比照沒有 flock 時的其他做法用 `mkdir` 當鎖 |
