@@ -1,6 +1,6 @@
 # BOSS 層 結案
-結果：merged | abandoned   分支：dk/boss   波數：1
-摘要：（由 dk-task-close 填入，不要手填）
+結果：merged f6b735d   分支：dk/boss   波數：1
+摘要：merged f6b735d・自主裁定 5 條・遺留 7 條
 ## 完成
 - **BOSS 的座位**：`dk-boss start` 開一個常駐的 claude session（tab 名 `BOSS`、可帶遠端控制），同時起排程器；`stop`、`resume` 管排程器。清對話後會自動補回身分、筆記與進度。
 - **看全部、一次回完**：`status` 看所有產品的任務、排隊與待決；`pending` 列出全部待決，`answer "shop-1A blog-3B"` 一次回完；`grant`、`drop` 逐字轉給該產品。
@@ -59,10 +59,11 @@
 - 要加問 reviewer 的事寫進切片再派工；派出後補送的訊息要等它交件才送達，等於多審一輪。
 - brief 的名詞段不會進員工切片，規則改在那裡要另外指路。
 ## 時間
+shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
 任務 2026-12-25-boss
 | 階段 | 開始 | 結束 | 時長 | dev | 審查 |
 |---|---|---|---|---|---|
-| 任務 | 2026-12-25T03:54 | 2026-12-25T07:08 | 194m（進行中） | — | — |
+| 任務 | 2026-12-25T03:54 | 2026-12-25T07:08 | 194m | — | — |
 | 計畫 | 2026-12-25T03:54 | 2026-12-25T04:02 | 8m | — | — |
 | 波 1 | 2026-12-25T04:02 | 2026-12-25T07:07 | 185m | 143m | 29m |
-| 結案 | 2026-12-25T07:07 | — | — | — | — |
+| 結案 | 2026-12-25T07:07 | 2026-12-25T07:08 | 1m | — | — |
