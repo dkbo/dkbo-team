@@ -1,0 +1,14 @@
+main	.dkbo/README.md	29885413912937
+main	.dkbo/bin/dk-chore	229502174311064
+main	.dkbo/bin/dk-chore-close	374083985720817
+main	.dkbo/bin/dk-ship	383837497832115
+main	.dkbo/bin/dk-task-close	27760468983270
+main	.dkbo/skills/auto/SKILL.md	32155454463302
+main	.dkbo/skills/brain/SKILL.md	11901610875036
+main	README.en.md	202169211010395
+main	README.md	5498041288911
+main	changes/2026-12-24-wsrepo.md	13213935522605
+main	tests/unit/11_chore.bats	35674021469533
+main	tests/unit/25_docs_wsrepo.bats	33337952724477
+main	tests/unit/45_ship.bats	92297570115105
+main	tests/unit/49_multirepo_close.bats	189374633510017

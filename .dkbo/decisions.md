@@ -31,3 +31,4 @@
 - 2026-12-22 合併佇列：接入主分支後沒有測試結果（測試被中斷）的組合不得合併，重跑結案先補跑測試，`--no-sync` 也不能繞過；主樹 detached HEAD 不准結案（parallel 波 1 整枝評議 Important 1、2；brief AC3／AC4 補上這兩個狀態）
 - 2026-12-24 dk-ship 的 CI 監看以「ref＋sha」去重、待決項以 sha 去重：兩個 ref 指到同一個 commit 時各留一個監看，否則其中一個變紅會漏報（shipci AC3，brief 已同步）
 - 2026-12-24 任務 tab 的 label 從 `dk/<short>` 改成 `<產品>・<任務>・<狀態>`，由 `dk-watch` 隨進度更新、人改過就不再覆蓋（取代 2026-09-22 那條的 label 部分）；tab 的機器識別一律靠 `DK_TASK_TAB` 的 id，不靠 label。`dk-leader --run` 帶 RC 而 `agent start` 失敗時先叫人看 pane 是否停在 RC 確認，再談改 `DK_RC="0"`（titlerc AC5，brief 已同步）
+- 2026-12-24 `dk-ws upgrade` 的「改過就不換」只限角色檔，其餘發佈檔改過也照換並列出（舊版在 git）；內容與新版不同而沒被 git 追蹤的檔讓該產品跳過（wsrepo AC7，brief 已同步）

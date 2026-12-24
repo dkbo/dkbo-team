@@ -1,0 +1,17 @@
+main	.dkbo/LEADER.md	34666630633673
+main	.dkbo/README.md	32083211232980
+main	.dkbo/bin/dk-task-close	348870992435542
+main	.dkbo/bin/dk-ws	39355536739532
+main	.dkbo/lib/repos.sh	3694493161846
+main	.dkbo/skills/auto/SKILL.md	6660957992108
+main	.dkbo/skills/init/SKILL.md	39620295697625
+main	.dkbo/skills/run/SKILL.md	96821261714312
+main	README.en.md	35713444727883
+main	README.md	21802965986883
+main	changes/2026-12-24-wsrepo.md	22986463361745
+main	tests/stub/cli/gh	18759545073354
+main	tests/unit/12_task_close.bats	18485499652151
+main	tests/unit/25_docs_wsrepo.bats	24714893846200
+main	tests/unit/33_repos.bats	5107071881942
+main	tests/unit/48_ws.bats	427254848227696
+main	tests/unit/49_multirepo_close.bats	300377007220600
