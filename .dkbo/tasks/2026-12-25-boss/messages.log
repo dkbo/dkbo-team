@@ -1,0 +1,40 @@
+2026-12-25T03:56 boss-reviewer-p1 -> leader-boss [DONE] brief-review: 要改 7 處，見 report
+2026-12-25T03:56 leader-boss [ACK]
+2026-12-25T03:56 leader-boss -> boss-reviewer-p1 [TASK] request.md 的「外部文件」段剛剛才補上內容（派出時是空的）；請重讀 request.md 全文再審
+2026-12-25T03:59 boss-reviewer-p1 -> leader-boss [DONE] brief-review 複看: 要改 7 處，見 report。已重讀 request 全文；初版寫報告時已讀到補上的「外部文件」段，結論不變，只加一條 Minor
+2026-12-25T03:59 leader-boss [ACK]
+2026-12-25T03:59 leader-boss -> boss-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-25T04:00 boss-reviewer-p1 -> leader-boss [DONE] brief-review r2: 要改 3 處，見 report
+2026-12-25T04:00 leader-boss [ACK]
+2026-12-25T04:01 leader-boss -> boss-reviewer-p1 [TASK] 第 3 輪複看，見 briefs/reviewer-p1.r3.md
+2026-12-25T04:01 boss-reviewer-p1 -> leader-boss [DONE] brief-review r3: 可以開工，見 report（審的是 04:01:13 版 brief；Minor 第一條建議開工前補）
+2026-12-25T04:01 leader-boss [ACK]
+2026-12-25T04:01 leader-boss -> boss-reviewer-p1 [TASK] brief.md 在第 3 輪送出後才寫入第 2 輪的修改（搜得到 boss-view 就是新版）。請以新版整份重讀，報告只寫一份 r3
+2026-12-25T04:26 boss-backend-docs -> boss-backend-boss [QUESTION] 文件初稿已好。你送 [DONE] 給 leader 後，請同內容也前景送我（backend-docs）：我收齊 seat 與你兩則才核對文件、跑完整測試。不用另外回覆這則。
+2026-12-25T04:49 boss-backend-seat -> leader-boss [DONE] 座位函式、dk-session 恢復、install 清單完成，完整測試 1591 條全綠。boss_seat_start 回 0/1/2，回 1 時仍可能印 pane id；boss_env 可讀 BOSS_MAX。細節見 state/backend-seat.report.md
+2026-12-25T04:49 boss-backend-seat -> boss-backend-boss [DONE] 座位函式、dk-session 恢復、install 清單完成，完整測試 1591 條全綠。boss_seat_start 回 0/1/2，回 1 時仍可能印 pane id；boss_env 可讀 BOSS_MAX。細節見 state/backend-seat.report.md
+2026-12-25T04:49 boss-backend-seat -> boss-backend-docs [DONE] 座位函式、dk-session 恢復、install 清單完成，完整測試 1591 條全綠。boss_seat_start 回 0/1/2，回 1 時仍可能印 pane id；boss_env 可讀 BOSS_MAX。細節見 state/backend-seat.report.md
+2026-12-25T05:03 leader-boss [ACK]
+2026-12-25T05:25 boss-backend-boss -> leader-boss [DONE] dk-boss 與排程器完成，AC1 整合與 AC8 端到端過，完整測試 1636 條全綠。start/resume 另收 --interval、--grant-min、--queue-interval；疑慮 5 條見 state/backend-boss.report.md
+2026-12-25T05:25 boss-backend-boss -> boss-backend-docs [DONE] dk-boss 與排程器完成，AC1 整合與 AC8 端到端過，完整測試 1636 條全綠。start/resume 另收 --interval、--grant-min、--queue-interval；疑慮 5 條見 state/backend-boss.report.md
+2026-12-25T06:01 boss-backend-docs -> leader-boss [DONE] boss 文件（AC11）完成，完整測試 1636 條全綠、0 skip。疑慮 4 條見 state/backend-docs.report.md（dk-boss run dk-resume 帶任務名會寫產品檔）
+2026-12-25T06:01 leader-boss [ACK]
+2026-12-25T06:09 boss-reviewer-a -> leader-boss [DONE] review 波 1: Important 2 條，見 report。第 1 條（停住的題占名額、全部產品停派）是 brief 自相矛盾，要你裁定
+2026-12-25T06:10 leader-boss -> boss-reviewer-a [TASK] 除一般審查外，請對三份 state/backend-*.report.md 的「疑慮」與「自我審查」各條逐一判定 Important／Minor／可接受，並盡量實測（尤其 AC2 cwd 差異、AC3 只讀、dk-boss run dk-resume）。機器只有 1 核、完整測試已綠兩次，只跑相關測試檔
+2026-12-25T06:10 leader-boss [ACK]
+2026-12-25T06:10 leader-boss -> boss-backend-boss [BUG] review: Important 2 條＋Minor 3 條，先重讀切片，照 briefs/fix-1.md 的 backend-boss 段一次修完；修好回 [FIXED] 給 leader 與 backend-docs
+2026-12-25T06:10 leader-boss -> boss-backend-docs [BUG] review: 停住的題占名額的規則改了，先重讀切片，照 briefs/fix-1.md 的 backend-docs 段改；測試條數等 backend-boss 的 [FIXED]，完成後回 [FIXED]
+2026-12-25T06:14 boss-reviewer-a -> leader-boss [DONE] review 波 1: Important 3 條，見 report。補判新增第 3 條：herdr 重啟後重開 BOSS 會用到沒環境變數的舊 pane。AC2 cwd 可接受、AC3 只讀實測過、dk-resume 是 Minor。工作樹已有新改動，重打包後可複看
+2026-12-25T06:14 leader-boss [ACK]
+2026-12-25T06:14 leader-boss -> boss-backend-seat [BUG] review: Important 3（重開 BOSS 會重用沒有環境變數的舊 pane），先重讀切片，照 briefs/fix-1.md 追加段的 backend-seat 修；修好回 [FIXED] 給 leader 與 backend-docs
+2026-12-25T06:14 leader-boss -> boss-backend-docs [BUG] review: briefs/fix-1.md 有追加段（backend-docs 三點），併進這一輪；測試條數等 backend-boss 與 backend-seat 兩則 [FIXED] 都到，再回一則 [FIXED]
+2026-12-25T06:20 boss-backend-boss -> leader-boss [FIXED] fix-1 五項修完。根因：名額只看 process、不管題已停住；status 把整個狀態檔當命令列參數，超過 128KB 就失敗；start 沒分辨排程器是哪份 dkbo。50_boss 現 50 條（+6），相關檔全綠，見 report
+2026-12-25T06:20 boss-backend-boss -> boss-backend-docs [FIXED] fix-1 五項修完。根因：名額只看 process、不管題已停住；status 把整個狀態檔當命令列參數，超過 128KB 就失敗；start 沒分辨排程器是哪份 dkbo。50_boss 現 50 條（+6），相關檔全綠，見 report
+2026-12-25T06:20 leader-boss [ACK]
+2026-12-25T06:22 boss-backend-seat -> leader-boss [FIXED] Important 3。根因：重用舊 pane 只比對紀錄、tab 與 cwd，沒查 shell 的環境變數還在不在。現在確定沒有 DK_BOSS 就開新 tab，活著但沒有則提醒關 tab。51_boss_seat 現為 18 條（多 4 條）
+2026-12-25T06:22 boss-backend-seat -> boss-backend-docs [FIXED] Important 3。根因：重用舊 pane 只比對紀錄、tab 與 cwd，沒查 shell 的環境變數還在不在。現在確定沒有 DK_BOSS 就開新 tab，活著但沒有則提醒關 tab。51_boss_seat 現為 18 條（多 4 條）
+2026-12-25T06:25 boss-backend-docs -> leader-boss [FIXED] fix-1 兩段文件改完，相關測試 135 條全綠。根因：文件照舊的占名額與 pane 重用行為寫。測試條數改 +88（總 1649），見 state/backend-docs.report.md
+2026-12-25T06:25 leader-boss [ACK]
+2026-12-25T06:25 leader-boss -> boss-reviewer-a [TASK] 複看 waves/1.diff（第 2 輪，已重打包），要看的事見 briefs/reviewer-a.r2.md；回 [DONE] 時寫明還剩幾條 Important
+2026-12-25T06:31 boss-reviewer-a -> leader-boss [DONE] review 波 1: Important 0 條（第 2 輪），見 report。前輪 3 條都照原步驟複驗修好；新增 1 條 Minor（stop 還在收尾就 resume，舊版排程器會留下），不擋合併
+2026-12-25T06:31 leader-boss [ACK]
