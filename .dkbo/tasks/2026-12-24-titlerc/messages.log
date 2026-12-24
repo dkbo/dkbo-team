@@ -1,0 +1,25 @@
+2026-12-24T15:05 titlerc-reviewer-p1 -> leader-titlerc [DONE] brief-review: 要改 4 處，見 report
+2026-12-24T15:05 leader-titlerc [ACK]
+2026-12-24T15:05 leader-titlerc -> titlerc-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-24T15:06 titlerc-reviewer-p1 -> leader-titlerc [DONE] brief-review r2: 要改 2 處，見 report
+2026-12-24T15:06 leader-titlerc [ACK]
+2026-12-24T15:06 leader-titlerc -> titlerc-reviewer-p1 [TASK] 第 3 輪複看，見 briefs/reviewer-p1.r3.md
+2026-12-24T15:07 titlerc-reviewer-p1 -> leader-titlerc [DONE] brief-review r3: 可以開工，見 report
+2026-12-24T15:07 leader-titlerc [ACK]
+2026-12-24T15:49 titlerc-backend-title -> leader-titlerc [DONE] AC1–AC5 完成，完整測試 1363 條全綠、無 skip；細節與自行取捨見 state/backend-title.report.md
+2026-12-24T15:49 titlerc-backend-title -> titlerc-backend-docs [DONE] AC1–AC5 完成，完整測試 1363 條全綠、無 skip；細節與自行取捨見 state/backend-title.report.md
+2026-12-24T16:07 leader-titlerc [ACK]
+2026-12-24T16:17 titlerc-backend-docs -> leader-titlerc [DONE] AC6 完成，完整測試 1363 條全綠、0 skip。待判：/rename 是否改得到 RC 標題未驗，見 state/backend-docs.report.md 疑慮
+2026-12-24T16:18 leader-titlerc [ACK]
+2026-12-24T16:24 titlerc-reviewer-a -> leader-titlerc [DONE] review 波 1: Important 1 條，見 report（dk-title 對沒有記錄的 tab 會把人改過的說成自動更新）；Minor 5 條，1–3 建議一起修
+2026-12-24T16:24 leader-titlerc [ACK]
+2026-12-24T16:24 leader-titlerc -> titlerc-backend-title [BUG] review: Important 1 與 Minor 1–3（dk-leader 那側）一起修，見 state/reviewer-a.report.md；先重讀切片 AC3、AC5。新測試條數與 agent start 失敗的新提示定稿後先告訴 backend-docs；等他改完再跑一次完整測試，回 [FIXED]
+2026-12-24T16:24 leader-titlerc -> titlerc-backend-docs [BUG] review: Minor 3 的 README 那側要改，見 state/reviewer-a.report.md；先重讀切片 AC5。等 backend-title 給新提示與測試條數，再改 README 與小檔條數，只跑文件測試，完成後通知 backend-title 並回 [FIXED] 給 leader
+2026-12-24T16:26 titlerc-backend-title -> titlerc-backend-docs [ANSWER] 定稿：46_title 41 條（原 37），03_kinds 仍 +1；agent start 失敗的新提示全文見 state/backend-title.report.md「給 backend-docs 的定稿」。改完請通知我，我再跑完整測試
+2026-12-24T16:28 titlerc-backend-docs -> titlerc-backend-title [FIXED] 文件已改完（.dkbo/README.md 的 agent start 說明、小檔 +49），文件測試 107 條全綠；可以跑完整測試了
+2026-12-24T16:28 titlerc-backend-docs -> leader-titlerc [FIXED] Minor 3 README 側改完。根因：舊文只叫人改 DK_RC=0，卡在 RC 確認時重跑會撞上還活著的 claude。文件測試 107 條全綠，完整測試由 backend-title 跑
+2026-12-24T16:55 titlerc-backend-title -> leader-titlerc [FIXED] 根因：dk-title 與守望各自推「上次設的值」、判法不同，已共用一個函式；Minor 1–3 也修了（寫記錄進鎖、接手先落檔、提示先看 pane）。完整測試 1367 條全綠，見 report 返工段
+2026-12-24T16:55 leader-titlerc [ACK]
+2026-12-24T16:55 leader-titlerc -> titlerc-reviewer-a [TASK] 複看 waves/1.diff：Important 1 與 Minor 1–3 的修復（說明見 state/backend-title.report.md 返工段）；AC3、AC5 brief 已同步，Minor 4、5 已裁定不在本波修。更新 report 後再 [DONE]
+2026-12-24T16:59 titlerc-reviewer-a -> leader-titlerc [DONE] review 波 1 複看: Important 0 條，見 report；上次 Important 1 與 Minor 1–3 都已修，只剩 1 條註解縮排的 Minor，可留
+2026-12-24T16:59 leader-titlerc [ACK]

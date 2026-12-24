@@ -1,0 +1,1728 @@
+# 自動取名與遠端控制 — wave 1 since aba17b3 — 2026-12-24T16:55
+# files changed: 25 (working tree included)
+
+## commits
+
+## stat
+ .dkbo/PROJECT.md                       |   2 +-
+ .dkbo/README.md                        |  23 ++-
+ .dkbo/bin/dk-leader                    |  53 ++++--
+ .dkbo/bin/dk-task-close                |   7 +-
+ .dkbo/bin/dk-title                     |  58 +++++++
+ .dkbo/bin/dk-watch                     |   3 +-
+ .dkbo/kinds/agy.sh                     |   2 +
+ .dkbo/kinds/claude.sh                  |   3 +
+ .dkbo/kinds/codex.sh                   |   2 +
+ .dkbo/lib/common.sh                    |   3 +-
+ .dkbo/lib/title.sh                     | 174 +++++++++++++++++++
+ .dkbo/settings.env                     |   2 +
+ .dkbo/skills/init/SKILL.md             |   3 +-
+ .dkbo/skills/run/SKILL.md              |   2 +-
+ .dkbo/templates/seed/settings.seed.env |   2 +
+ README.en.md                           |  13 +-
+ README.md                              |  13 +-
+ changes/2026-12-24-titlerc.md          |  12 ++
+ tests/stub/herdr                       |  14 ++
+ tests/unit/03_kinds.bats               |   4 +
+ tests/unit/13_leader.bats              |  14 +-
+ tests/unit/23_leader_kind.bats         |   6 +-
+ tests/unit/25_docs_titlerc.bats        |  77 +++++++++
+ tests/unit/44_queue.bats               |   5 +-
+ tests/unit/46_title.bats               | 307 +++++++++++++++++++++++++++++++++
+ 25 files changed, 763 insertions(+), 41 deletions(-)
+
+## diff (-U10)
+diff --git a/.dkbo/PROJECT.md b/.dkbo/PROJECT.md
+index e2a45ae..b063e3f 100644
+--- a/.dkbo/PROJECT.md
++++ b/.dkbo/PROJECT.md
+@@ -1,8 +1,8 @@
+ # 專案事實（≤40 行；由 init skill 預填，領導或 it 維護）
+ - 技術棧：純 bash 3.2+ 腳本（`.dkbo/bin/dk-*` 與 `.dkbo/lib/*.sh`），依賴 jq、git、herdr 0.9.0；沒有任何套件管理器。
+ - 安裝 / 啟動：這裡是 dkbo 的原始碼倉，`.dkbo/` 是產品本身。本倉已跑過 `install.sh`（2026-09-25），產物 `.claude/skills/`、`.agents/`、`AGENTS.md`、`CLAUDE.md` 被 gitignore、不發佈，主樹可用 `/dkbo-plan`、`/dkbo-run`；worktree 裡沒有這些檔，員工與交棒領導照舊以指名 `.dkbo/skills/*/SKILL.md` 進場。
+ - 測試指令：`tests/run.sh`（bats-core，第一次跑會 clone 進 `tests/lib/`）。shellcheck 由 `tests/unit/37_shellcheck.bats` 守（沒裝就 skip），檔案集合同全域約束（`.dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh`）。單檔：`tests/run.sh tests/unit/09_watch.bats`。
+ - 目錄慣例：`tests/unit/NN_name.bats` 兩位數遞增；`tests/stub/herdr` 是假 herdr（零 token），`tests/stub/cli/*` 是假的 claude/codex/agy；`tests/helpers.bash` 建臨時專案並洗掉繼承的 `DK_*`，複製 `.dkbo` 時丟掉主樹未追蹤的任務資料夾、tasks/ 追蹤檔還原成 HEAD 版。`docs/` 被 gitignore（設計文件不進版控）。
+ - 已知坑：`lib/common.sh` 幾乎每個變數都是 `${DK_X:-預設}`，繼承值優先 —— 任何會 source 它的測試或子行程都要先 unset `DK_*`，否則會打到真 repo。領導跑的是主樹的腳本，員工在 worktree 改 `.dkbo/` 的成果要等合併後的下一個任務才生效。
+ - 多 repo（0.10.0）：`settings.env` 的 `DK_REPOS` 空字串＝本倉是單 repo 專案，行為與 0.9.2 相同；`dk-leader <short> --run` 才會依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab 並交棒，`dk-task-new` 只建任務資料夾。多 repo 的檔案所有權、`touched`、`file:line` 一律 `<名>:` 前綴。
+-- 交棒改開 tab（0.11.0）：`dk-leader <short> --run` 不再 `herdr workspace create`，改在 `HERDR_WORKSPACE_ID`（0.16.0 起優先；空才退回 `.task.env` 的 `DK_WORKSPACE`，不同時回寫它）用 `herdr tab create` 開 label `dk/<short>` 的任務根 tab，id 記進 `.task.env` 的 `DK_TASK_TAB`。
++- 交棒改開 tab（0.11.0）：`dk-leader <short> --run` 不再 `herdr workspace create`，改在 `HERDR_WORKSPACE_ID`（0.16.0 起優先；空才退回 `.task.env` 的 `DK_WORKSPACE`，不同時回寫它）用 `herdr tab create` 開任務根 tab（label 是 `<產品>・<任務>・<狀態>`，規則在 `lib/title.sh`），id 記進 `.task.env` 的 `DK_TASK_TAB`。
+diff --git a/.dkbo/README.md b/.dkbo/README.md
+index fa8e4b0..72571c0 100644
+--- a/.dkbo/README.md
++++ b/.dkbo/README.md
+@@ -53,21 +53,21 @@ leader
+ .dkbo/bin/dk-whoami            # leader
+ .dkbo/bin/dk-version           # dkbo 0.21.0
+ ls -l .claude/skills .agents/skills | grep dkbo   # 十二個 symlink
+ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+ ```
+ 
+ ## 日常使用
+ 沒叫 skill 時，dkbo 不會啟動 —— 在專案裡開一個 session 就是一個普通的 session。要用才叫：斜線指令只有 claude 有，領導若是 codex 或 agy（`DK_LEADER_KIND`），沒有斜線指令可打，改指名對應的 SKILL.md：`.dkbo/skills/plan/SKILL.md`、`.dkbo/skills/run/SKILL.md`、`.dkbo/skills/brain/SKILL.md`。
+ - 開任務：`/dkbo-plan`，然後說「開任務 login，顯示名『使用者登入』，需求是…」。它會寫 `request.md`、`brief.md`，`dk-brief-check` 過了才進入審查；接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief，領導改完 brief 就請**同一位** reviewer 續看（`dk-brief-review --recheck`），必改為 0 才放行、上限 4 輪、到上限由你決定，才把三份（需求原文、brief、裁定摘要）給你確認（關卡①）後停下來；你確認完叫 `/dkbo-run` 開始分波派工，開跑後不再停下來問你（員工升報由領導自己裁定，記 `ruling: [自主]`），結案時給你 report 拍板（關卡③），裡面列出這些自主裁定供你複核。
+ - 計畫審查收斂迴圈：第 1 輪派人後記 process `brief-review round 1 <別名…>`，每一輪各記一條 round 行、每位 reviewer 各寫一份該輪報告（第 1 輪 `state/reviewer-<別名>.report.md`，第 N 輪 `state/reviewer-<別名>.r<N>.report.md`，不覆寫上一輪）。必改數以報告 `## 結論` 為準（`可以開工` 是 0、`要改 N 處` 是 N），**0 只能來自報告**：沒有報告時才看 verdict 的 `要改 N 處` 回退值，verdict 只能讓數字變多、不能變少，寫 `ok` 或 `可以開工` 但沒有報告的那一輪算略過。領導改完 brief 跑 `dk-brief-review --recheck`：pane 還在就送 `[TASK] 第 N 輪複看` 請**同一位**續看（不重開、不關 pane；續看的 reviewer 每輪整份 request 與 brief 重讀，不只看改過的段落），pane 不在才派同 kind 的人替補（kind 熔斷時用 `--recheck --kinds <k>`）。`dk-task-new <short> --gate1` 用機械方式擋：該輪還沒裁定、沒收斂、結案方式不合法都過不了關卡，領導不能提前喊停；`brief-review skipped:` 蓋不過最後一個有效輪的必改，一個有效輪都沒有（kind 全熔斷）時才等同不審放行——此時等額度回來，或 `dk-task-close --abandon`。收斂後動到必改等級的內容，照樣 `--recheck` 再審一輪（腳本在已收斂時也放行，輸出提示「已收斂，這一輪是收斂後的再審」），新開的那一輪照樣要收斂。上限 4 個有效輪，到上限仍有必改，領導停下來把走勢（如 `必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2`）給你看，你三選一：照現狀開工（`dk-task-new <short> --gate1 --over-cap "<你的原話>"`）、再審一輪（`dk-brief-review --recheck --over-cap "<原話>"`）、放棄（`dk-task-close --abandon`）；兩種 `--over-cap` 都記 `brief-review over-cap: <原話>`，原話不得含換行、`"`、`$`、反引號、反斜線。走勢是各輪每位 reviewer 必改數的總和：兩位抓到同一件事會算兩次，收斂只看是不是 0。別名池 p1–p12，用完時用 `--kinds` 少派幾個 kind，或 `--abandon`／交人決定。計畫審查迴圈裡 `DK_REVIEW_MIN` 要等該輪全員交，不適用達人數就走。`--recheck` 有人送不出（pane 在 `.panes` 但 agent 已不在）時，已送出者的 round 行仍會記，再報錯；要先 `dk-wave-close --agent <agent>` 關掉它，並**盡快**用不帶 `--recheck` 的 `dk-brief-review` 補派——這段時間差裡已送出的人若先交完報告，補派會被「先記 verdict」擋下。
+-- 交棒（0.11.0 起）：`dk-task-new` 只建任務資料夾，不切 worktree、不開 tab——計畫完可能不做，不先付那些成本。你叫 `/dkbo-run` 的那一刻，`dk-leader <short> --run` 才把任務「實體化」：對 `settings.env` 的 `DK_REPOS` 每個 repo 各切一個 `dk/<short>` 的 worktree、跑一次 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它並記 process）開一個 label `dk/<short>` 的任務根 tab，並在它的根 pane 起一位執行領導交棒——你這個 session 的任務就結束了，員工格子從此填在那個 tab，你的 session 可以空出來開下一個 `/dkbo-plan`。單 repo 專案（`DK_REPOS` 是空字串）一樣走開 tab 與交棒，只是只切一個 worktree。任何一步在 agent 起來之前失敗都會整組 rollback（worktree、分支、tab、`.task.env`），重跑 `--run` 是幂等的。
++- 交棒（0.11.0 起）：`dk-task-new` 只建任務資料夾，不切 worktree、不開 tab——計畫完可能不做，不先付那些成本。你叫 `/dkbo-run` 的那一刻，`dk-leader <short> --run` 才把任務「實體化」：對 `settings.env` 的 `DK_REPOS` 每個 repo 各切一個 `dk/<short>` 的 worktree、跑一次 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它並記 process）開一個任務根 tab（label 是 `<產品>・<任務>・<狀態>`，見下方「取名與遠端控制」），並在它的根 pane 起一位執行領導交棒——你這個 session 的任務就結束了，員工格子從此填在那個 tab，你的 session 可以空出來開下一個 `/dkbo-plan`。單 repo 專案（`DK_REPOS` 是空字串）一樣走開 tab 與交棒，只是只切一個 worktree。任何一步在 agent 起來之前失敗都會整組 rollback（worktree、分支、tab、`.task.env`），重跑 `--run` 是幂等的。
+ - 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它評估後派一位員工或給你三選一，不自己動手。
+ - 領導失憶：在領導 pane `/clear`，然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）。
+ - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
+ - 多個任務並跑：`dk-brief-check` 在既有各段之後多一段「並跑」，讀每個進行中任務（INDEX 狀態 `planning`、`running`，planning 也算；`done`／`abandoned` 不比，也不跟自己比）的 brief 所有權表，與本 brief 比對（判定函式 `dk_glob_overlap`，與任務內重疊檢查共用，多 repo 的 `<名>:` 前綴不同不算重疊）。**只 WARN、不擋**：要不要排隊是人的決定。有非熱點重疊就每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只重疊熱點則一行 `INFO 並跑 …（可並跑，合併時預期機械式衝突）`，不計入 WARN、不影響最後的 `OK`；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（<短名>（…）、…）`，沒有其他任務則這一段什麼都不印。熱點由 `settings.env` 的 `DK_HOTSPOTS`（空白分隔，例 `CHANGELOG.md locales/*.json`，預設空）決定，只影響 WARN 與 INFO 的分級；`WARN 並跑` 時領導在計畫階段決定排隊（全域約束寫明等哪個任務合併、記 ruling）或縮小所有權。
+ - 想知道時間花在哪：`.dkbo/bin/dk-timeline [<任務>]` 從 process.md 算出每波開了多久、dev 多久、審查多久，印一張 markdown 表。只讀、零 token；結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段。
+ - 想知道任務被什麼打斷、審查跑了幾輪、自動合併率多少：`.dkbo/bin/dk-metrics [<任務>]`（單一任務，引數規則同 `dk-timeline`）依序印 `## 中斷`、`## 計畫審查`、`## 波審查`、`## 結案`、`## 時間`、`## 席次` 六節；`.dkbo/bin/dk-metrics --all [<dkbo 目錄>…]` 印一張跨任務總表（一任務一列，缺值印 `—`）加 `## 彙總` 與 `## 首次通過率`，引數是別的專案的 `.dkbo/` 路徑時一併列出（見下「跨專案」）。唯讀、零 token、不寫任何檔、不叫 herdr，在 herdr 外也跑得動；比對 process.md 一律錨定行首時間欄之後、整行形狀要對上，`ruling:`、`note:` 等自由文字行裡提到這些字樣不算。
+   - 席次（`## 席次`）：一位 group=dev 的成員在一波裡算一席（鍵是波號＋成員 state 名），resume、關掉重派都不增列；reviewer、qa、雜務、pm（`pm` 或 `pm-` 開頭）、該波型態為「待命」的成員、波號 `-` 的派工不算。欄位是波、成員、kind、檔位、模型、effort、Important、qa、測試紅、Minor、結果。模型與 effort 是 `dk-spawn` 記下的實際值（process 的 `model` 行）；四個來源欄數的是 `rework` 行。表後印 `整枝評議 Important：<N>（不歸到席次）`；有對不上席次的返工行才多印一行條數。
+   - 返工行：`dk-process "rework <波> <成員或 none> important|minor|qa|tests"`，`none` 只配 `important`、`tests`；qa 直接送 dev 的 `[BUG]` 由 `dk-msg` 自動記，其餘由領導記。
+   - 結果欄：**首次通過**（印「通過」）＝已結波、有 `model` 行、沒有 `important`／`qa`／`tests` 任一返工、不是待歸屬、不是接手席，只有 `minor` 仍算通過；**沒通過**＝有任一上述返工，或該席被 `--handoff` 換手；**接手**＝`--handoff` 派的那位另列一席，不進通過率；**進行中**＝還沒結波；**待歸屬**＝該波審查有 Important 卻一條 `rework <波> … important` 都沒有，或 wave-close 測試紅過卻一條 `rework <波> … tests` 都沒有，該波沒有「沒通過」的席次一律標它、不進分子也不進分母；**未記錄**＝升級前的任務沒有 `model` 行，模型與 effort 印「未記錄」、結果印 `—`，在通過率表按 kind／檔位單獨成列、只有席次數，備註「未記錄模型」。
+   - 首次通過率（`--all` 的 `## 首次通過率`）：按 kind／檔位／模型／effort 分列、跨專案合計；通過率＝首次通過 ÷ 席次（已結波、有 `model` 行、非接手、非待歸屬）；「只改 Minor」是首次通過裡有 `minor` 返工的席次數；席次少於 20 在備註標「樣本不足」，比率照印，但不下結論。各檔位派的工作難度不同，跨檔位不能直接比；要比模型，看同一檔位的不同模型。待歸屬大於 0 時先補記再看比率。
+@@ -83,23 +83,40 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+ - 新角色：`/dkbo-add-role`。
+ - 自動修 issue：`/dkbo-auto`，或直接說「開始自動修 issue」，見下方「自動佇列與待決清單」。
+ - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
+ - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
+ - 波中改 brief：`dk-wave-open <N> --refresh` 依當下 brief 重產第 N 波所有成員的切片並重算整波逾時，不動 base、不重派；改完再 `dk-msg <員工> "[TASK] 重讀切片"`。
+ - 專案層熔斷：`dk-kind` 看跨任務仍在熔斷的 kind 與恢復時間，`dk-kind up <k>` 解除；從畫面、CLI 狀態列、前一個任務的 ruling 或別人口中確認某 kind 額度耗盡，當下 `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` 登記（沒給 `--until` 就猜現在＋5 小時），下一次派 reviewer 或員工就會跳過它。登記同時寫進帳號層（`$XDG_STATE_HOME/dkbo/kinds-down`，預設 `~/.local/state/dkbo/`），同一台機器上裝了 dkbo 的其他專案一樣會跳過。
+ - 結案：`dk-task-close` 合併回主分支，而且是**合併佇列**：前置檢查（report.md、沒有活著的 pane、worktree 乾淨、主樹 HEAD 在某個分支上——detached HEAD 不結案，切回分支再重跑）過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`flock -w`，最多等 `DK_MERGE_LOCK_WAIT` 秒，預設 1800；等不到印「另一個任務正在結案（merge.lock），稍後重跑」並 exit 1；系統沒有 `flock` 就警告後無鎖照舊往下走，記 `merge-lock unavailable`），持有到行程結束；主分支在開工後有新的程式變動（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）就先**用 merge（不 rebase、不改寫歷史）接進任務分支**，process 記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢、合併。接入後測試沒跑完就中斷（指令逾時、pane 被關、重開機）時，重跑會先補跑測試再判，`--no-sync` 也不能跳過；上次因 `DK_TEST_CMD` 空而跳過的，`--auto` 重跑照樣退回，補上指令才補跑。測試期間主分支又動了，合併前再查一次：`--auto` 退回「主分支在開工後有新 commit，合併結果沒被測過」，不帶 `--auto` 只在 stderr 警告後照常合併；查不出主分支有沒有新變動就停下、不放行。接入有真衝突：還原 worktree、記 `main-sync conflict: <檔…>`、exit 3，一個 repo 都沒合併；接入後測試紅：merge commit 留在任務分支、worktree 與 tab 保留、exit 7——要開一波修復、結波後再重跑，沒有修復波就重跑只會得到 `main-sync blocked` 與 exit 7，`--no-sync` 也繞不過；`DK_TEST_CMD` 空則警告後照常合併。`--no-sync`（只給人手動用）跳過接主分支、記 `main-sync skipped: --no-sync`，不能與 `--auto`、`--abandon` 併用；`--abandon` 不取鎖。多 repo、in-tree 與 legacy 任務不接，行為照舊。任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
+ - 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 或多 repo 任務；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
+ - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
+ 
++## 取名與遠端控制
++同時開好幾個產品時，靠名字分辨誰是誰。
++- 標題格式：任務 tab 是 `<產品>・<任務>・<狀態>`；領導的 CLI session 名與 Remote Control（下稱 RC）標題是 `<產品>・<任務>`，不帶狀態。產品取 `settings.env` 的 `DK_PRODUCT`，空的或讀不到就用專案根資料夾名；任務取 `dk-title set` 設過的名字，沒設過就用任務的顯示名。換行與控制字元換成空白、連續空白併成一個；超過 60 個字元只截短任務名（加 `…`）。
++- 命名的對象：tab 只有任務根 tab 與規劃領導的 tab；session 名只有規劃領導與執行領導（claude）。員工、雜務、reviewer 照舊用註冊名；herdr 註冊名（`leader-<短名>`，訊息送達的地址）、分支名、任務資料夾名都不變。
++- 狀態（從上往下第一個成立的）：`已完成`（合併或 in-tree 結案）、`已放棄`、`等你決定`（停在關卡①、自動合併被退回、合併失敗或衝突、有未決的待決項；之後開了新一波就回到波次狀態）、`波<N>審查`（該波 reviewer 派出去了還沒裁定）、`波<N>`、`收尾`（已交棒、結過波、目前沒有開著的波）、`準備中`（已交棒、還沒結過波）、`計畫中`。
++- 更新時機：任務 tab 建立時是 `準備中`，之後 `dk-watch` 每一輪比對，有變才 rename；結案、放棄（會自動關 tab 的結案除外）與 `--auto` 退回時 `dk-task-close` 當場再更新一次。佇列任務還沒交棒時，守望用同一套規則更新它的規劃 tab。非佇列的規劃（含 grid 模式開在你自己 pane 旁邊的那種）不會更新任何 tab。
++- 人改過就不覆蓋：你手動改了 tab 名，dkbo 就不再更新那個 tab（交棒換新 tab 時重新開始；`dk-title set` 或 `auto` 會重新接手）。升級前已在跑、label 還是 `dk/<短名>` 的 tab 會被接手。改名失敗下一輪重試，只在 `.sessions/<任務>.watch.log` 記一行，不讓任務停下。
++- `dk-title [<短名>]`：印這個任務的 tab 與 session 標題、tab 有沒有被人改過；省略短名＝目前綁定的任務。
++- `dk-title set [<短名>] "<新名>"`：改任務名並立刻更新 tab。不收空字串、換行、`"`、`$`、反引號、反斜線（exit 2）。只改給人看的標題，不改 `.task.env`、INDEX、brief。
++- `dk-title auto [<短名>]`：清掉自訂名、恢復自動。退出碼：0 成功、2 用法或名字不合法、1 其他。
++- session 與 RC 標題啟動後不會隨進度變，`dk-title set` 也改不到已在跑的 lead；指令會印出要在那個 session 打的 `/rename <產品>・<新名>`（啟動時帶的名字優先，手機上的 RC 標題不一定跟著換）。
++- RC 開給誰：只有執行領導（`dk-leader <short> --run` 起的 claude），`settings.env` 的 `DK_RC="1"` 才帶 `--remote-control`。規劃領導、員工、雜務、reviewer 一律不開；codex、agy 沒有對應旗標。`DK_RC` 讀不到視為 `"0"`，所以升級的既有專案不會突然開始上傳；新安裝的 seed 是 `"1"`。需要用 claude.ai 帳號登入，沒有可用的登入時 RC 不會開、也不報錯。
++- **上傳**：RC 開著的期間，對話內容會存在 Anthropic 伺服器。怎麼關：單一產品在 `settings.env` 設 `DK_RC="0"`；整台機器用 Claude Code 的 `disableRemoteControl` 設定。
++- 每台機器第一次用之前，先在任一個 claude session 手動打一次 `/rc` 並按過確認；否則 lead 啟動會停在確認對話框。帶了 RC 的 `--run` 失敗時分兩種：
++  - `agent start` 失敗：先看那個 pane。停在 RC 確認就在那裡按過，再離開 claude（`/exit`）回到 shell 提示字元，然後重跑 `dk-leader <short> --run`（claude 還開著時不要重跑）；CLI 已經退出、或不支援 `--remote-control`，才把 `DK_RC` 改成 `"0"` 再重跑。
++  - 首段提示失敗或逾時：先看那個 pane。停在 RC 確認就在那裡按過，再照失敗訊息重送提示；CLI 已經退出才改 `DK_RC="0"` 再重跑（pane 還活著時重跑 `--run` 會判成已交棒，不會用新設定重啟）。
++
+ ## 自動佇列與待決清單
+ 人說「開始自動修 issue」（`/dkbo-auto`，規範在 `skills/auto/SKILL.md`）：領導收題目（BACKLOG、GitHub issue、人給的清單）、篩掉不能自動做的、排進佇列，一項合併了才開下一項。
+-- 佇列：`dk-queue add <短名> "<顯示名>" --from <需求檔>`、`dk-queue`（清單與執行器在不在跑）、`dk-queue remove <短名>`（短名已不在佇列時只印一句、exit 0）、`dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]`、`dk-queue resume [--interval <秒>] [--max-hours <N>]`（旗標省略就沿用上一次 `start` 的值）、`dk-queue stop`。`--interval` 是輪詢間隔（預設 30 秒），`--max-hours` 是單項時限（預設 6）。`start` 只涵蓋當下已在佇列裡的項目；執行器在背景輪詢、不花 token，session 關掉也照跑，紀錄在 `.dkbo/.sessions/queue.log`。任務退回、失敗、超時或領導不見就停下整個佇列；停在關卡①等人的只跳過那一項。每一項由一個新 tab `plan/<短名>` 的規劃領導開始，交棒後那個 tab 自己關。
++- 佇列：`dk-queue add <短名> "<顯示名>" --from <需求檔>`、`dk-queue`（清單與執行器在不在跑）、`dk-queue remove <短名>`（短名已不在佇列時只印一句、exit 0）、`dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]`、`dk-queue resume [--interval <秒>] [--max-hours <N>]`（旗標省略就沿用上一次 `start` 的值）、`dk-queue stop`。`--interval` 是輪詢間隔（預設 30 秒），`--max-hours` 是單項時限（預設 6）。`start` 只涵蓋當下已在佇列裡的項目；執行器在背景輪詢、不花 token，session 關掉也照跑，紀錄在 `.dkbo/.sessions/queue.log`。任務退回、失敗、超時或領導不見就停下整個佇列；停在關卡①等人的只跳過那一項。每一項由一個新 tab（label 是 `<產品>・<任務>・計畫中`）的規劃領導開始，交棒後那個 tab 自己關。
+ - 待決清單：所有要人決定的事集中成一份編號清單。`dk-pending` 列出、`dk-pending answer "1A 3B"` 回選擇題、`dk-pending grant <N> "<人的原話>"` 給授權、`dk-pending drop <N> "<原因>"` 不同意或撤回。授權只認人親口的一句話，agent 之間的訊息不算授權。新增一項時發 herdr 桌面通知，`dk-resume` 開頭也印待決項數。
+ - 關卡①自動過（預設關閉）：`settings.env` 的 `DK_GATE1_AUTO`（`"1"` 才開，預設 `"0"`）與 `DK_GATE1_HOLD`（空白分隔的 glob，任務的可改範圍碰到就停下等人；seed 是 `.github/** .dkbo/roles/** .dkbo/PROTOCOL.md .dkbo/LEADER.md`）。只有佇列任務、被 `start` 的原話涵蓋、計畫審過（`skipped` 不算）且必改 0、結案方式是自動合併、只有一波且成員 ≤3、沒碰到 `DK_GATE1_HOLD` 時才放行，其餘進待決清單。可改範圍與 `DK_GATE1_HOLD` 都只認完整路徑與 `目錄/**`：可改範圍是 `**` 或含其他萬用字元、`./`、`..` 之類判不了的寫法，一樣停下（`DK_GATE1_HOLD` 寫了判不了的樣式，每個任務都會停下）。舊專案的 `settings.env` 沒有這兩個鍵：讀不到時視為 `"0"` 與空，要開就兩個一起加。
+ 
+ ## 推送與等 CI
+ 任務合併回主分支之後，推送與看 CI 用 `dk-ship`。推送只認人親口的一句話。員工 pane 不能跑 `push`、`fix-request`、`pr`、`pr-watch`、`pr-merge`（exit 2）；`ci`、`pr-findings` 與狀態是唯讀、可以跑。
+ - `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream（多 repo 專案不支援）。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同；`ssh.github.com:443` 與 ssh config 的主機別名會被當成不同倉而不推，要自己 `git push`）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
+ - `dk-ship ci [<sha>]`：查一次並印每個 job 的結果（省略 sha＝upstream 的 HEAD）；`--watch` 等到有結論，`--interval <秒>`（預設 120）、`--max-min <分>`（預設 60）。只認 `github.com` 的 remote。
+ - `dk-ship`（不帶參數）：列出最近推送的 sha、CI 結論與監看在不在跑。
+ - 背景監看的結論：綠 → 桌面通知；紅 → 待決清單多一項（開修復任務排進佇列，或先不管；那個 sha 已被較新的推送取代就不建）；看不出來 → 只通知、寫明原因。沒有任何 workflow 的倉，每次推送約一小時後會收到一則「不知道」通知。
+ - `dk-ship fix-request [<sha>]`：把紅的 job、GitHub 的註記與那次推送的 commit 寫成一份需求檔，給 `dk-queue add --from` 用。
+@@ -159,20 +176,22 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update
+ 
+ ## 疑難排解
+ | 症狀 | 原因 / 處理 |
+ |---|---|
+ | `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。 |
+ | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
+ | 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
+ | 重開機或 herdr 重啟後，員工停住不動、`dk-whoami` 認成 leader | herdr 還原的 pane 沒有 `DK_*` 環境變數，`dk-msg` 送不出、guard 沒掛。`dk-resume` 在「在線員工」段後面逐位印 `⚠ …沒有 DK_AGENT 環境變數` 與重派指令，照做即可。偵測靠 `.panes` 記的 pane id，還原後 id 變了就查不到、不會印。 |
+ | `herdr 0.8.x is older than the 0.9.0 dkbo needs` | dkbo 對 herdr 的 JSON 形狀與 `--ratio`／`--amount` 語義是實測 0.9.0 得到的，舊版會讓版面歪掉、watcher 靜靜失效，所以直接拒跑。升級 herdr。 |
+ | `herdr X is newer than the 0.9.x series dkbo verified` | 只是提醒，照跑。跑一次 `tests/integration/herdr-real.sh`（零 token）確認形狀沒變，沒問題就把 `.dkbo/lib/common.sh` 的 `DK_HERDR_VERIFIED` 往上調。 |
++| 開了 `DK_RC="1"` 之後 `--run` 失敗，或 lead 停著不動 | 多半是這台機器第一次開 RC 的確認對話框，或這版 CLI 不支援 RC；照上方「取名與遠端控制」的兩種情況處理。 |
++| tab 名字不再跟著進度更新 | 手動改過 tab 名就不再覆蓋：`dk-title <短名>` 看是不是被判為人改過，`dk-title set <短名> "<名>"` 或 `dk-title auto <短名>` 重新接手。非佇列的規劃 tab 本來就不更新。 |
+ | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |
+ | 新任務一派 reviewer 就跳過某個 kind | `dk-watch` 判定撞額度、專案層熔斷還沒恢復。`dk-kind` 看清單與恢復時間，`dk-kind up <k>` 解除；不要叫員工自己跑，命中行會印在他畫面上。 |
+ | codex / agy 不照協定回訊 | 確認 `AGENTS.md` 最後一行是入口行，且該 worktree 分支含這個 commit。 |
+ | 領導自己開始寫程式 | 提醒它讀 `.dkbo/LEADER.md` 與當前階段那篇（`skills/{brain,plan,run}/SKILL.md`）；必要時 `/clear` 後重新叫該 skill。 |
+ | 領導收到 `[TIMEOUT]` | reviewer 超過 `DK_REVIEW_TIMEOUT_MIN` 沒 DONE，多半是該 CLI 用量到頂（訊息含 rate limit / quota / 429 / usage limit 會標 `(quota?)`）。訊息寫「逾時但仍在工作（未熔斷）」的是它還在寫，照常等；一般的 `[TIMEOUT]` 表示該 kind 本任務內熔斷，領導 `dk-wave-close --agent <reviewer>` 後照 `skills/run/SKILL.md` 補位（再跑 `dk-review --kinds <k>`）。「閒置 N 分鐘未交」是 dev／qa 停著沒交，不熔斷，先看 messages.log 有沒有它在等的訊息。 |
+ | 領導收到 `[LIMIT]` | `dk-watch` 判定撞額度：先讀 `.blocked/<員工>.limit` 的 `hit:` 行（或 `herdr agent read`）確認不是誤判；真的撞到會同時寫進跨任務的專案層熔斷檔，讓下一個任務自動跳過該 kind，誤判用 `dk-kind up <k>` 解除。 |
+ | `dk-wave-close` 拒絕 | 印出的每一條都是缺的東西：裁定行、dev 的 `## 測試`、測試失敗、`unowned change`（本波改了沒人擁有的檔）。補齊再跑；真要跳過用 `--force` 並在 process 記理由。 |
+ | 跑了 `git clean -xdf` 之後雜務關不掉 | `.dkbo/.sessions/chores/<agent>` 是正在跑的雜務的身分證，因為是 gitignored 所以 `git clean -xdf` 會把它連同其他忽略檔一起清掉；雜務本身（pane、worktree、branch）沒事，但 `dk-chore-close` 從此找不到它。復原：`dk-chore-close <agent> --abandon`（清掉 pane、worktree、branch，不 merge）。 |
+ | `dk-task-close` exit 3 | 接主分支或預檢有真衝突（`main-sync conflict: <檔…>`，或多 repo 的預檢有 repo 衝突）：訊息列出衝突的檔或 repo，**一個 repo 都還沒合併**，單 repo 的接入衝突已 `merge --abort` 還原。去衝突處手動解，或開一個 it 修復波，解完重跑 `dk-task-close`。單 repo 的接入衝突手動解完重跑會先補跑測試（最後一次結波之後任務分支上有 merge commit、卻沒有接入測試結果的都一樣，`--no-sync` 也不能跳過），紅了 exit 7。 |
+ | `dk-task-close` exit 7 | 接主分支後測試紅：merge commit 留在任務分支，worktree、分支、tab 都保留，印出測試 log 最後 20 行。開一波修復、結波後重跑；沒開修復波就重跑只會得到 `main-sync blocked`（同樣 exit 7），`--no-sync` 也不得繞過。 |
+diff --git a/.dkbo/bin/dk-leader b/.dkbo/bin/dk-leader
+index 2856210..88e53ba 100755
+--- a/.dkbo/bin/dk-leader
++++ b/.dkbo/bin/dk-leader
+@@ -1,18 +1,18 @@
+ #!/usr/bin/env bash
+ # dk-leader <short> "<display>" [--kind claude] [--model M] [--effort E]  — open a second leader pane.
+ # dk-leader <short> --run       [--kind claude] [--model M] [--effort E]  — 實體化任務（worktree＋herdr
+ #   任務根 tab）並交棒給該 tab 根 pane 的執行領導。/dkbo-run 的第 0 步；見 skills/run/SKILL.md。
+ # dk-leader <short> "<display>" --queue <需求檔>  — dk-queue 的執行器用：一律開新 tab 起規劃領導。
+ set -euo pipefail
+ . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+-. "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"
++. "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
+ dk_require_herdr
+ short="${1:-}"; shift || true
+ [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
+ run=0; display=""
+ if [ "${1:-}" = --run ]; then run=1; shift
+ else
+   display="${1:-}"; shift || true
+   [ -n "$display" ] || dk_die "display name required"
+   [[ "$display" != *[\"\$\`\\]* ]] || dk_die "display name must not contain \" \$ \` or backslash"
+ fi
+@@ -21,24 +21,35 @@ kind="$DK_LEADER_KIND"; model=""; effort=""; queue=""
+ while [ $# -gt 0 ]; do case "$1" in --kind) kind="$2";; --model) model="$2";; --effort) effort="$2";; --queue) queue="$2";; *) dk_die "unknown flag $1";; esac; shift 2; done
+ if [ -n "$queue" ]; then
+   [ "$run" = 0 ] || dk_die "--queue 不能與 --run 並用"
+   [ -f "$queue" ] || dk_die "讀不到需求檔：$queue"
+ fi
+ dk_kind_load "$kind"
+ ltier=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= '$1=="L"{print $2}')   # 領導用最高檔
+ [ -n "$model" ]  || model="${ltier%%/*}"
+ [ -n "$effort" ] || effort="${ltier##*/}"
+ args=$(dk_kind_args "$kind" "$model/$effort")
+-# CLI 那側的 session 顯示名，人在 session picker 與終端標題上看到的就是 dk/<short>（與 herdr 的
+-# workspace／tab 無關，是 CLI 自己的命名，見下）。
+-# claude 有 --name，codex 與 agy 沒有對應旗標，回空字串（契約：kinds/<kind>.sh 的 kind_session_args）。
+-sess=$(kind_session_args "dk/$short")
++# CLI 參數用陣列組：標題含空白也只能是一個參數。kind_args 的輸出本來就是空白分隔的旗標字串，拆開即可。
++# session 標題是人在 session picker、終端標題與手機上看到的「產品・任務」，與 herdr 註冊名 leader-<短名>
++# 無關。claude 才有旗標，codex 與 agy 回空（契約：kinds/<kind>.sh 的 kind_session_args、kind_rc_args）。
++argv=(); read -r -a argv <<< "$args"
++kind_session_argv() { # NAME → kind_session_args 的旗標與整個名字，一行一個參數
++  local a; a=$(kind_session_args "$1")
++  [ -z "$a" ] || printf '%s\n' "${a%% *}" "$1"
++}
++add_args() { # FN NAME — FN 一行印一個參數，逐行接到 argv；kind 檔沒有這支（自訂的舊 kind）就不接
++  local a
++  declare -F "$1" >/dev/null || return 0
++  while IFS= read -r a; do argv+=("$a"); done < <("$1" "$2")
++}
++rc_on=0   # 這次的 CLI 有沒有真的帶 RC 旗標
++rc_hint() { [ "$rc_on" = 0 ] || echo "dk-leader: $1" >&2; }
+ 
+ # --run 的 rollback、依賴鉤子與它們的狀態。定義在 if 外面：函式體在呼叫時才展開，而寫在
+ # if 裡面會被 shellcheck 判成 unreachable（SC2317 —— 它看不出它會被叫到）。
+ dir=""; new_tab=""; env_written=0; wt_path=""; repos_written=0
+ created_rows=""   # 已經真的切出來的 worktree，一列 "<repo 根> <worktree>"；rollback 逐列收
+ old_tab=""; old_root=""; old_leader=""; old_wt=""; old_base=""
+ rollback() { # agent start 之前任一步失敗：只還原這一次真的動過的東西
+   local rroot rwt
+   if [ -n "$created_rows" ]; then
+     while read -r rroot rwt; do
+@@ -157,73 +168,87 @@ if [ "$run" = 1 ]; then
+         git -C "$rroot" worktree add -q -b "dk/$short" "$rwt" "$rbase" >/dev/null 2>&1 \
+           || rb_die "git worktree add 失敗（repo $rname：分支 dk/$short 已存在？git -C $rroot branch -D dk/$short）"
+         created_rows="$created_rows$rroot $rwt
+ "
+         run_setup "$rname" "$rwt"
+       done <<< "$(dk_repos_rows "$dir")"
+       # .task.env 的 DK_WORKTREE／DK_BASE 記主 repo（第一列）；其餘 repo 一律走 .repos。
+       rname=$(dk_repos_names "$dir" | head -1)
+       wt_path=$(dk_repo_field "$dir" "$rname" wt); base_sha=$(dk_repo_field "$dir" "$rname" base)
+     fi
+-    # 任務根 tab 只是一個「cwd 指向主樹、label 是分支名」的容器：領導必須站在主樹（.dkbo/ 在
++    # 任務根 tab 只是一個「cwd 指向主樹、label 是給人看的標題」的容器：領導必須站在主樹（.dkbo/ 在
+     # 主樹，跑的也是主樹的腳本），員工 pane 照舊各自 --cwd。所以不用 herdr worktree create
+     # （plan.md 決策①）。開在人當下所在的 workspace（上面選好的 ws：HERDR_WORKSPACE_ID，
+     # 空才退回 DK_WORKSPACE）底下，不再開一個任務專屬 workspace（plan.md tasktab 決策）。
+-    out=$(herdr tab create --workspace "$ws" --cwd "$DK_PROJECT_ROOT" --label "dk/$short" --no-focus \
++    label=$(dk_title_make "$dir" tab 準備中)   # handoff 行還沒寫，狀態直接給
++    out=$(herdr tab create --workspace "$ws" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
+             --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
+     new_tab=$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)
+     root_pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
+     [ -n "$new_tab" ] && [ -n "$root_pane" ] \
+       || rb_die "herdr tab create 沒有回 tab_id／root_pane（herdr 版本不符？）：$out"
+ 
++    # 先記「這個 label 是 dkbo 設的」再寫 DK_TASK_TAB：守望一看到 tab id 就會來比對，順序反了會判成人改過
++    # 守望可能正在寫規劃 tab 那一列，要在鎖內寫；等不到鎖也得寫，沒有這一列才是真的會判錯
++    dk_title_locked "$(basename "$dir")" dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" \
++      || dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" || true
+     env_written=1
+     dk_env_set DK_TASK_TAB "$new_tab"; dk_env_set DK_ROOT_PANE "$root_pane"; dk_env_set DK_LEADER_PANE "$root_pane"
+     dk_env_set DK_WORKTREE "$wt_path"; dk_env_set DK_BASE "$base_sha"
+     DK_TASK_TAB="$new_tab"; DK_ROOT_PANE="$root_pane"; DK_LEADER_PANE="$root_pane"
+     DK_WORKTREE="$wt_path"; DK_BASE="$base_sha"
+     dk_process "materialize repos $(dk_repos_names "$dir" | tr '\n' ' ' | sed 's/ $//') tab $new_tab"
+   fi
+ 
+   # 交棒。herdr 的註冊名唯一，所以先把呼叫者 pane 的 leader-<short> 清掉，執行領導才起得來。
+   caller="${HERDR_PANE_ID:-}"
+   if [ -n "$caller" ] && [ "$(pane_agent_name "$caller")" = "leader-$short" ]; then
+     herdr agent rename "$caller" --clear >/dev/null \
+       || rb_die "herdr agent rename $caller --clear 失敗：leader-$short 這個名字還被佔著，執行領導起不來"
+   fi
+   # agent start 之後不再 rollback：pane 留著、印診斷（同現行 dk-leader 的失敗路徑）
+-  # shellcheck disable=SC2086
+-  herdr agent start "leader-$short" --kind "$kind" --pane "$DK_ROOT_PANE" -- $args $sess >/dev/null \
+-    || dk_die "herdr agent start leader-$short 失敗（根 pane $DK_ROOT_PANE）"
++  title=$(dk_title_make "$dir" session); add_args kind_session_argv "$title"
++  if [ "$DK_RC" = 1 ]; then n=${#argv[@]}; add_args kind_rc_args "$title"; [ "${#argv[@]}" -eq "$n" ] || rc_on=1; fi
++  if ! herdr agent start "leader-$short" --kind "$kind" --pane "$DK_ROOT_PANE" -- "${argv[@]}" >/dev/null; then
++# herdr 要 agent 就緒才算成功，停在 RC 確認也會從這裡失敗；而 agent start 只能對 shell 提示字元下，
++    # 所以按過確認之後要先離開那個 claude 再重跑，不能直接重跑
++    rc_hint "這次開了 Remote Control，先看 pane ${DK_ROOT_PANE}：停在 RC 確認就在那裡按過，再離開 claude（/exit）回到 shell 提示字元，然後重跑 dk-leader $short --run（claude 還開著時不要重跑）；CLI 已經退出、或不支援 --remote-control，才把 $DK_ROOT/settings.env 改成 DK_RC=\"0\" 再重跑"
++    dk_die "herdr agent start leader-$short 失敗（根 pane $DK_ROOT_PANE）"
++  fi
+   mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$DK_ROOT_PANE"
+   if [ -n "$caller" ] && [ "$caller" != "$DK_ROOT_PANE" ]; then rm -f "$DK_ROOT/.sessions/$caller"; fi
+   dk_process "handoff run-leader pane $DK_ROOT_PANE"
+   if ! herdr agent prompt "leader-$short" "讀 .dkbo/LEADER.md 與 .dkbo/skills/run/SKILL.md，然後執行 dk-resume $(basename "$dir") 並開始跑波。" --wait --until working --timeout 15000 >/dev/null; then
+     echo "dk-leader: first prompt to leader-$short failed or timed out; pane $DK_ROOT_PANE 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
++    rc_hint "這次開了 Remote Control，先看那個 pane：停在 RC 確認就在那裡按過，再重送提示；CLI 已經退出才把 $DK_ROOT/settings.env 改成 DK_RC=\"0\" 再重跑（pane 還活著時重跑 --run 會判成已交棒，不會用新設定重啟）"
+     echo "leader-$short $DK_ROOT_PANE"; exit 1
+   fi
+   echo "leader-$short $DK_ROOT_PANE"; close_plan_tab; exit 0
+ fi
+ 
++# 任務資料夾還沒建，標題直接用產品與顯示名組
++product=$(dk_title_product); label=$(dk_title_compose "$product" "$display" 計畫中)
++add_args kind_session_argv "$(dk_title_compose "$product" "$display")"
+ if [ -n "$queue" ]; then   # 呼叫者是背景行程，沒有 pane 可以切
+-  out=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "plan/$short" --no-focus \
++  out=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
+           --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
+   pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
++  dk_queue_set "$short" tablabel "$label"   # 守望第一次更新時當作上次設的值；先寫它再寫 tab id
+   dk_queue_set "$short" tab "$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)"
+   dk_queue_set "$short" pane "$pane"
+ elif dk_tabs_mode; then
+-  pane=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "plan/$short" --no-focus \
++  pane=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
+            --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" | dk_json '.result.root_pane.pane_id // empty' || echo "")
+ else
+   pane=$(herdr pane split --current --direction right --cwd "$DK_PROJECT_ROOT" --no-focus --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" | dk_json '.result.pane.pane_id' || echo "")
+ fi
+ [ -n "$pane" ] || dk_die "pane split returned no pane_id"
+-# shellcheck disable=SC2086
+-herdr agent start "leader-$short" --kind "$kind" --pane "$pane" -- $args $sess >/dev/null
++herdr agent start "leader-$short" --kind "$kind" --pane "$pane" -- "${argv[@]}" >/dev/null
+ prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" 並開始寫 brief。"
+ [ -z "$queue" ] || prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" --from \"$queue\" 並開始寫 brief。這是佇列任務：照 plan 篇的「佇列任務」段一路做到交棒，不要停下來等人說開始。"
+ # --until working：見 dk-spawn 的同一段註解。預設的 --wait 等的是「這一輪結束」，
+ # 而領導第一輪要讀 LEADER.md 與 plan 篇、跑 dk-task-new、開始寫 brief，一定超過任何合理逾時。
+ if ! herdr agent prompt "leader-$short" "$prompt" --wait --until working --timeout 15000 >/dev/null; then
+   echo "dk-leader: first prompt to leader-$short failed or timed out; pane $pane 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
+   echo "leader-$short $pane"; exit 1
+ fi
+ echo "leader-$short $pane"
+diff --git a/.dkbo/bin/dk-task-close b/.dkbo/bin/dk-task-close
+index a144e33..455d188 100755
+--- a/.dkbo/bin/dk-task-close
++++ b/.dkbo/bin/dk-task-close
+@@ -2,21 +2,21 @@
+ # dk-task-close [--abandon "<reason>" | --auto | --no-sync]
+ # 退出碼（共用契約）：0 合併成功／1 前置不過（含等不到 merge.lock、主樹 detached HEAD、查不出要不要
+ #   接主分支）／3 接主分支或預檢有衝突（一個 repo 都沒合；只在不帶 --auto 時）／4 真合併中途失敗（印
+ #   merged／failed／not attempted）／5 主樹有會被覆蓋的本地變更／6 --auto 退回等人（十個條件任一
+ #   不成立，含合併衝突；印 auto-declined: <原因>）／
+ #   7 接主分支後測試紅（或紅了之後還沒有修復波就重跑；只在不帶 --auto 時）
+ # 合併佇列（parallel AC3）：持 $DK_ROOT/.sessions/merge.lock（等 DK_MERGE_LOCK_WAIT 秒，預設 1800）；
+ #   單 repo、有 worktree、非 legacy 的任務，主分支有任務記憶以外的新變動就先 merge 進任務分支
+ #   （不 rebase）、重跑 DK_TEST_CMD，綠了才合併。--no-sync（只給人手動用）跳過接主分支。
+ set -euo pipefail
+-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"
++. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
+ dk_require_herdr
+ # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
+ # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
+ unset DK_FINISH
+ dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+ multi=0; if dk_repos_multi; then multi=1; fi
+ pfx() { if [ "$multi" = 1 ]; then printf '%s: ' "$1"; fi; }   # 單 repo 模式不印 repo 前綴
+ repo_rows() { dk_repos_rows "$dir" 2>/dev/null || true; }     # 沒有 .repos 就是空的
+ # AC9：結案把時間表填進 report.md 的「## 時間」段。放在 dk_process "task-close …" 之後、
+ # commit_memory 之前 —— 早一步算不到結案那一刻，晚一步就沒進任務記憶的 commit。
+@@ -178,20 +178,21 @@ check_tip() {
+     case "$head" in "$sha"*) ;; *) decline "最後一次結波之後還有 commit，沒審過也沒測過";; esac
+   else
+     cnt=x; [ -z "${DK_BASE:-}" ] || cnt=$(git -C "$DK_PROJECT_ROOT" rev-list --count "$DK_BASE..$DK_BRANCH" 2>/dev/null) || cnt=x
+     [ "$cnt" = 0 ] || decline "最後一次結波之後還有 commit，沒審過也沒測過"
+   fi
+ }
+ # AC4：退回等人。什麼都不合、不刪 worktree 與分支、不關 pane；process 行首刻意不用 task-close
+ # （dk-timeline 拿 task-close 當結案時間）。
+ auto_decline() {
+   dk_process "auto-declined: $declines"
++  dk_title_sync "$dir" || true   # 當場更新：人馬上看得到「等你決定」，不等守望下一輪
+   set_decline_line "$declines"
+   herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
+   commit_memory
+   echo "auto-declined: $declines"; exit 6
+ }
+ # AC6：merge-close 的 tab 由脫離本行程的背景行程延遲關：跑這支腳本的執行領導就住在它的根 pane
+ # 上，當場關等於殺掉自己、結案輸出沒人看得到。三條標準串流都導到 /dev/null，否則呼叫端
+ # （$(…)、bats 的 run）會等它結束才返回。
+ auto_close_tab() {
+   local delay="${DK_TAB_CLOSE_DELAY:-5}"
+@@ -357,20 +358,21 @@ del_branches() { # -d（合併過，安全）或 -D（放棄）
+   if [ "$any" = 0 ]; then git -C "$DK_PROJECT_ROOT" branch "$1" "$DK_BRANCH" >/dev/null 2>&1 || true; fi
+ }
+ if [ "$abandon" = 1 ]; then
+   printf '# %s 結案\n結果：abandoned   分支：%s\n## 原因\n%s\n' "$DK_DISPLAY" "$DK_BRANCH" "$reason" > "$dir/report.md"
+   # 計畫階段就放棄時這裡沒有 worktree、沒有分支、沒有 tab 要收（AC2）：cleanup 的
+   # 逐 repo 迴圈是空的，del_branches 的退路對不存在的分支是 no-op。剩下的就是標 INDEX、
+   # commit 記憶、清 .sessions 與 pane 名字。
+   cleanup; del_branches -D
+   index_set abandoned "$reason"
+   dk_process "task-close abandoned: $reason"
++  dk_title_sync "$dir" || true   # 守望已經停掉，最後一次由這裡更新（下面兩處同理）
+   commit_memory
+   echo abandoned; finish_note; exit 0
+ fi
+ if [ "$legacy" = 0 ] && [ ! -f "$dir/.repos" ]; then
+   echo "dk-task-close: 任務尚未實體化（沒有 $dir/.repos），沒有分支可以合併；要收掉就 dk-task-close --abandon \"<原因>\""; exit 1
+ fi
+ # 逐 repo 的 worktree 乾淨檢查。訊息在多 repo 模式帶 <名>: 前綴。
+ dirty=""
+ while read -r rname rroot rwt _; do
+   [ -n "$rname" ] || continue
+@@ -448,20 +450,21 @@ if [ "$presync" = 0 ] && sync_eligible; then
+     esac
+   fi
+ elif [ "$auto" = 1 ] && ! sync_eligible; then
+   # ⑧ legacy（沒有 DK_BASE）照舊不成立；照舊往下跑預檢，⑨ 的衝突一併列出
+   decline "主分支在開工後有新 commit，合併結果沒被測過"
+ fi
+ if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work already on the current branch, nothing to merge
+   sha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD); cleanup
+   index_set "done" "in-tree $sha"
+   dk_process "task-close in-tree $sha"
++  dk_title_sync "$dir" || true
+   fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
+   commit_memory
+   echo "closed $sha"; finish_note; exit 0
+ fi
+ 
+ # ── 兩階段合併（AC13）─────────────────────────────────────────────────────────
+ # 先對每個 repo 預檢（merge --no-commit --no-ff 之後立刻 abort），全過才逐 repo 真合併。
+ # 一個 repo 衝突就整批不合：半套合併沒有一鍵回復，人得自己記住哪幾個已經進了主樹。
+ conflict=""; localchg=""; pout=""
+ while read -r rname rroot _ _; do
+@@ -522,11 +525,11 @@ index_set "done" "merged $sha"
+ dk_process "task-close merged $sha"
+ fill_timeline; set_result_line "merged $sha"; set_summary_line merged "$sha"; set_decline_line ""
+ if [ "$auto" = 1 ]; then
+   herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
+   if [ "${DK_FINISH:-}" = merge-close ] && [ -n "${DK_TASK_TAB:-}" ]; then
+     dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
+   fi
+ fi
+ commit_memory
+ echo "merged $sha"; finish_note
+-[ "$tab_scheduled" = 0 ] || auto_close_tab
++if [ "$tab_scheduled" = 1 ]; then auto_close_tab; else dk_title_sync "$dir" || true; fi
+diff --git a/.dkbo/bin/dk-title b/.dkbo/bin/dk-title
+new file mode 100755
+index 0000000..1ef93bb
+--- /dev/null
++++ b/.dkbo/bin/dk-title
+@@ -0,0 +1,58 @@
++#!/usr/bin/env bash
++# dk-title [<短名>]                 — 印這個任務的 tab 與 session 標題、tab 是否被人改過
++# dk-title set [<短名>] "<新名>"    — 改給人看的任務名並立刻更新 tab（人改過的也重新接手）
++# dk-title auto [<短名>]            — 清掉自訂名，恢復自動
++# 省略短名＝目前綁定的任務。退出碼：0 成功／2 用法或名字不合法／1 其他。
++# 自訂名放 .sessions/title/，不改 .task.env、INDEX、brief，也不動 herdr 註冊名與分支名。
++set -euo pipefail
++. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/title.sh"
++bad() { echo "dk-title: $*" >&2; exit 2; }
++usage() { bad '用法：dk-title [<短名>]｜dk-title set [<短名>] "<新名>"｜dk-title auto [<短名>]'; }
++resolve() { # [SHORT] → dir
++  if [ $# -eq 0 ]; then dir=$(dk_task_dir) || exit 1
++  else
++    [[ "$1" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || bad "短名不合法：'$1'"
++    dir=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true)
++  fi
++  [ -n "$dir" ] && [ -f "$dir/.task.env" ] || dk_die "沒有這個任務：${1:-$dir}"
++  name=$(basename "$dir")
++}
++show() {
++  local tab cur how title
++  tab=$(dk_title_tab "$dir"); title=$(dk_title_make "$dir" tab)
++  echo "tab：$title"
++  echo "session：$(dk_title_make "$dir" session)"
++  if [ -z "$tab" ]; then how="沒有可更新的 tab"
++  else
++    cur=$(dk_title_live "$tab") || cur=""; how="自動更新"
++    if dk_title_touched "$dir" "$tab" "$cur" "$title"; then
++      how="人改過${cur:+（現在是「$cur」）}，不再自動更新（dk-title set 或 auto 會重新接手）"
++    fi
++  fi
++  echo "tab 名：$how"
++}
++apply() { # 名字已經存好：立刻更新 tab，再說明哪些不會跟著變
++  local tab row
++  dk_title_sync "$dir" force; show
++  tab=$(dk_title_tab "$dir"); row=$(dk_title_row "$name" "$tab")
++  if [ -n "$tab" ] && [ "$row" != "auto"$'\t'"$(dk_title_make "$dir" tab)"$'\t' ]; then
++    echo "dk-title: tab $tab 這次沒改成功，守望下一輪會再試" >&2
++  fi
++  echo "已在跑的 lead 的 session 與 RC 標題不會跟著變；要一起改，請在該 session 打：/rename $(dk_title_make "$dir" session)"
++}
++
++case "${1:-}" in
++  set)
++    shift
++    case $# in 1) new="$1"; resolve;; 2) new="$2"; resolve "$1";; *) usage;; esac
++    [ -n "${new//[[:space:]]/}" ] || bad "新名不得為空"
++    [[ "$new" != *[\"\$\`\\]* && "$new" != *$'\n'* && "$new" != *$'\r'* ]] || bad "新名不得含 \" \$ \` 反斜線或換行"
++    mkdir -p "$DK_ROOT/.sessions/title"; f="$(dk_title_file "$name").name"
++    printf '%s\n' "$new" > "$f.tmp.$$"; mv "$f.tmp.$$" "$f"
++    apply;;
++  auto)
++    shift; [ $# -le 1 ] || usage
++    resolve "$@"; rm -f "$(dk_title_file "$name").name"; apply;;
++  -*) usage;;
++  *) [ $# -le 1 ] || usage; resolve "$@"; show;;
++esac
+diff --git a/.dkbo/bin/dk-watch b/.dkbo/bin/dk-watch
+index c6cf5da..58ca6b3 100755
+--- a/.dkbo/bin/dk-watch
++++ b/.dkbo/bin/dk-watch
+@@ -1,17 +1,17 @@
+ #!/usr/bin/env bash
+ # dk-watch [--once] [--interval SEC] [--ensure]           — blocked + reviewer-timeout watcher for the bound task
+ # dk-watch --events [--once] [--ensure]                   — herdr 事件訂閱器：畫面一出現審批／額度就當場處理
+ # dk-watch --chores [--once] [--interval SEC] [--ensure]  — blocked watcher for the running chores (no task binding)
+ set -euo pipefail
+ . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/kinds.sh"
+-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"
++. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/title.sh"
+ once=0; interval=""; ensure=0; chores=0; events=0
+ while [ $# -gt 0 ]; do case "$1" in
+   --once) once=1; shift;; --interval) interval="$2"; shift 2;;
+   --ensure) ensure=1; shift;; --chores) chores=1; shift;; --events) events=1; shift;;
+   *) dk_die "unknown flag $1";; esac; done
+ [ -n "$interval" ] || { if [ "$events" = 1 ]; then interval=2; else interval=30; fi; }
+ cdir="$DK_ROOT/tasks/_chores"                       # chore mode: no .task.env, so pid and markers live in
+ cmark="$DK_ROOT/.sessions/chores.blocked"           # .sessions, which is gitignored and already holds transient state
+ cpid="$DK_ROOT/.sessions/chores.watch.pid"
+ crdir="$DK_ROOT/.sessions/chores"                   # 一件雜務一個記錄檔；存在 ⟺ 它還在跑
+@@ -372,20 +372,21 @@ idle_check() { # NOW LIST
+       mins=$(( (now - start) / 60 ))
+       dk_process "idle $agent ${mins}min"; printf '%s\nmin=%s\n' "$epoch" "$mins" > "$m"
+     fi
+     if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" \
+          "[TIMEOUT] from dk-watch: $agent 閒置 $mins 分鐘未交（state 不是這一輪的 done）"; then echo delivered >> "$m"; fi
+   done < "$dir/.panes"
+ }
+ 
+ tick() {
+   [ -f "$dir/.panes" ] || exit 0
++  dk_title_sync "$dir" || true   # 放在 agent list 之前：那一步失敗會直接結束這一輪
+   local now list; now=$(date +%s); list=$(dk_h_soft agent list) || return 0
+   mkdir -p "$dir/.blocked"
+   while read -r agent _pane; do
+     [ -n "$agent" ] || continue
+     if assess "$agent" "$list"; then continue; fi   # 畫面上有審批／額度：當場處理，不必等門檻
+     st=$(agent_status "$agent" "$list")
+     if [ "$st" = blocked ]; then handle_block "$agent" 0   # herdr 說它卡了但畫面沒佐證：給一個門檻的緩衝
+     else task_block_clear "$agent"; fi                     # .limit 不在這裡清：額度不會自己好
+   done < "$dir/.panes"
+   dk_task_env   # pick up DK_KIND_DOWN changes made since the watcher started (settings.env is read once at start)
+diff --git a/.dkbo/kinds/agy.sh b/.dkbo/kinds/agy.sh
+index b23e5ad..21b4a74 100644
+--- a/.dkbo/kinds/agy.sh
++++ b/.dkbo/kinds/agy.sh
+@@ -26,13 +26,15 @@ KIND_PROMPT_QUEUES=unknown
+ # trustedWorkspaces 逐路徑精確比對、不繼承上層）走的不是工具審批那條路。它實際的畫面字樣
+ # 還沒實測過，所以沒有加進下面的 regex —— 下次實跑撞到時把原文補進來。
+ KIND_BLOCK_RE='Requesting permission|Run this command\?|Yes, and always allow'
+ # 裸 `quota` 不能用：agy 的啟動橫幅就叫 `bal@host (Antigravity Starter Quota)`，每個 agy 員工
+ # 一 spawn 就會被判撞額度、該 kind 當場熔斷（BACKLOG 2026-09-19 實測）。只收「耗盡」的說法。
+ # 實測耗盡原文：Individual quota reached, Resets in 102h11m1s
+ KIND_QUOTA_RE='quota reached|quota exceeded|rate limit|usage limit|resource exhausted'
+ kind_args() { echo "--model $1 --effort $2 --dangerously-skip-permissions$(dk_add_dirs)"; }
+ # agy 同樣沒有設 session 顯示名的旗標，回空字串。
+ kind_session_args() { return 0; }
++# agy 沒有 Remote Control，回空。
++kind_rc_args() { return 0; }
+ # guard 只掛 claude 員工的 PreToolUse hook，agy 沒有對應機制，回空字串（契約同 kind_session_args）。
+ kind_guard_args() { return 0; }
+ kind_mcp_list() { agy mcp list 2>/dev/null | awk 'NR>1{print $1}'; }
+diff --git a/.dkbo/kinds/claude.sh b/.dkbo/kinds/claude.sh
+index 70a6a62..2a2c13b 100644
+--- a/.dkbo/kinds/claude.sh
++++ b/.dkbo/kinds/claude.sh
+@@ -33,15 +33,18 @@ KIND_PROMPT_QUEUES=unknown   # layer-3 smoke updates this: does a prompt sent wh
+ # codex、agy 不設（視為 0，行為與以前完全相同：當場通知）。
+ KIND_BLOCK_GRACE_SEC=150
+ 
+ # claude 的審批 herdr 認得（會回 blocked），這兩行是第二道訊號，不是唯一依據。
+ KIND_BLOCK_RE='Do you want|Allow this|❯ 1\. Yes'
+ KIND_QUOTA_RE='usage limit|rate limit'
+ kind_args() { echo "--model $1 --effort $2 --permission-mode auto$(dk_add_dirs)"; }
+ # CLI 那側的 session 顯示名（session picker 與終端標題）。herdr 的註冊名是另一回事：
+ # 它只吃 [a-z][a-z0-9_-]{0,31}，放不進 workspace 名字裡的斜線。
+ kind_session_args() { [ -n "${1:-}" ] && echo "--name $1"; return 0; }
++# Remote Control 的旗標，一行一個參數（標題可以含空白，不能用字串接）。只有 dk-leader --run 會用；
++# RC 會把對話上傳，所以規劃領導與員工都不帶。
++kind_rc_args() { [ -z "${1:-}" ] || printf '%s\n' --remote-control "$1"; }
+ # 員工專用的 PreToolUse guard（hooks/dk-guard 擋掉已知會跳審批的指令，訊息附替代做法）。
+ # 只由 dk-spawn、dk-chore 接在 kind_args 後面；dk-leader 不接，所以不併進 kind_args。
+ # --settings 吃檔案路徑，檔內 command 用 "$DK_ROOT" 展開（員工 pane 的環境變數），.dkbo/ 整個搬走也不用改。
+ kind_guard_args() { echo "--settings $DK_ROOT/hooks/claude-employee.settings.json"; }
+ kind_mcp_list() { claude mcp list 2>/dev/null | awk -F: 'NF>1{print $1}'; }
+diff --git a/.dkbo/kinds/codex.sh b/.dkbo/kinds/codex.sh
+index 59862b6..f082d6c 100644
+--- a/.dkbo/kinds/codex.sh
++++ b/.dkbo/kinds/codex.sh
+@@ -13,13 +13,15 @@ KIND_PROMPT_QUEUES=unknown
+ # 與 `Press enter to con`，整句 `Press enter to confirm` 兩個都認不得。
+ KIND_BLOCK_RE='Allow command|Run this command\?|Do you want|Press enter to'
+ # 0.12.0：拿掉了 `rate limit` 這個分支——它同時命中「Approaching rate limits」選單標題與選單
+ # 第 3 項的說明文字，跟 claude.sh 的 KIND_QUOTA_RE 第 2 個分支是同一個字串。codex 只印這個片語的
+ # 暫時性限流（快到額度、還沒真的撞到）從此不再熔斷 kind；真正耗盡時 `usage limit`／`Upgrade to
+ # Plus` 兩個分支仍會命中。這是想要的行為，不是回歸。
+ KIND_QUOTA_RE="You've hit your usage limit|usage limit|Upgrade to Plus"
+ kind_args() { echo "-m $1 -c model_reasoning_effort=$2 -a never -s workspace-write$(dk_add_dirs)"; }
+ # codex 沒有設 session 顯示名的旗標（`codex --help` 只有 --name 之外的東西），回空字串。
+ kind_session_args() { return 0; }
++# codex 沒有 Remote Control，回空。
++kind_rc_args() { return 0; }
+ # guard 只掛 claude 員工的 PreToolUse hook，codex 沒有對應機制，回空字串（契約同 kind_session_args）。
+ kind_guard_args() { return 0; }
+ kind_mcp_list() { codex mcp list 2>/dev/null | awk 'NR>1{print $1}'; }
+diff --git a/.dkbo/lib/common.sh b/.dkbo/lib/common.sh
+index 33a45cd..7b9b8f2 100644
+--- a/.dkbo/lib/common.sh
++++ b/.dkbo/lib/common.sh
+@@ -122,29 +122,30 @@ dk_index_set() { # NAME STATUS NOTE  — rewrite the row whose name column match
+   case "$rc" in
+     0|1) mv "$f.tmp" "$f"; return "$rc";;    # 0 命中、1 沒命中；兩種情況 $f.tmp 都是完整的
+     *)   rm -f "$f.tmp"; dk_die "dk_index_set: awk failed (rc=$rc) on $f";;
+   esac
+ }
+ 
+ dk_settings() { # load .dkbo/settings.env over the defaults; warn once per process tree when the file is missing
+   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
+   DK_LAYOUT="grid"
+   DK_REPOS=""; DK_SETUP_CMD=""
++  DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
+   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
+   if [ -f "$DK_ROOT/settings.env" ]; then
+     # shellcheck disable=SC1091
+     . "$DK_ROOT/settings.env"
+   elif [ -z "${DK_SETTINGS_WARNED:-}" ]; then
+     echo "dk: $DK_ROOT/settings.env missing; using defaults (run /dkbo-init)" >&2; DK_SETTINGS_WARNED=1
+   fi
+   export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
+-  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD
++  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC
+   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
+   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
+   local v
+   for v in ${!DK_TEST_CMD_@} ${!DK_SETUP_CMD_@}; do export "${v?}"; done
+ }
+ # DK_LAYOUT=tabs：每位員工、pm、雜務、規劃領導各開一個 herdr tab，不切窗格。其他值（含空、打錯）一律當 grid。
+ dk_tabs_mode() { [ "${DK_LAYOUT:-grid}" = tabs ]; }
+ dk_commit_memory() { # <message> <path…> — commit只有這幾條路徑（任務／雜務記憶）到主樹
+   # 記憶是 markdown、可 grep、進 git —— 但在這之前沒有任何一步真的把它們放進 git，
+   # 結案後整個 tasks/<t>/ 還是 untracked，一個 git clean 就抹掉所有裁定理由。
+diff --git a/.dkbo/lib/title.sh b/.dkbo/lib/title.sh
+new file mode 100644
+index 0000000..d208c93
+--- /dev/null
++++ b/.dkbo/lib/title.sh
+@@ -0,0 +1,174 @@
++# shellcheck shell=bash
++# 給人看的標題：任務 tab 是「產品・任務・狀態」，session 與 RC 是「產品・任務」。Source，不執行。
++# 狀態不另外記，每次從 process.md 與 .task.env 的事實推導。取名是錦上添花：這裡的失敗一律不往上傳，
++# 只在 .sessions/<任務資料夾名>.watch.log 記一行，同一句不重複記。
++#
++# .sessions/title/ 底下（不進版控）：
++#   <任務資料夾名>        tab 記錄，一個 tab 一列：tab id、auto|manual、上次設的 label、將要設的 label
++#                         （tab 字元分隔）。逐 tab 記，所以交棒換 tab 就自然重新開始，交棒失敗退回規劃 tab 也接得上。
++#   <任務資料夾名>.name   dk-title set 的自訂名
++#   <任務資料夾名>.take   人要 dkbo 重新接手 tab 名，還沒做成（拿不到鎖、讀不到 label）；做成就刪
++#   <任務資料夾名>.lock   鎖：改記錄檔一律在鎖內（dk_title_locked）
++command -v dk_utf8_trunc >/dev/null 2>&1 || . "$DK_ROOT/lib/kinds.sh"
++
++dk_title_file() { echo "$DK_ROOT/.sessions/title/$1"; }
++dk_title_env() { # DIR KEY → .task.env 的值。不 source：這裡常要看不是自己綁定的任務，不能蓋掉呼叫端的 DK_*
++  sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "$1/.task.env" 2>/dev/null | tail -1 || true
++}
++dk_title_clean() { # TEXT → 換行與控制字元換成空白、連續空白併成一個、去頭尾空白
++  local s="${1//[[:cntrl:]]/ }"
++  while [[ "$s" == *"  "* ]]; do s=${s//  / }; done
++  s=${s# }; printf '%s' "${s% }"
++}
++dk_title_len() { printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '; }   # 字元數：不數 UTF-8 延續位元組，不靠 locale
++dk_title_product() { # 每次重讀 settings.env：守望是常駐的，產品名中途改了也要跟上。繼承來的環境變數不算
++  local v
++  v=$(
++    DK_PRODUCT=""
++    # shellcheck disable=SC1091
++    [ ! -f "$DK_ROOT/settings.env" ] || . "$DK_ROOT/settings.env" >/dev/null 2>&1
++    printf '%s' "$DK_PRODUCT"
++  ) || v=""
++  v=$(dk_title_clean "$v")
++  [ -n "$v" ] || v=$(dk_title_clean "$(basename "$DK_PROJECT_ROOT")")
++  printf '%s' "$v"
++}
++dk_title_compose() { # PRODUCT TASK [STATUS] → 標題。超過 60 個字元只截任務名，至少留 1 個字元加「…」
++  local p t s="${3:-}" keep
++  p=$(dk_title_clean "$1"); t=$(dk_title_clean "$2"); [ -z "$s" ] || s="・$s"
++  while [[ "$p" == -* ]]; do p=${p#-}; done   # 開頭的 - 會被 CLI 當成旗標
++  keep=$((60 - $(dk_title_len "$p・$s")))      # 任務名放得下的字元數
++  if [ "$(dk_title_len "$t")" -gt "$keep" ]; then
++    keep=$((keep - 1)); [ "$keep" -ge 1 ] || keep=1
++    if [ "$(dk_title_len "$t")" -gt $((keep + 1)) ]; then t=$(dk_utf8_trunc "$t" "$keep"); t="${t% }…"; fi
++  fi
++  printf '%s・%s%s\n' "$p" "$t" "$s"
++}
++dk_title_task() { # DIR → 任務名：自訂名 > DK_DISPLAY > 短名
++  local v
++  v=$(cat "$(dk_title_file "$(basename "$1")").name" 2>/dev/null) || v=""
++  [ -n "$v" ] || v=$(dk_title_env "$1" DK_DISPLAY)
++  [ -n "$(dk_title_clean "$v")" ] || v=$(dk_title_env "$1" DK_SHORT)
++  printf '%s' "$v"
++}
++dk_title_pending() { # DIR SINCE → 0 表示有 SINCE（空＝不限）之後建的未決待決項
++  local log="$DK_ROOT/.sessions/pending.log" name r
++  name=$(basename "$1")
++  grep -qF "\"$name\"" "$log" 2>/dev/null || return 1
++  r=$(jq -Rn --arg t "$name" --arg since "$2" '[inputs | fromjson?] | reduce .[] as $r ({};
++        if $r.op == "add" then .[$r.n | tostring] = $r else del(.[$r.n | tostring]) end)
++      | any(.[]; .task == $t and .at >= $since)' "$log" 2>/dev/null) || return 1
++  [ "$r" = true ]
++}
++dk_title_status() { # DIR → 狀態字。只比對 process.md 的欄位，自由文字行（ruling:、minor: …）提到同樣字樣不算
++  local n fin ask rev hand closed since
++  n=$(dk_title_env "$1" DK_WAVE); [[ "$n" =~ ^[0-9]+$ ]] || n=""
++  read -r fin ask rev hand closed since <<< "$(awk -v n="$n" '
++    $2 == "task-close" && ($3 == "merged" || $3 == "in-tree") { fin = "已完成"; next }
++    $2 == "task-close" && $3 == "abandoned:" { fin = "已放棄"; next }
++    $2 == "auto-declined:" || $2 == "merge-conflict" { ask = 1; next }
++    $2 == "task-close" && $3 ~ /^(merge-failed|local-changes):?$/ { ask = 1; next }
++    $2 == "gate1-held:" { held = 1; next }
++    $2 == "gate1" && $3 == "approved" && NF == 3 { held = 0; next }
++    $2 == "wave-open" && $3 ~ /^[0-9]+$/ { ask = 0; held = 0; since = $1; next }
++    $2 == "review" && n != "" && $3 == n && $4 == "spawned" { rev = 1; next }
++    $2 == "review" && n != "" && $3 == n && ($4 == "verdict" || $4 == "skipped:") { rev = 0; next }
++    $2 == "handoff" && $3 == "run-leader" { hand = 1; next }
++    ($2 == "wave-close" || $2 == "wave-close:") && / agents closed$/ { closed = 1 }
++    END { print (fin == "" ? "-" : fin), (ask || held) + 0, rev + 0, hand + 0, closed + 0, since }' "$1/process.md" 2>/dev/null)" || true
++  if [ "${fin:--}" != - ]; then echo "$fin"
++  elif [ "${ask:-0}" = 1 ] || dk_title_pending "$1" "${since:-}"; then echo 等你決定
++  elif [ -n "$n" ]; then if [ "${rev:-0}" = 1 ]; then echo "波${n}審查"; else echo "波$n"; fi
++  elif [ "${hand:-0}" = 1 ]; then if [ "${closed:-0}" = 1 ]; then echo 收尾; else echo 準備中; fi
++  else echo 計畫中; fi
++}
++dk_title_make() { # DIR tab|session [STATUS] → 標題
++  local s=""
++  if [ "$2" = tab ]; then
++    s="${3:-$(dk_title_status "$1")}"
++    # 任務 tab 已經開好、handoff 行還沒寫的那幾秒（或交棒失敗）：照建立時的「準備中」，不要閃回計畫中
++    if [ "$s" = 計畫中 ] && [ -n "$(dk_title_env "$1" DK_TASK_TAB)" ]; then s=準備中; fi
++  fi
++  dk_title_compose "$(dk_title_product)" "$(dk_title_task "$1")" "$s"
++}
++
++# ── tab 更新 ──────────────────────────────────────────────────────────────────
++dk_title_tab() { # DIR → 這個任務的 tab id：任務 tab；還沒交棒的佇列任務是規劃 tab；都沒有就空
++  local t; t=$(dk_title_env "$1" DK_TASK_TAB)
++  [ -n "$t" ] || t=$(dk_queue_get "$(dk_title_env "$1" DK_SHORT)" tab)
++  printf '%s' "$t"
++}
++dk_title_row() { # NAME TAB → 「auto|manual<TAB>上次設的<TAB>將要設的」；沒有記錄就空
++  T="$2" awk -F'\t' '$1 == ENVIRON["T"] { r = $2 "\t" $3 "\t" $4 } END { if (r != "") print r }' "$(dk_title_file "$1")" 2>/dev/null || true
++}
++dk_title_record() { # NAME TAB auto|manual SET [PENDING] — 取代這個 tab 的那一列。讀整檔再寫回，要在鎖內叫
++  local f; f=$(dk_title_file "$1")
++  mkdir -p "$DK_ROOT/.sessions/title" || return 1
++  { if [ -f "$f" ]; then T="$2" awk -F'\t' '$1 != ENVIRON["T"]' "$f"; fi
++    printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "${5:-}"; } > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
++}
++dk_title_live() { # TAB → herdr 上現在的 label（已正規化）；讀不到回非零
++  local l
++  l=$(herdr tab get "$1" 2>/dev/null </dev/null) || return 1
++  l=$(printf '%s' "$l" | jq -r '.result.tab.label // empty' 2>/dev/null) || return 1
++  l=$(dk_title_clean "$l"); [ -n "$l" ] || return 1
++  printf '%s' "$l"
++}
++dk_title_note() { # NAME TEXT — 同一句只記一次
++  local f="$DK_ROOT/.sessions/$1.watch.log"
++  grep -qF "title: $2" "$f" 2>/dev/null || echo "$(dk_now) title: $2" >> "$f" 2>/dev/null || true
++}
++dk_title_locked() { # NAME CMD… — 在這個任務的標題鎖內跑 CMD；等 5 秒拿不到就不跑、回非零。沒有 flock 就不鎖
++  local name="$1"; shift
++  mkdir -p "$DK_ROOT/.sessions/title" 2>/dev/null || return 1
++  (
++    if command -v flock >/dev/null 2>&1; then flock -w 5 9 || exit 1; fi
++    "$@"
++  ) 9>"$(dk_title_file "$name").lock"
++}
++dk_title_last() { # DIR TAB → 同 dk_title_row 的形狀，但沒有記錄時補上「dkbo 最後設的應該是什麼」
++  local row short set=""
++  row=$(dk_title_row "$(basename "$1")" "$2")
++  if [ -z "$row" ]; then
++    short=$(dk_title_env "$1" DK_SHORT)
++    # 規劃 tab 建立時還沒有任務資料夾，建立時的 label 記在佇列項裡；都沒有＝升級前就在跑的任務，label 是 dk/<短名>
++    [ "$2" != "$(dk_queue_get "$short" tab)" ] || set=$(dk_queue_get "$short" tablabel)
++    row="auto"$'\t'"${set:-dk/$short}"$'\t'
++  fi
++  printf '%s\n' "$row"
++}
++dk_title_touched() { # DIR TAB CUR WANT → 0＝人改過。CUR 空＝讀不到，只看記錄。守望與 dk-title 共用這一個判法
++  local st set pend
++  [ ! -e "$(dk_title_file "$(basename "$1")").take" ] || return 1
++  IFS=$'\t' read -r st set pend <<< "$(dk_title_last "$1" "$2")"
++  [ "$st" != manual ] || return 0
++  [ -n "$3" ] && [ "$3" != "$4" ] && [ "$3" != "$set" ] && [ "$3" != "$pend" ]
++}
++dk_title_sync() { # DIR [force] — 讓 tab 名跟上現在的標題；force（dk-title 用）連人改過的也重新接手
++  # 永遠回 0。讀 label、rename、寫記錄都在同一把鎖內，標題也在鎖內才算：守望與 dk-title／dk-task-close
++  # 同時跑時，後拿到鎖的一定用最新的事實，不會把舊狀態蓋回去。
++  local name; name=$(basename "$1")
++  [ -n "$(dk_title_tab "$1")" ] || return 0
++  # 接手的意思先落檔再搶鎖：這次做不成，守望下一輪也會照做
++  if [ "${2:-}" = force ]; then { mkdir -p "$DK_ROOT/.sessions/title" && : > "$(dk_title_file "$name").take"; } 2>/dev/null || true; fi
++  dk_title_locked "$name" dk__title_sync_locked "$1" "$name" || true
++  return 0
++}
++dk__title_sync_locked() { # DIR NAME
++  local tab want cur st set pend take; take="$(dk_title_file "$2").take"
++  tab=$(dk_title_tab "$1"); want=$(dk_title_make "$1" tab)
++  IFS=$'\t' read -r st set pend <<< "$(dk_title_last "$1" "$tab")"
++  if [ ! -e "$take" ]; then
++    [ "$st" != manual ] || return 0
++    if [ "$set" = "$want" ] && [ -z "$pend" ]; then return 0; fi
++  fi
++  if ! cur=$(dk_title_live "$tab"); then dk_title_note "$2" "讀不到 tab $tab 的名字"; return 0; fi
++  if dk_title_touched "$1" "$tab" "$cur" "$want"; then dk_title_record "$2" "$tab" manual "$cur"; return 0; fi
++  # 先記下將要設的值再 rename：做到一半被殺，下一輪看到新 label 才知道是自己設的
++  dk_title_record "$2" "$tab" auto "$cur" "$want" || return 0
++  rm -f "$take"   # 記錄已經是 auto，接手做成了；rename 失敗下一輪照一般路徑重試
++  if [ "$cur" != "$want" ] && ! herdr tab rename "$tab" "$want" >/dev/null 2>&1 </dev/null; then
++    dk_title_note "$2" "tab $tab 改名失敗"; return 0
++  fi
++  dk_title_record "$2" "$tab" auto "$want" || true
++}
+diff --git a/.dkbo/settings.env b/.dkbo/settings.env
+index 59234b0..7c98cdd 100644
+--- a/.dkbo/settings.env
++++ b/.dkbo/settings.env
+@@ -14,13 +14,15 @@ DK_REVIEW_TIER="L"              # reviewer 的檔位（M 或 L）。審查是全
+ DK_REPOS=""                     # 這個專案由哪幾個獨立 git repo 組成：`<名>=<路徑>` 空白分隔，
+                                 # 路徑相對本專案根，第一個必須是主 repo（`.`，放 .dkbo/ 的那個）。
+                                 # 名字 [a-z][a-z0-9_]{0,15}。空字串＝單 repo，行為與 0.9.2 相同。
+                                 # 例：DK_REPOS="app=. api=../api-backend shared=../shared-lib"
+ DK_SETUP_CMD=""                 # 主 repo 的 worktree 切好之後跑一次的依賴鉤子（乾淨環境，失敗只警告）。
+                                 # pnpm 專案建議 "pnpm install --frozen-lockfile --prefer-offline"。
+ DK_GUARD_DENY_RE=""             # 員工 guard（hooks/dk-guard）的專案自訂拒絕樣式：一條 ERE，對切段後的每段指令比對，空字串＝無
+ DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats"   # 熱點檔：多個任務都會改、合併時預期有機械式衝突的檔（空白分隔、可含 * 樣式；字面相等才算）。只影響 dk-brief-check 並跑檢查的 WARN／INFO 分級
+ DK_GATE1_AUTO="1"               # 佇列任務（dk-queue）低風險時由腳本自動過關卡①；"1"＝開，其他值＝一律停下等人
+ DK_GATE1_HOLD=".github/** .dkbo/roles/**"   # 可改範圍碰到這些 glob 的佇列任務一律停在關卡①等人（空白分隔；只認完整路徑與 目錄/**）
++DK_PRODUCT=""                   # 產品名，給 tab 與 session 標題用（<產品>・<任務>・<狀態>）；空字串＝用專案根資料夾名
++DK_RC="1"                       # "1"＝執行領導（dk-leader --run）的 claude 開 Remote Control，手機上可以接著看；對話內容會上傳並存在 Anthropic 伺服器。其他值或沒有這個鍵＝不開
+ # 每個非主 repo 各自一條（名字接在鍵的後面）：
+ #   DK_TEST_CMD_<名>="…"        # dk-wave-close gate c 在該 repo 的 worktree 跑的測試指令
+ #   DK_SETUP_CMD_<名>="…"       # 該 repo 的依賴鉤子
+diff --git a/.dkbo/skills/init/SKILL.md b/.dkbo/skills/init/SKILL.md
+index fd15b2a..676c0e5 100644
+--- a/.dkbo/skills/init/SKILL.md
++++ b/.dkbo/skills/init/SKILL.md
+@@ -5,16 +5,17 @@ description: 第一次在專案啟用 dkbo 時執行。偵測已安裝的 AI CLI
+ # dkbo init
+ 
+ 逐步做，每步用 AskUserQuestion 或等人回答，一次問一題。
+ 
+ 0. 前置檢查：`git status --porcelain .dkbo AGENTS.md CLAUDE.md .claude .agents`。有輸出就停下，請人先 commit（員工的 worktree 只看得到已 commit 的檔案）。
+ 1. 偵測工具：執行 `bash -c '. .dkbo/lib/common.sh; . .dkbo/lib/kinds.sh; dk_kinds_available'`。對每個結果檢查登入狀態：`claude --version`、`codex login status`、`agy models | head -1`。列出可用者。
+ 2a. 問**領導** kind：預設偵測目前 pane 正在跑的 CLI（`herdr agent get "$HERDR_PANE_ID"` 的 `agent` 欄；讀不到就用 claude），只列第 1 步可用且已登入者。寫進 `settings.env` 的 `DK_LEADER_KIND`。這只影響 `dk-leader` 開出的第二位領導用哪個工具與哪組旗標（它取該 kind `KIND_DEFAULT_TIERS` 的 L 檔）—— 你自己這一位領導是人啟動的，dkbo 開不出來也不會改它。
+ 2b. 問**員工**主模型：預設 claude。若人選其他 kind，對 `.dkbo/roles/*.md` 每一檔：把 `kind:` 改成該 kind，並用 `.dkbo/kinds/<kind>.sh` 的 `KIND_DEFAULT_TIERS` 覆寫 `tiers:` 三檔（reviewer 沒有 S）。逐角色列出改後的值讓人確認或修改。同步更新 `.dkbo/roles/README.md` 的表。
+ 2c. 問**這個專案由哪幾個 repo 組成**（`DK_REPOS`）：先列候選 —— 主專案同層目錄裡是 git 根的那些（`for d in ../*/; do [ -d "$d/.git" ] && echo "$d"; done`）。人只選主 repo（或什麼都不選）就寫空字串，那是單 repo 模式、行為與 0.9.2 相同。要跨 repo 就寫 `<名>=<路徑>` 空白分隔、第一個是主 repo（路徑 `.`），名字 `[a-z][a-z0-9_]{0,15}`（它會接在 `DK_TEST_CMD_<名>` 後面當變數名）。例：`DK_REPOS="app=. api=../api-backend shared=../shared-lib"`。選了多 repo 就接著逐 repo 問測試指令 `DK_TEST_CMD_<名>`（主 repo 用 `DK_TEST_CMD`）。
+ 2d. 問**依賴鉤子**（`DK_SETUP_CMD`／`DK_SETUP_CMD_<名>`）：每個 worktree 切好之後會在乾淨環境跑一次，失敗只警告。偵測到 `pnpm-lock.yaml` 就預填 `pnpm install --frozen-lockfile --prefer-offline`（pnpm 的 content-addressable store 讓第二次安裝幾乎全是 hardlink）；npm／yarn 同理填各自的 ci／install。沒有依賴要裝就留空。順帶告訴人兩個坑：`git worktree add` 不會複製 `node_modules`（它是 gitignored），而 symlink 主樹的 `node_modules` 不要做 —— 任務分支改了 lockfile 時 worktree 會拿到舊依賴，而且它會變成全隊共用的執行環境。
+-3. 寫 `.dkbo/settings.env`（十一鍵，所有值加引號；多 repo 再加 `DK_TEST_CMD_<名>`／`DK_SETUP_CMD_<名>`）：`DK_LEADER_KIND`（第 2a 步的答案）、`DK_REPOS`（第 2c 步）、`DK_SETUP_CMD`（第 2d 步）、`DK_TEST_CMD`（從 PROJECT.md / package.json 等找測試指令，讓人確認；沒有就留空）、`DK_REVIEW_KINDS`（第二、第三意見工具：只列可用且已登入者，主模型放第一個，1 至 3 個，空白分隔）、`DK_REVIEW_MIN`（預設 1）、`DK_REVIEW_TIMEOUT_MIN`（預設 20）、`DK_TAB1_SLOTS`（4 或 6，看螢幕寬）、`DK_LAYOUT`（預設 `grid`；螢幕窄或想一人一個全螢幕就選 `tabs`，此時 `DK_TAB1_SLOTS` 不起作用）、`DK_WAVE_TIMEOUT_MIN`（整波逾時分鐘，預設 60，0 表示關閉）、`DK_REVIEW_TIER`（reviewer 檔位 M 或 L，預設 L；reviewer 是唯讀單輪的短 context，加碼成本遠低於 dev pane，而波審查漏掉的問題要到整枝評議才抓到，就得多開一整個修復波。換一個模型抓到的錯誤類別跟同一個模型想得更久抓到的不是同一批，所以第二個 kind 仍值得配，但它常撞額度、不能拿來代替檔位；人要省額度才降 M）。逐鍵讓人確認。不再改寫 LEADER.md 的 prose。
++2e. 問**產品名**（`DK_PRODUCT`，任務 tab 與領導 session 標題的開頭；留空＝用專案資料夾名），再問**要不要開 Remote Control**（`DK_RC`，`"1"` 開、`"0"` 關）：講明開了之後執行領導的對話內容會存在 Anthropic 伺服器、手機上看得到；要開的話這台機器先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。
++3. 寫 `.dkbo/settings.env`（十三鍵，所有值加引號；多 repo 再加 `DK_TEST_CMD_<名>`／`DK_SETUP_CMD_<名>`）：`DK_LEADER_KIND`（第 2a 步的答案）、`DK_PRODUCT` 與 `DK_RC`（第 2e 步）、`DK_REPOS`（第 2c 步）、`DK_SETUP_CMD`（第 2d 步）、`DK_TEST_CMD`（從 PROJECT.md / package.json 等找測試指令，讓人確認；沒有就留空）、`DK_REVIEW_KINDS`（第二、第三意見工具：只列可用且已登入者，主模型放第一個，1 至 3 個，空白分隔）、`DK_REVIEW_MIN`（預設 1）、`DK_REVIEW_TIMEOUT_MIN`（預設 20）、`DK_TAB1_SLOTS`（4 或 6，看螢幕寬）、`DK_LAYOUT`（預設 `grid`；螢幕窄或想一人一個全螢幕就選 `tabs`，此時 `DK_TAB1_SLOTS` 不起作用）、`DK_WAVE_TIMEOUT_MIN`（整波逾時分鐘，預設 60，0 表示關閉）、`DK_REVIEW_TIER`（reviewer 檔位 M 或 L，預設 L；reviewer 是唯讀單輪的短 context，加碼成本遠低於 dev pane，而波審查漏掉的問題要到整枝評議才抓到，就得多開一整個修復波。換一個模型抓到的錯誤類別跟同一個模型想得更久抓到的不是同一批，所以第二個 kind 仍值得配，但它常撞額度、不能拿來代替檔位；人要省額度才降 M）。逐鍵讓人確認。不再改寫 LEADER.md 的 prose。
+ 3b. 入口檔佈線：`install.sh` 已寫好 `AGENTS.md`（`讀 .dkbo/ENTRY.md 並依其行事。`）與 `CLAUDE.md`（`@AGENTS.md`），但它跑在本 skill 之前、那時還不知道領導是誰，所以不會無條件生出其他入口檔。依 `DK_LEADER_KIND` 確保對應入口檔存在：`claude` → `CLAUDE.md`、`codex` → `AGENTS.md`（兩者 install 已做，只需確認）、`agy` → 建 `GEMINI.md` 一行 `讀 .dkbo/ENTRY.md 並依其行事。`。已存在就不動。`DK_REVIEW_KINDS` 裡的 kind 同樣要有入口檔（reviewer 也要讀得到 ENTRY.md）。
+ 4. 預填 `.dkbo/PROJECT.md`：先讀既有的 `CLAUDE.md`、`AGENTS.md`、`.claude/rules/*.md`（若存在），從中抽技術棧、測試指令、慣例；再看 package.json / pyproject.toml / go.mod / Cargo.toml / Makefile 補齊。保持 ≤40 行，不重複既有指令檔已寫的規則，只寫事實。給人確認後存檔。
+ 4b. 衝突掃描：比對既有指令檔與 `.dkbo/PROTOCOL.md`、`.dkbo/LEADER.md`、`.dkbo/skills/{brain,plan,run}/SKILL.md` 會打架的規則，至少查這幾類：要求使用 subagent 或平行 agent、要求直接 commit/push 到 main、禁止建分支或 worktree、要求每次改動都問人。逐條列出「既有規則 vs dkbo 規則」，讓人決定改哪一邊。不自動修改既有檔案。
+ 5. MCP 檢查：對每個已選 kind 執行 `bash -c '. .dkbo/lib/common.sh; . .dkbo/lib/kinds.sh; dk_kind_load <kind>; kind_mcp_list'`，比對所有角色檔 `mcp:` 清單。缺的列出，並印出對應指令範本（`claude mcp add <name> -- <cmd>` / `codex mcp add <name> -- <cmd>` / `agy mcp add <name> <cmd>`）讓人自己執行。不要代寫含認證的設定。
+ 6. 結束時列出：可用工具、領導 kind、員工主模型、settings.env 的每一個值（含 `DK_REPOS` 與每個 repo 的 `DK_TEST_CMD_<名>`／`DK_SETUP_CMD_<名>`）、已佈線的入口檔、PROJECT.md 行數、缺少的 MCP。
+diff --git a/.dkbo/skills/run/SKILL.md b/.dkbo/skills/run/SKILL.md
+index 562484b..7438aa8 100644
+--- a/.dkbo/skills/run/SKILL.md
++++ b/.dkbo/skills/run/SKILL.md
+@@ -3,21 +3,21 @@ name: dkbo-run
+ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指名本篇）時使用。dkbo 執行階段。從 dk-resume 認清現場開始，開波、派工、收 DONE、派審查、裁定、處理 ESCALATE 與各種故障，最後整分支評議、結案合併。
+ ---
+ # dkbo 執行
+ 
+ 先讀 `.dkbo/LEADER.md`，再照本篇。
+ 
+ ## 不停車（交棒之後的總原則）
+ `/dkbo-run` 開跑後**不停下來等人**：人常在睡覺，一題選擇題就能讓任務停一整晚，而下游專案 A 的 autofold 執行中途問人的 4 題，人 4 題都選了推薦項。選擇題、規格缺口、reviewer 意見矛盾、修法取捨、要超過某個上限，一律**自己裁定**：選若錯代價最小、最容易回退的那個，記 `dk-process "ruling: [自主] <決定> — <原因> — <若錯代價>"`，繼續跑。不用 AskUserQuestion、不問「要繼續嗎」、不為報進度停下來。裁錯了人在關卡③看得到、改得回來；卡在一個問題上，人整晚什麼都拿不到。人自己打字插話照做（改需求走「跑一波」第 9 步），只是你不主動等他回覆。只有這幾種會停：關卡③（結案方式是等人，或 `dk-task-close --auto` 退回時）、不可逆或破壞性的操作、影響 worktree 以外的動作（push、發佈、動共用服務）、brief 壞到每一條路都只能猜——最後一種寫進 report.md 遺留段、停在關卡③、結束 turn，不開著問題空等。需要人事後決定、但不擋進度的事，用 `dk-pending add "<題目>" "<你先選的做法>" "<另一個做法>"` 記下（要授權的用 `--auth`、不帶選項），照代價最小的往下做。佇列任務（`dk-queue` 清單裡有本任務短名）要停在關卡③之前（含 brief 壞到只能猜）一定先 `dk-pending add`，否則佇列只能等到逾時。
+ 
+ ## 第 0 步：交棒（每次進本篇先看這一條）
+-`.task.env` 的 `DK_WORKTREE` 為空（任務還沒實體化）或 `HERDR_PANE_ID` 不等於 `DK_ROOT_PANE`（你不是任務根 tab 根 pane 上的執行領導）：跑 `dk-leader <short> --run`，然後**結束這個 turn**。它會切 worktree、跑 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫 `DK_WORKSPACE` 並記 process）開一個 label 為 `dk/<short>` 的任務根 tab、在它的根 pane 起執行領導並改綁 `.sessions`；`agent start` 之前任一步失敗會把 worktree、分支、tab 與 `.task.env` 全部還原，重跑是幂等的。交棒之後人的 session 不再是領導，員工的訊息都送到執行領導那裡（人要看進度用 `dk-resume <任務>`，唯讀）。
++`.task.env` 的 `DK_WORKTREE` 為空（任務還沒實體化）或 `HERDR_PANE_ID` 不等於 `DK_ROOT_PANE`（你不是任務根 tab 根 pane 上的執行領導）：跑 `dk-leader <short> --run`，然後**結束這個 turn**。它會切 worktree、跑 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫 `DK_WORKSPACE` 並記 process）開一個任務根 tab（label 是 `<產品>・<任務>・<狀態>`，之後由 dk-watch 更新；人要改任務名用 `dk-title set`）、在它的根 pane 起執行領導並改綁 `.sessions`；`agent start` 之前任一步失敗會把 worktree、分支、tab 與 `.task.env` 全部還原，重跑是幂等的。交棒之後人的 session 不再是領導，員工的訊息都送到執行領導那裡（人要看進度用 `dk-resume <任務>`，唯讀）。
+ 
+ ## 每次醒來先做
+ 1. 若不確定狀態：執行 `dk-resume`，讀完再行動。它印 brief、本波（base、reviewer 狀態、熔斷）、watcher 狀態、裁定、未處理訊息、每 tab 的員工。watcher 有兩行：`watch: …`（30 秒輪詢）與 `events: …`（herdr 事件訂閱，畫面一冒出審批或額度就動）。兩條是獨立的命脈，一條死了另一條還在；死了 dk-resume、dk-wave-open、dk-spawn 與 `dk-msg`（員工送 `[DONE]` 時）都會就地重啟並在 process 記一行 `watch died`，死因看 `.sessions/<任務>.watch.log`，你不用手動管。本波段開頭兩行是時間（任務已進行、本波已進行），在線員工每位附「等了 N min」——「該不該催」不必再憑感覺。
+ 2. 想看整張時間表（每波開了多久、dev 多久、審查多久）：`dk-timeline [<任務>]`；想看中斷（卡審批、額度、逾時、送不到、guard 擋下）、審查輪數與自動合併率：`dk-metrics [<任務>]`（`--all` 跨任務）。兩者只讀、零 token、不寫任何檔，隨時可跑；時間表結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段，你不用手抄。
+ 3. 送 `[TASK]`／`[DECISION]` 前，先讀 messages.log 裡未 ack 的訊息（`dk-msg` 會自動提示未 ack 則數）。你送給員工的 `[TASK]`／`[BUG]`／`[DECISION]`／`[STOP]` 一律背景送：當場返回、背景最多等 30 分鐘，送達那一刻才算重新指派；最終送不到記 `[UNDELIVERED]` 並進 process 的 `undelivered <target> [<type>]`（`dk-resume` 印得出），你不用自己背景重送。
+ 
+ ## 跑一波
+ 1. `dk-wave-open N`：記 base sha、寫每位成員的切片 `briefs/<成員>.md`（員工只讀切片）。它順手收掉綁在本專案已刪除 worktree 上的孤兒 listen 行程（前一個任務 qa 留下的 vite preview 之類，記 `reap orphan`）；成員宣告的 `port:N` 被別人佔著就 WARN 並記 `port-busy`：換一個空的埠、同步 brief 獨佔資源欄後 `dk-wave-open N --refresh`，再派那位成員。**開波失敗就停在這一步**，不要同一行接著 `dk-spawn`：它會拒絕拿著上一波切片的成員。
+ 2. 對該波每位成員 `dk-spawn <角色> [別名] [--tier S|M|L] [--kind K] [--model M] [--effort E] [--isolated]`（`--model`／`--effort` 各換一半，沒給的照檔位；`--tier` 永遠填這份工作本來的檔位）。實際模型由 `dk-spawn` 自動記；要不要改檔位看 `dk-metrics --all` 的 `## 首次通過率`，樣本不足不下結論。先派 dev 再派 qa，版面才會照 tab 填。結束這個 turn，閒置。員工訊息與人的輸入會自己推進來。不輪詢、不主動讀員工終端。
+ 3. 收到 dk-watch 的 `[DONE] wave N dev 全員完成`（dev 逐筆的 `[DONE]` 只落盤在 `messages.log`，不再逐筆叫醒你；聚合的觸發條件就是每位 dev 的 state 都寫了 `status: done`。要看個別回報就翻 `messages.log`，`dk-resume` 也會印。仍要確認 `state/<成員>.report.md` 有 `## 測試`）：`dk-review-pack N` 再 `dk-review`（只有一波的任務，這次審查就是整枝評議，改派 `dk-review 1 --tier L --effort high`）。reviewer 與 qa 並行，不必等 qa。型態「待命」的成員（只修 qa 回報的 BUG）不算進聚合，訊息會寫「待命 <成員> 不等」。
+diff --git a/.dkbo/templates/seed/settings.seed.env b/.dkbo/templates/seed/settings.seed.env
+index e3cc98b..711be11 100644
+--- a/.dkbo/templates/seed/settings.seed.env
++++ b/.dkbo/templates/seed/settings.seed.env
+@@ -14,13 +14,15 @@ DK_REVIEW_TIER="L"              # reviewer 的檔位（M 或 L）。審查是全
+ DK_REPOS=""                     # 這個專案由哪幾個獨立 git repo 組成：`<名>=<路徑>` 空白分隔，
+                                 # 路徑相對本專案根，第一個必須是主 repo（`.`，放 .dkbo/ 的那個）。
+                                 # 名字 [a-z][a-z0-9_]{0,15}。空字串＝單 repo，行為與 0.9.2 相同。
+                                 # 例：DK_REPOS="app=. api=../api-backend shared=../shared-lib"
+ DK_SETUP_CMD=""                 # 主 repo 的 worktree 切好之後跑一次的依賴鉤子（乾淨環境，失敗只警告）。
+                                 # pnpm 專案建議 "pnpm install --frozen-lockfile --prefer-offline"。
+ DK_GUARD_DENY_RE=""             # 員工 guard（hooks/dk-guard）的專案自訂拒絕樣式：一條 ERE，對切段後的每段指令比對，空字串＝無
+ DK_HOTSPOTS=""                  # 熱點檔（空白分隔，例 CHANGELOG.md locales/*.json）：多個任務都會改的檔，兩個任務只在這些檔重疊時並跑檢查印 INFO、不印 WARN；只影響 dk-brief-check 並跑檢查的 WARN／INFO 分級
+ DK_GATE1_AUTO="0"               # 佇列任務（dk-queue）低風險時由腳本自動過關卡①；"1"＝開，其他值＝一律停下等人
+ DK_GATE1_HOLD=".github/** .dkbo/roles/** .dkbo/PROTOCOL.md .dkbo/LEADER.md"   # 可改範圍碰到這些 glob 的佇列任務一律停在關卡①等人（空白分隔；只認完整路徑與 目錄/**）
++DK_PRODUCT=""                   # 產品名，給 tab 與 session 標題用（<產品>・<任務>・<狀態>）；空字串＝用專案根資料夾名
++DK_RC="1"                       # "1"＝執行領導（dk-leader --run）的 claude 開 Remote Control，手機上可以接著看；對話內容會上傳並存在 Anthropic 伺服器。其他值或沒有這個鍵＝不開
+ # 每個非主 repo 各自一條（名字接在鍵的後面）：
+ #   DK_TEST_CMD_<名>="…"        # dk-wave-close gate c 在該 repo 的 worktree 跑的測試指令
+ #   DK_SETUP_CMD_<名>="…"       # 該 repo 的依賴鉤子
+diff --git a/README.en.md b/README.en.md
+index c8f408d..578d51c 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -26,21 +26,21 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
+         backend · frontend · qa · reviewer-a(claude) · reviewer-b(codex) …
+                 │  dk-msg: [DONE] [BUG] [FIXED] [QUESTION] [ESCALATE] …
+                 ▼
+         .dkbo/tasks/<date-short>/  brief.md · process.md · state/ · messages.log · report.md
+ ```
+ 
+ **Life of a task**
+ 
+ 1. You invoke `/dkbo-plan` and tell it: "open task login, display name 'User login', requirements are…".
+ 2. The leader writes `brief.md`: goal, acceptance criteria, file ownership, shared contracts, and a wave table with one row per member tagged S/M/L. It runs `dk-brief-check` and only then moves on to review. Next `dk-brief-review` dispatches 2 to 3 reviewers of different kinds to read the raw request and the brief; after each revision the leader asks the same reviewers to look again (`--recheck`), and the loop only lets go once a round has zero must-fix items (at most 4 rounds; at the cap you decide). Only then does the leader hand you all three — the raw request, the brief, and a summary of the ruling — to confirm. This is **gate 1**.
+-3. You invoke `/dkbo-run`: only then does `dk-leader <short> --run` "materialize" the task — one worktree per repo in `DK_REPOS` (a multi-repo project; see [.dkbo/README.md](.dkbo/README.md), Traditional Chinese), a new tab labeled `dk/<short>` opened in the workspace you invoke `/dkbo-run` from (`HERDR_WORKSPACE_ID`; falls back to `.task.env`'s `DK_WORKSPACE` when empty, and rewrites it when the two differ), and a handoff to an execution leader in its root pane, freeing your session for the next task. Each wave: `dk-wave-open` writes a per-member slice of the brief, `dk-spawn` opens a pane and sends the first prompt. Workers may only edit files they own (in a multi-repo project, ownership and `touched` carry a `<name>:` prefix). When done they write their state and report and send `dk-msg leader "[DONE] …"`.
++3. You invoke `/dkbo-run`: only then does `dk-leader <short> --run` "materialize" the task — one worktree per repo in `DK_REPOS` (a multi-repo project; see [.dkbo/README.md](.dkbo/README.md), Traditional Chinese), a new tab (labeled `<product>・<task>・<status>`, see "Titles and Remote Control") opened in the workspace you invoke `/dkbo-run` from (`HERDR_WORKSPACE_ID`; falls back to `.task.env`'s `DK_WORKSPACE` when empty, and rewrites it when the two differ), and a handoff to an execution leader in its root pane, freeing your session for the next task. Each wave: `dk-wave-open` writes a per-member slice of the brief, `dk-spawn` opens a pane and sends the first prompt. Workers may only edit files they own (in a multi-repo project, ownership and `touched` carry a `<name>:` prefix). When done they write their state and report and send `dk-msg leader "[DONE] …"`.
+ 4. After a dev is done the leader runs `dk-review-pack` to build the diff pack and `dk-review` to dispatch reviewers; reviewers and qa run in parallel. Important findings go back to the dev as a BUG. One fix attempt per bug, then it escalates.
+ 5. Any A-or-B choice, any edit outside one's ownership, any tight context: the worker sends `[ESCALATE]`. If the brief settles it the leader replies `[DECISION]` and records a ruling; if it does not, the leader still rules on its own (recorded as `ruling: [自主] …`). **Once `/dkbo-run` starts it never stops to ask you**, so a task keeps running while you sleep; problems that stay unfixed are parked or worked around with the smallest change by a circuit breaker instead of stalling the task.
+ 6. Once qa is done and the review has a verdict, `dk-wave-close` applies four gates — the verdict line, every dev's `## 測試` section, `DK_TEST_CMD`, and an ownership check against the worktree's real diff — then closes the panes and commits the wave inside the worktree (`-m` sets the message).
+ 7. After the last wave the leader runs a whole-branch review, then writes `report.md` for you to sign off; its "自主裁定（待你複核）" section lists every decision made on your behalf mid-run, and qa's screenshots cover visual changes. This is **gate 3**. `dk-task-close` merges into the main branch, removes the worktree, and marks the task done in INDEX. At gate 1 you also pick how the task is closed (`等人` = wait for you, the default; `自動合併` = auto-merge; `自動合併並關 tab` = auto-merge and close the tab): with an automatic choice the leader runs `dk-task-close --auto` after writing the report, which merges only if all ten conditions hold and otherwise falls back to gate 3 with the reason (see "結案方式" in `.dkbo/README.md`).
+ 
+ **Chores.** Small jobs outside any task ("translate the README", "fix that login page bug first") go through `dk-chore`, which dispatches one worker. With `--code` the worker gets its own worktree branch that `dk-chore-close` merges back. Chore workers report with `dk-msg leader`, which waits for the leader to be idle before delivering, so nothing is lost while the leader is mid-turn.
+ 
+ **Layout.** The leader owns the left column of tab 1; workers fill a 2×2 or 3×2 grid on the right. From the fifth worker a new tab is opened automatically, and closed panes trigger a re-balance. Set `DK_LAYOUT="tabs"` in `settings.env` to skip splitting altogether: every worker (pm, chores and the planning leader included) gets its own tab, which closes with its pane.
+ 
+ ## Quick start
+@@ -80,20 +80,26 @@ A kind maps an AI CLI to its flags, in `.dkbo/kinds/`: `claude` (opus / sonnet),
+ Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+ 
+ ## Push and CI
+ 
+ After a task is merged, you say in your own words that it should be pushed, and the leader runs `dk-ship push "<your words>"`: it pushes the main branch only, then waits for GitHub CI in the background (zero tokens). A red run adds an item to `dk-pending` asking whether to open a fix task. To check a result yourself, run `dk-ship ci [<sha>]`.
+ 
+ `gh` and `curl` are both optional. A logged-in `gh` is used when there is one. Without `gh` you can still push, and CI of a public repo is read with `curl`; CI of a private repo cannot be read. Unauthenticated queries are limited to 60 requests per hour; when rate limited, dkbo backs off and does not report CI as red. Exit codes: 0 success / all green, 1 execution failed, 2 usage, permission or precondition, 3 red or condition not met, 4 unknown (`exit 4` means neither green nor red). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+ 
+ If you want a task reviewed through a pull request (this needs a logged-in `gh`), tell the leader: it opens the PR with `dk-ship pr <name> "<your words>"`, asks for your authorization once CI is green and the review has an outcome, then merges with `dk-ship pr-merge`. Without `gh` there is no PR path; merge locally and push. The PR flow has only been tested against stubs, never against real GitHub.
+ 
++## Titles and Remote Control
++
++The task tab shows `<product>・<task>・<status>` and follows the task as it progresses. The status words are written in Chinese: 計畫中 (planning), 準備中 (preparing), 波N (wave N), 波N審查 (wave N in review), 收尾 (wrapping up), 等你決定 (waiting for you), 已完成 (done), 已放棄 (abandoned). A tab you renamed by hand is never overwritten. `dk-title` shows the current titles, `dk-title set` renames the task, `dk-title auto` goes back to automatic. The product name is `DK_PRODUCT` in `settings.env` (empty means the folder name).
++
++With `DK_RC="1"` the execution leader's claude starts Remote Control, so `<product>・<task>` shows up on your phone (requires a claude.ai login). **While it is on, the conversation is stored on Anthropic's servers.** Set `DK_RC="0"` to turn it off for one product, or use Claude Code's `disableRemoteControl` setting for the whole machine. An existing project without the key stays off after upgrading. The first time on each machine, run `/rc` by hand and accept the confirmation, otherwise the leader hangs on that dialog at start. Details are in the 「取名與遠端控制」 section of [.dkbo/README.md](.dkbo/README.md).
++
+ ## Commands
+ 
+ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
+ 
+ | Command | What it does |
+ |---|---|
+ | `dk-whoami` | Is this pane the leader or a worker |
+ | `dk-task-new` / `dk-brief-check` | Create the task directory only (no worktree — `/dkbo-run` materializes it at handoff); mechanical brief check, including an ownership-overlap comparison against running and planned tasks (WARN/INFO only, never blocks; hotspots come from `DK_HOTSPOTS`) |
+ | `dk-brief-review` | Before work starts, dispatch 1 to 3 reviewers to review the brief and the raw request (an AI gate, the second one before gate 1); `--recheck` asks the same batch to look again |
+ | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
+@@ -104,33 +110,34 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use
+ | `dk-process` / `dk-resume` | Append an event; print the recovery pack (brief, current wave, rulings, unread messages, plus how long the task and the current wave have been running and how long each worker has been waiting) |
+ | `dk-timeline` | Read-only: compute the whole timeline from process.md (task, planning, each wave's dev and review, close-out); `dk-task-close` appends it to report.md |
+ | `dk-metrics [<task>]`, `dk-metrics --all [<dkbo dir>…]` | Read-only task statistics (zero tokens): interruptions (approval stalls, quota, timeouts, undelivered messages, guard denials…), plan-review and wave-review rounds, finish mode and auto-merge rate, per-phase durations, and each seat (one dev member in one wave) with its model and first-pass result; `--all` prints a cross-task table, totals and the first-pass rate per kind/tier/model, and can take other projects' `.dkbo/` directories |
+ | `dk-status --json [<task>]` | Read-only: print the task memory as JSON for the dashboard (no task: a summary of every task; with a task: that task's detail; never calls herdr, writes no file); schema in `.dkbo/status-schema.md` |
+ | `dk-task-close` | Merge into the main branch, remove the worktree, mark INDEX done; the task tab is not closed automatically (the last line prints `herdr tab close <id>`; close it yourself after reading the report); `--auto` is run by the leader only when gate 1 chose auto-merge and exits 6 when it declines; `自動合併並關 tab` closes the tab a few seconds later; closing is a merge queue: it holds `merge.lock`, merges new main-branch changes into the task branch first and re-runs the tests, and only merges once they are green (conflict exits 3, red tests after the sync exit 7, `--no-sync` skips it) |
+ | `dk-chore` / `dk-chore-close` | Dispatch and finish a chore |
+ | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; `remove`, `resume`, `stop` |
+ | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
+ | `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background; `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes |
+ | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
+-| `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side |
++| `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side; the task watcher also refreshes the tab title on each pass |
+ | `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |
++| `dk-title` | `dk-title [<short>]` shows the task's tab and session titles and whether the tab was renamed by hand; `set [<short>] "<name>"` renames the task and updates the tab at once; `auto [<short>]` goes back to the automatic name |
+ 
+ ## Layout of the repo
+ 
+ ```
+ .dkbo/
+   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
+   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
+   skills/             init, add-role, auto (the auto queue), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
+   PROJECT.md          project facts, ≤40 lines, pre-filled by init
+-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD
++  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC
+   roles/  kinds/      role files; flag mappings per AI CLI
+   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
+   bin/  lib/          dk-* scripts and shared functions
+   templates/          brief, slice, state, report and chore templates
+   tasks/<date-short>/ all memory for one task
+   tasks/INDEX.md  tasks/BACKLOG.md  decisions.md   cross-task memory
+ tests/                unit (bats, fake herdr), integration (real herdr), smoke (real agents), e2e RUNBOOK
+ changes/              CHANGELOG fragments: one `changes/<task-folder>.md` per task, see `changes/README.md`
+ tools/                this repo's own tooling (not shipped inside `.dkbo/`), e.g. `tools/changelog-release`
+ example/              minimal Node project used by the e2e RUNBOOK
+diff --git a/README.md b/README.md
+index b1cb337..b9673d3 100644
+--- a/README.md
++++ b/README.md
+@@ -26,21 +26,21 @@
+         backend · frontend · qa · reviewer-a(claude) · reviewer-b(codex) …
+                 │  dk-msg：[DONE] [BUG] [FIXED] [QUESTION] [ESCALATE] …
+                 ▼
+         .dkbo/tasks/<日期-短名>/  brief.md · process.md · state/ · messages.log · report.md
+ ```
+ 
+ **一個任務的生命週期**
+ 
+ 1. 你叫 `/dkbo-plan`，對它說「開任務 login，顯示名『使用者登入』，需求是…」。
+ 2. 領導寫 `brief.md`：目標、驗收標準、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`），必改為 0 才放行、上限 4 輪、到上限由你決定，才把三份（需求原文、brief、裁定摘要）給你確認。這是**關卡①**。
+-3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/README.md](.dkbo/README.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個 label `dk/<short>` 的新 tab，並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
++3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/README.md](.dkbo/README.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個新 tab（label 是 `<產品>・<任務>・<狀態>`，見「取名與遠端控制」），並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
+ 4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，同一個 bug 修一次沒好就升報。
+ 5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
+ 6. qa DONE 且審查裁定完成，`dk-wave-close`：四道閘 —— 裁定行、每位 dev 的 `## 測試`、`DK_TEST_CMD`、真實 diff 的越界比對 —— 缺一不放行，然後關 pane 並在 worktree 內 commit（`-m` 可指定訊息）。
+ 7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。關卡①你還要決定結案方式（`等人`、`自動合併`、`自動合併並關 tab`，預設等人）：選了自動，領導寫完報告後改跑 `dk-task-close --auto`，十個條件全部成立才合併，否則退回關卡③並寫明原因（細節見 `.dkbo/README.md` 的「結案方式」）。
+ 
+ **雜務**：「翻譯 README 成英文」「先修登入頁那個 bug」這類不屬於任務的小事，領導用 `dk-chore` 派一位員工，`--code` 的會在獨立 worktree 分支工作並於 `dk-chore-close` 時合併回來。雜務員工用 `dk-msg leader` 回報，腳本會等領導閒置再送，不會漏訊。
+ 
+ **版面**：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
+ 
+ ## 快速開始
+@@ -80,20 +80,26 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet
+ 說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
+ 
+ ## 推送與 CI
+ 
+ 任務合併之後，你說一句要推送，領導跑 `dk-ship push "<你的原話>"`：只推主分支，接著在背景等 GitHub 的 CI（零 token），紅了就在待決清單多一項，問你要不要開修復任務。想自己查結果用 `dk-ship ci [<sha>]`。
+ 
+ `gh` 與 `curl` 都是選用：有登入好的 `gh` 就用它查；沒有 `gh` 一樣能推送，公開倉改用 `curl` 查 CI，私有倉則查不到。未登入每小時只能查 60 次，被限流會退避，不當成 CI 紅。退出碼：0 成功／全綠、1 執行失敗、2 用法、權限或前置不過、3 紅或條件不成立、4 不知道（`exit 4` 不代表綠也不代表紅）。細節見 [.dkbo/README.md](.dkbo/README.md) 的「推送與等 CI」。
+ 
+ 某個任務想走 PR 審查時（要有登入好的 `gh`），告訴領導：它用 `dk-ship pr <短名> "<你的原話>"` 開 PR，CI 全綠、審查也有結論後請你授權，再用 `dk-ship pr-merge` 合併。沒有 `gh` 就不能走 PR，只能本機合併後推送。PR 流程只用替身測過，還沒在真的 GitHub 上跑過；細節見同一份文件的「走 PR」。
+ 
++## 取名與遠端控制
++
++任務 tab 自動顯示 `<產品>・<任務>・<狀態>`（例：計畫中、波1、波1審查、等你決定、已完成），隨進度更新；你手動改過的 tab 不覆蓋。`dk-title` 看目前標題、`dk-title set` 改任務名、`dk-title auto` 恢復自動。產品名是 `settings.env` 的 `DK_PRODUCT`（空＝資料夾名）。
++
++`DK_RC="1"` 時，執行領導的 claude 會開 Remote Control，手機上看得到 `<產品>・<任務>`（需要 claude.ai 登入）。**開著的期間對話內容會存在 Anthropic 伺服器**；單一產品設 `DK_RC="0"` 就關掉，整台機器用 Claude Code 的 `disableRemoteControl`。既有專案升級後沒有這個鍵就是不開。每台機器第一次要先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。細節見 [.dkbo/README.md](.dkbo/README.md) 的「取名與遠端控制」。
++
+ ## 指令一覽
+ 
+ 全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
+ 
+ | 指令 | 做什麼 |
+ |---|---|
+ | `dk-whoami` | 這個 pane 是領導還是員工 |
+ | `dk-task-new` / `dk-brief-check` | 只建任務目錄（不切 worktree，`/dkbo-run` 交棒時才實體化）；brief 的機械檢查，並與進行中、計畫中的任務比對所有權重疊（只 WARN／INFO、不擋，熱點由 `DK_HOTSPOTS` 決定） |
+ | `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看 |
+ | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
+@@ -104,33 +110,34 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet
+ | `dk-process` / `dk-resume` | 記事件；印恢復包（brief、本波、裁定、未處理訊息，含任務／本波已進行時長與每位員工等了幾分鐘） |
+ | `dk-timeline` | 只讀 process.md 算整張時間表（任務、計畫、每波的 dev 與審查、結案），結案時由 `dk-task-close` 附進 report.md |
+ | `dk-metrics [<任務>]`、`dk-metrics --all [<dkbo 目錄>…]` | 只讀任務統計（零 token）：中斷次數（卡審批、額度、逾時、送不到、guard 擋下…）、計畫審查與波審查的輪數、結案方式與自動合併率、各階段耗時，以及每個席次（波×dev 成員）的模型與首次通過結果；`--all` 印跨任務總表、彙總與各 kind／檔位／模型的首次通過率，可再加別的專案的 `.dkbo/` 目錄 |
+ | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
+ | `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab；結案是合併佇列：持 `merge.lock`、主分支有新變動就先 merge 接進任務分支並重跑測試，綠了才合併（衝突 exit 3、接入後測試紅 exit 7，`--no-sync` 跳過） |
+ | `dk-chore` / `dk-chore-close` | 派與收一件雜務 |
+ | `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
+ | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
+ | `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送 |
+ | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
+-| `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望 |
++| `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望；任務守望每一輪順便更新 tab 標題 |
+ | `dk-leader` / `dk-version` | 開第二位領導（kind 取 `DK_LEADER_KIND`，檔位取該 kind 的 L）；`--run` 實體化任務（依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab）並交棒給該 tab 根 pane 的執行領導；印版本 |
++| `dk-title` | `dk-title [<短名>]` 看任務的 tab 與 session 標題、是否被人改過；`set [<短名>] "<新名>"` 改任務名並立刻更新 tab；`auto [<短名>]` 恢復自動 |
+ 
+ ## 目錄
+ 
+ ```
+ .dkbo/
+   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
+   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
+   skills/             init、add-role、auto（自動佇列），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
+   PROJECT.md          專案事實，≤40 行，init 預填
+-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD
++  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC
+   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
+   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
+   bin/  lib/          dk-* 腳本與共用函式
+   templates/          brief、切片、state、report、chore 範本
+   tasks/<日期-短名>/  一個任務的全部記憶
+   tasks/INDEX.md  tasks/BACKLOG.md  decisions.md   跨任務記憶
+ tests/                單元（bats，假 herdr）、整合（真 herdr）、smoke（真 agent）、e2e RUNBOOK
+ changes/              CHANGELOG 小檔：一個任務一個 `changes/<任務資料夾名>.md`，說明見 `changes/README.md`
+ tools/                本倉自己的工具（不隨 `.dkbo/` 發佈），如 `tools/changelog-release`
+ example/              給 e2e RUNBOOK 用的最小 Node 專案
+diff --git a/changes/2026-12-24-titlerc.md b/changes/2026-12-24-titlerc.md
+new file mode 100644
+index 0000000..ec1e34c
+--- /dev/null
++++ b/changes/2026-12-24-titlerc.md
+@@ -0,0 +1,12 @@
++- feat(title): 任務 tab 自動顯示「產品・任務・狀態」並隨進度更新，手動改過的 tab 不覆蓋；佇列任務的規劃 tab 一樣會更新；領導的 session 名改成「產品・任務」。
++- feat(title): 新指令 `dk-title`：看任務目前的標題、`set` 改給人看的任務名、`auto` 恢復自動。
++- feat(rc): 執行領導的 claude 依 `DK_RC` 開 Remote Control，手機上看得到同樣的「產品・任務」；規劃領導、員工、雜務、reviewer 不開。
++- docs(title): `.dkbo/README.md` 加「取名與遠端控制」一節，兩份頂層 README 加 `dk-title` 與兩個新鍵；`/dkbo-init` 問產品名與要不要開 RC。
++- 升級（取名與 RC）：
++  - `settings.env` 多 `DK_PRODUCT`（空＝用資料夾名）與 `DK_RC` 兩個鍵。升級不會改你的 `settings.env`，不補就不開 RC；要開就自己加 `DK_RC="1"`。
++  - RC 開著的期間對話內容會存在 Anthropic 伺服器；每台機器第一次要先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。
++  - 升級前已在跑、tab label 還是 `dk/<短名>` 的任務會被接手、改成新格式。
++  - 升級當下已在佇列規劃中的任務，規劃 tab 仍叫 `plan/<短名>`、不會被更新；交棒後的任務 tab 照常。
++  - RC 尚未實跑：只用假 CLI 驗過參數；tab 改名只用假 herdr 測過（真 herdr 只唯讀確認過 `tab get`）。
++  - 與原構想不同：狀態只顯示在 tab，session 與 RC 標題固定是「產品・任務」。
++- 測試：+49（46_title 41、25_docs_titlerc 7、03_kinds 1）
+diff --git a/tests/stub/herdr b/tests/stub/herdr
+index d7b0329..539a349 100755
+--- a/tests/stub/herdr
++++ b/tests/stub/herdr
+@@ -65,19 +65,33 @@ if [ "$cmd" = agent ] && [ "$sub" = start ]; then
+       "$_n" "$_p" > "${HERDR_STUB_RESPONSES:?}/agent_get.$_p.json"
+   fi
+ fi
+ if [ "$cmd" = agent ] && [ "$sub" = get ] && [ -f "${HERDR_STUB_RESPONSES:?}/agent_get.${3:-}.json" ]; then
+   cat "${HERDR_STUB_RESPONSES:?}/agent_get.${3:-}.json"; exit 0
+ fi
+ # pane process-info 逐 pane 回不同答案（dk-resume 認還原的 pane 靠 shell_pid）：$4 是 --pane 的值
+ if [ "$cmd" = pane ] && [ "$sub" = process-info ] && [ -f "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json" ]; then
+   cat "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json"; exit 0
+ fi
++# agent start 的參數逐個記下（一行一個）：主 log 用 $* 併成一行，看不出含空白的名字有沒有被拆開。
++if [ "$cmd" = agent ] && [ "$sub" = start ]; then printf '%s\n' "$@" > "${HERDR_STUB_RESPONSES:?}/.argv.agent_start"; fi
++# tab 的 label 逐 tab 記住：create 的 --label 與 rename 寫進去，get 讀出來。沒記過的 tab 照舊讀 tab_get.json。
++# 測試要演「人改了 tab 名」就直接寫 $HERDR_STUB_RESPONSES/.tab_label.<id>。
++stub_tab_label() { printf '%s' "$2" > "${HERDR_STUB_RESPONSES:?}/.tab_label.$1"; }
++stub_create_label() { local a prev=""; for a in "$@"; do if [ "$prev" = --label ]; then printf '%s' "$a"; return 0; fi; prev="$a"; done; }
++if [ "$cmd" = tab ] && [ "$sub" = rename ]; then stub_tab_label "${3:-}" "${*:4}"; fi
++if [ "$cmd" = tab ] && [ "$sub" = get ] && [ -f "${HERDR_STUB_RESPONSES:?}/.tab_label.${3:-}" ]; then
++  jq -nc --arg id "${3:-}" --rawfile l "${HERDR_STUB_RESPONSES:?}/.tab_label.$3" '{id:"cli:tab:get",result:{tab:{tab_id:$id,label:$l}}}'; exit 0
++fi
+ # HERDR_STUB_TAB_SEQ=1：每次 tab create 回不同的 tab 與 pane（wB:t101／wB:p101 起跳）。預設每次都回
+ # 同一組，佇列測試就分不出「關的是規劃 tab 還是任務 tab」。
+ if [ "$cmd" = tab ] && [ "$sub" = create ] && [ -n "${HERDR_STUB_TAB_SEQ:-}" ]; then
+   _s="${HERDR_STUB_RESPONSES:?}/.tab_seq"; echo x >> "$_s"; _i=$((100 + $(grep -c x "$_s")))
++  stub_tab_label "wB:t$_i" "$(stub_create_label "$@")"
+   printf '{"id":"cli:tab:create","result":{"tab":{"tab_id":"wB:t%s"},"root_pane":{"pane_id":"wB:p%s","tab_id":"wB:t%s"}}}\n' "$_i" "$_i" "$_i"
+   exit 0
+ fi
+ f="${HERDR_STUB_RESPONSES:?}/${key}.json"
++if [ "$cmd" = tab ] && [ "$sub" = create ] && [ -f "$f" ]; then
++  _t=$(jq -r '.result.tab.tab_id // empty' "$f" 2>/dev/null); [ -z "$_t" ] || stub_tab_label "$_t" "$(stub_create_label "$@")"
++fi
+ if [ -f "$f" ]; then cat "$f"; else echo "{\"id\":\"cli:$cmd:$sub\",\"result\":{}}"; fi
+diff --git a/tests/unit/03_kinds.bats b/tests/unit/03_kinds.bats
+index cfa4116..d32f4bf 100644
+--- a/tests/unit/03_kinds.bats
++++ b/tests/unit/03_kinds.bats
+@@ -188,10 +188,14 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
+   [ "$(jq -r '.hooks.PreToolUse[0].hooks | length' "$f")" -eq 1 ]
+   [ "$(jq -r '.hooks.PreToolUse[0].hooks[0].type' "$f")" = command ]
+   [ "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$f")" = '"$DK_ROOT"/hooks/dk-guard' ]
+ }
+ @test "KIND_BLOCK_GRACE_SEC：claude 是 150，codex 與 agy 不設" {
+   [ "$( . "$DK_ROOT/kinds/claude.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 150 ]
+   [ "$( . "$DK_ROOT/kinds/codex.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
+   [ "$( . "$DK_ROOT/kinds/agy.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
+   [ "$(grep -c '^KIND_BLOCK_GRACE_SEC=' "$DK_ROOT/kinds/claude.sh")" -eq 1 ]
+ }
++@test "kind_rc_args: claude 一行一個參數（名字含空白也是一行），codex 與 agy 回空，空名字不吐旗標" {
++  dk_kind_load claude; [ "$(kind_rc_args '店・金 流')" = "$(printf '%s\n' --remote-control '店・金 流')" ]; [ -z "$(kind_rc_args '')" ]
++  for k in codex agy; do dk_kind_load "$k"; [ -z "$(kind_rc_args '店・金 流')" ]; done
++}
+diff --git a/tests/unit/13_leader.bats b/tests/unit/13_leader.bats
+index 43d51c9..1e0266f 100644
+--- a/tests/unit/13_leader.bats
++++ b/tests/unit/13_leader.bats
+@@ -1,18 +1,18 @@
+ load ../helpers
+ setup() { setup_project; }
+ teardown() { teardown_project; }
+ 
+ @test "dk-leader opens a named leader pane" {
+   run dk-leader pay "金流"; [ "$status" -eq 0 ]; [ "$output" = "leader-pay wC:p2" ]
+   grep -q -- "--current --direction right --cwd $PROJECT --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1" "$HERDR_STUB_LOG"
+-  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name dk/pay$' "$HERDR_STUB_LOG"
++  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
+   grep -q 'dk-task-new pay "金流"' "$HERDR_STUB_LOG"
+ }
+ @test "dk-leader validates short name" { run dk-leader Pay x; [ "$status" -eq 1 ]; }
+ @test "dk-leader rejects a display name with backslash/quote/dollar/backtick" {
+   run dk-leader pay 'abc\'; [ "$status" -eq 1 ]
+ }
+ @test "dk-leader rejects unknown model/effort and unknown kind" {
+   run dk-leader pay x --model gpt-5; [ "$status" -eq 1 ]; [[ "$output" == *"unknown model"* ]]
+   run dk-leader pay x --effort ultra; [ "$status" -eq 1 ]; [[ "$output" == *"unknown effort"* ]]
+   run dk-leader pay x --kind nope;  [ "$status" -eq 1 ]
+@@ -41,35 +41,35 @@ mk() { # 一個過了關卡①、還沒實體化的任務
+   d="$DK_ROOT/tasks/$(date +%F)-login"
+ }
+ 
+ @test "--run 實體化 worktree 與任務根 tab、改寫 .task.env、交棒給根 pane" {
+   mk
+   base=$(git -C "$PROJECT" rev-parse HEAD)
+   run dk-leader login --run; [ "$status" -eq 0 ]
+   # worktree 與分支（原本在 05_task_new，0.10.0 起是 --run 的事）
+   git -C "$PROJECT" worktree list --porcelain | grep -qx "worktree $WORKTREE_PATH"
+   [ "$(git -C "$WORKTREE_PATH" rev-parse --abbrev-ref HEAD)" = dk/login ]
+-  # 任務根 tab：開在人當下所在的 workspace（HERDR_WORKSPACE_ID，這裡與 DK_WORKSPACE 同為 wB），label 是分支名
+-  grep -q "^tab create --workspace wB --cwd $PROJECT --label dk/login --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
++  # 任務根 tab：開在人當下所在的 workspace（HERDR_WORKSPACE_ID，這裡與 DK_WORKSPACE 同為 wB），label 是 tab 標題
++  grep -q "^tab create --workspace wB --cwd $PROJECT --label $(basename "$PROJECT")・使用者登入・準備中 --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
+   refute_grep '^workspace create' "$HERDR_STUB_LOG"
+   refute_grep '^workspace get' "$HERDR_STUB_LOG"
+   refute_grep '^tab rename' "$HERDR_STUB_LOG"
+   # .task.env：DK_TASK_TAB／DK_ROOT_PANE／DK_LEADER_PANE／DK_WORKTREE／DK_BASE 五欄，DK_WORKSPACE 維持原值
+   grep -q '^DK_WORKSPACE="wB"$' "$d/.task.env"
+   grep -q '^DK_TASK_TAB="wB:t2"$' "$d/.task.env"
+   grep -q '^DK_ROOT_PANE="wB:p10"$' "$d/.task.env"
+   grep -q '^DK_LEADER_PANE="wB:p10"$' "$d/.task.env"
+   grep -q "^DK_WORKTREE=\"$WORKTREE_PATH\"$" "$d/.task.env"
+   grep -q "^DK_BASE=\"$base\"$" "$d/.task.env"
+   # 交棒
+   grep -q '^agent rename wB:p1 --clear$' "$HERDR_STUB_LOG"
+-  grep -q "^agent start leader-login --kind claude --pane wB:p10 -- --model opus --effort medium --permission-mode auto --add-dir $PROJECT --name dk/login\$" "$HERDR_STUB_LOG"
++  grep -q "^agent start leader-login --kind claude --pane wB:p10 -- --model opus --effort medium --permission-mode auto --add-dir $PROJECT --name $(basename "$PROJECT")・使用者登入 --remote-control $(basename "$PROJECT")・使用者登入\$" "$HERDR_STUB_LOG"
+   grep -q '^agent prompt leader-login .*--wait --until working' "$HERDR_STUB_LOG"
+   [ "$(cat "$DK_ROOT/.sessions/wB:p10")" = "$(basename "$d")" ]
+   [ ! -f "$DK_ROOT/.sessions/wB:p1" ]
+   grep -q 'materialize repos main tab wB:t2' "$d/process.md"
+   grep -q 'handoff run-leader pane wB:p10' "$d/process.md"
+ }
+ 
+ @test "--run: DK_WORKSPACE 原本是空的就用 HERDR_WORKSPACE_ID 補上並落盤（Important 1 正面）" {
+   HERDR_WORKSPACE_ID="" dk-task-new login "使用者登入" >/dev/null
+   dk-process "brief-review skipped: 單元測試"
+@@ -105,21 +105,21 @@ mk() { # 一個過了關卡①、還沒實體化的任務
+   refute_grep -x "worktree $WORKTREE_PATH" "$PROJECT/.worktree-list"
+   git -C "$PROJECT" branch --list > "$PROJECT/.branch-list"
+   refute_grep 'dk/login' "$PROJECT/.branch-list"
+   [ ! -f "$d/.repos" ]
+ }
+ 
+ @test "--run 起 codex 領導時不帶 --name（AC19 反面）" {
+   mk
+   run dk-leader login --run --kind codex; [ "$status" -eq 0 ]
+   grep -q '^agent start leader-login --kind codex --pane wB:p10 -- ' "$HERDR_STUB_LOG"
+-  refute_grep -- '--name dk/login' "$HERDR_STUB_LOG"
++  refute_grep -- '--name ' "$HERDR_STUB_LOG"
+ }
+ 
+ @test "--run 主 repo的 .dkbo/tasks/INDEX.md 已追蹤且已修改時仍要過（Important 1 回歸：本倉這種 .dkbo/ 進版控的專案）" {
+   mk
+   git -C "$PROJECT" add .dkbo
+   git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -q -m "track .dkbo"
+   echo more >> "$DK_ROOT/tasks/INDEX.md"   # .dkbo/tasks/INDEX.md 已追蹤且已修改
+   run dk-leader login --run; [ "$status" -eq 0 ]
+ }
+ 
+@@ -372,25 +372,25 @@ S
+   grep -q '^DK_WORKSPACE="wB"$' "$d/.task.env"
+   refute_grep -F ' workspace wB → ' "$d/process.md"
+ }
+ @test "bklog AC11: 兩者相同時不回寫也不記 process" {
+   mk
+   run dk-leader login --run; [ "$status" -eq 0 ]   # setup 的 HERDR_WORKSPACE_ID=wB
+   grep -q -- "^tab create --workspace wB " "$HERDR_STUB_LOG"
+   refute_grep -F '（--run 開在當下所在的 workspace）' "$d/process.md"
+   refute_grep -qF '→' <<< "$output"
+ }
+-@test "DK_LAYOUT=tabs: the planning leader opens a plan/<short> tab instead of splitting" {
++@test "DK_LAYOUT=tabs: the planning leader opens a titled planning tab instead of splitting" {
+   echo 'DK_LAYOUT="tabs"' >> "$DK_ROOT/settings.env"
+   run dk-leader pay "金流"; [ "$status" -eq 0 ]; [ "$output" = "leader-pay wB:p10" ]
+   refute_grep -q '^pane split' "$HERDR_STUB_LOG"
+-  grep -q "^tab create --workspace wB --cwd $PROJECT --label plan/pay --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
++  grep -q "^tab create --workspace wB --cwd $PROJECT --label $(basename "$PROJECT")・金流・計畫中 --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
+ }
+ 
+ @test "--run 不洗掉 --gate1 凍結的 DK_FINISH" {
+   dk-task-new login "使用者登入" >/dev/null; d="$DK_ROOT/tasks/$(date +%F)-login"
+   dk-process "brief-review skipped: 單元測試"
+   sed -i 's/^結案方式：.*/結案方式：自動合併/' "$d/brief.md"
+   dk-task-new login --gate1 >/dev/null
+   grep -q '^DK_FINISH="merge"$' "$d/.task.env"
+   run dk-leader login --run; [ "$status" -eq 0 ]
+   grep -q '^DK_FINISH="merge"$' "$d/.task.env"
+diff --git a/tests/unit/23_leader_kind.bats b/tests/unit/23_leader_kind.bats
+index 30b0c7c..e72d18e 100644
+--- a/tests/unit/23_leader_kind.bats
++++ b/tests/unit/23_leader_kind.bats
+@@ -17,35 +17,35 @@ teardown() { teardown_project; }
+   grep -q '^DK_LEADER_KIND=' "$DK_ROOT/settings.env" || echo 'DK_LEADER_KIND="codex"' >> "$DK_ROOT/settings.env"
+   run dk-leader pay 金流; [ "$status" -eq 0 ]
+   # --add-dir 對領導是冗餘的（它的 cwd 就是主樹），但 kind_args 是領導與員工共用的一支，
+   # 而 claude 那側一直就帶著它 —— 三個 kind 保持一致，不為領導開特例。
+   grep -q "^agent start leader-pay --kind codex --pane wC:p2 -- -m gpt-5.5 -c model_reasoning_effort=high -a never -s workspace-write --add-dir $PROJECT\$" "$HERDR_STUB_LOG"
+ }
+ 
+ @test "dk-leader --kind overrides DK_LEADER_KIND and takes the new kind's L tier" {
+   echo 'DK_LEADER_KIND="codex"' >> "$DK_ROOT/settings.env"
+   run dk-leader pay 金流 --kind claude; [ "$status" -eq 0 ]
+-  # --name dk/pay：AC19，CLI 那側的 session 顯示名＝workspace 名（kinds/claude.sh 的 kind_session_args）
+-  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name dk/pay$' "$HERDR_STUB_LOG"
++  # --name <產品>・<任務>：CLI 那側的 session 標題（kinds/claude.sh 的 kind_session_args）
++  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
+ }
+ 
+ @test "init skill asks for the leader kind" {
+   grep -q 'DK_LEADER_KIND' "$DK_ROOT/skills/init/SKILL.md"
+ }
+ 
+ @test "the three READMEs state the leader CLI is selectable" {
+   for f in README.md README.en.md .dkbo/README.md; do grep -q 'DK_LEADER_KIND' "$REPO_ROOT/$f"; done
+ }
+ 
+ @test "settings.env 有整波逾時這個鍵" {
+   grep -q '^DK_WAVE_TIMEOUT_MIN=' "$DK_ROOT/settings.env"
+-  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 15 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD
++  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 17 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC
+ }
+ @test "dk_settings provides and exports DK_REVIEW_TIER, defaulting to L" {
+   rm -f "$DK_ROOT/settings.env"
+   run bash -c '. "$DK_ROOT/lib/common.sh"; dk_settings 2>/dev/null; env | grep "^DK_REVIEW_TIER="'
+   [ "$status" -eq 0 ]; [ "$output" = "DK_REVIEW_TIER=L" ]
+ }
+ @test "settings.env ships DK_REVIEW_TIER as the eighth key" {
+   grep -q '^DK_REVIEW_TIER=' "$DK_ROOT/settings.env"
+ }
+ 
+diff --git a/tests/unit/25_docs_titlerc.bats b/tests/unit/25_docs_titlerc.bats
+new file mode 100644
+index 0000000..047d9a9
+--- /dev/null
++++ b/tests/unit/25_docs_titlerc.bats
+@@ -0,0 +1,77 @@
++load ../helpers
++setup() { setup_project; }
++teardown() { teardown_project; }
++
++# 自動取名與遠端控制的文件斷言（AC6）。
++
++has() { # FILE WORD…
++  local f="$1" w; shift
++  for w in "$@"; do
++    grep -qF -- "$w" "$f" || { echo "$f 缺 $w"; false; }
++  done
++}
++
++@test "titlerc AC6: .dkbo/README.md 有取名與 RC 一節" {
++  f="$DK_ROOT/README.md"
++  has "$f" 'dk-title' 'DK_PRODUCT' 'DK_RC' 'disableRemoteControl' 'Anthropic' '/rc'
++  sec=$(awk '/^## /{s = (index($0, "## 取名與遠端控制") == 1)} s' "$f")
++  for w in '<產品>・<任務>・<狀態>' '<產品>・<任務>' \
++    '計畫中' '準備中' '波<N>審查' '收尾' '等你決定' '已完成' '已放棄' \
++    '人改過就不覆蓋' 'dk-title set' 'dk-title auto' '/rename <產品>・<新名>' '`dk-title set` 或 `auto` 會重新接手' \
++    '對話內容會存在 Anthropic 伺服器' 'DK_RC="0"' 'disableRemoteControl' 'claude.ai' \
++    '非佇列' 'grid' 'agent start' '首段提示'; do
++    [[ "$sec" == *"$w"* ]] || { echo "取名與 RC 段缺 $w"; false; }
++  done
++  # agent start 失敗：先看 pane、按過確認後離開 claude 再重跑，最後才是關 RC
++  line=$(grep -F '  - `agent start` 失敗' "$f")
++  for w in '先看那個 pane' '停在 RC 確認' '`/exit`' 'shell 提示字元' '`dk-leader <short> --run`' 'claude 還開著時不要重跑' '不支援 `--remote-control`' 'DK_RC'; do
++    [[ "$line" == *"$w"* ]] || { echo "agent start 失敗那條缺 $w"; false; }
++  done
++}
++
++@test "titlerc AC6: 兩份頂層 README 的指令表與設定表" {
++  for f in "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
++    grep -qE '^\| `dk-title' "$f" || { echo "$f 指令表缺 dk-title"; false; }
++    line=$(grep -E '^  settings\.env ' "$f")
++    [[ "$line" == *'DK_PRODUCT'* && "$line" == *'DK_RC'* ]] || { echo "$f 設定清單缺新鍵"; false; }
++    has "$f" 'Anthropic' 'disableRemoteControl' '`/rc`'
++  done
++}
++
++@test "titlerc AC6: init 篇問產品名與 RC，講明會上傳，行數不超過原本加 2" {
++  f="$DK_ROOT/skills/init/SKILL.md"
++  has "$f" 'DK_PRODUCT' 'DK_RC' 'Anthropic' '/rc'
++  [ "$(wc -l < "$f")" -le 22 ]
++}
++
++@test "titlerc AC6: run 篇不再寫 label 是 dk/<short>，仍 ≤60 行" {
++  f="$DK_ROOT/skills/run/SKILL.md"
++  refute_grep -F 'label 為 `dk/<short>`' "$f"
++  has "$f" '<產品>・<任務>・<狀態>'
++  [ "$(wc -l < "$f")" -le 60 ]
++  [ "$(wc -l < "$DK_ROOT/LEADER.md")" -le 30 ]
++}
++
++@test "titlerc AC6: README 與 PROJECT.md 不再把任務 tab 的 label 寫成 dk/<short>" {
++  refute_grep -F '開一個 label `dk/<short>`' "$DK_ROOT/README.md"
++  refute_grep -F '開一個 label `dk/<short>`' "$REPO_ROOT/README.md"
++  refute_grep -F 'a new tab labeled `dk/<short>`' "$REPO_ROOT/README.en.md"
++  refute_grep -F '開 label `dk/<short>`' "$DK_ROOT/PROJECT.md"
++  refute_grep -F '新 tab `plan/<短名>`' "$DK_ROOT/README.md"
++}
++
++@test "titlerc AC6: 本任務條目（小檔或出版後的版本節）含升級提醒" {
++  txt=$(changes_text 2026-12-24-titlerc '升級（取名與 RC）') || { echo "讀不到本任務條目"; false; }
++  for w in '- 升級（取名與 RC）：' 'DK_PRODUCT' 'DK_RC' '不補就不開 RC' 'Anthropic' '尚未實跑' 'plan/<短名>'; do
++    [[ "$txt" == *"$w"* ]] || { echo "條目缺 $w"; false; }
++  done
++}
++
++@test "titlerc AC6: 小檔還在時格式合規，恰有一條測試行" {
++  f="$REPO_ROOT/changes/2026-12-24-titlerc.md"
++  [ -f "$f" ] || skip "小檔已在出版時合成"
++  bad=$(grep -vnE '^(- |  |$)' "$f" || true)
++  [ -z "$bad" ] || { echo "格式不合: $bad"; false; }
++  [ "$(grep -cE '^- 測試：\+[0-9]+（' "$f")" -eq 1 ]
++  [ "$(grep -c '^- 測試：' "$f")" -eq 1 ]
++}
+diff --git a/tests/unit/44_queue.bats b/tests/unit/44_queue.bats
+index b700371..1996cf2 100644
+--- a/tests/unit/44_queue.bats
++++ b/tests/unit/44_queue.bats
+@@ -180,24 +180,25 @@ launched() { grep -q "^agent prompt leader-$1 " "$HERDR_STUB_LOG"; }
+ }
+ @test "AC5: 沒有 flock 也能跑" {
+   mkdir "$PROJECT/nb"; ln -s /usr/bin/* "$PROJECT/nb/"; rm "$PROJECT/nb/flock"; [ -e "$PROJECT/nb/jq" ] || ln -s "$(type -P jq)" "$PROJECT/nb/jq"
+   old="$PATH"; export PATH="$REPO_ROOT/tests/stub:$DK_ROOT/bin:$PROJECT/nb"
+   refute command -v flock
+   add pay; run dk-queue start 開始 --interval 0.2; [ "$status" -eq 0 ]; until_ok launched pay
+   export PATH="$old"
+ }
+ 
+ # --- AC6：規劃領導 -----------------------------------------------------------------
+-@test "AC6: dk-leader --queue 一律開 plan/<短名> tab、提示指向需求檔與佇列任務段、id 記進佇列項" {
++@test "AC6: dk-leader --queue 一律開新 tab（label 是標題）、提示指向需求檔與佇列任務段、id 記進佇列項" {
+   add pay 金流
+   HERDR_WORKSPACE_ID=wZ run dk-leader pay 金流 --queue "$Q/pay/request.md"; [ "$status" -eq 0 ]
+-  grep -q '^tab create --workspace wZ .*--label plan/pay --no-focus' "$HERDR_STUB_LOG"
++  grep -q "^tab create --workspace wZ .*--label $(basename "$PROJECT")・金流・計畫中 --no-focus" "$HERDR_STUB_LOG"
++  [ "$(cat "$Q/pay/tablabel")" = "$(basename "$PROJECT")・金流・計畫中" ]
+   refute_grep '^pane split' "$HERDR_STUB_LOG"
+   p=$(grep '^agent prompt leader-pay ' "$HERDR_STUB_LOG")
+   [[ "$p" == *"LEADER.md"* && "$p" == *"skills/plan/SKILL.md"* && "$p" == *"佇列任務"* ]]
+   [[ "$p" == *"dk-task-new pay \"金流\" --from \"$Q/pay/request.md\""* ]]
+   [ "$(cat "$Q/pay/tab")" = wB:t101 ]; [ "$(cat "$Q/pay/pane")" = wB:p101 ]
+   run dk-leader pay 金流 --queue "$PROJECT/nope"; [ "$status" -ne 0 ]
+ }
+ approve() { HERDR_PANE_ID=$(cat "$Q/$1/pane"); export HERDR_PANE_ID; dk-process "brief-review skipped: 測試"; dk-task-new "$1" --gate1 >/dev/null; }
+ @test "AC6: 佇列任務 --run 成功後背景關規劃 tab，只關它；非佇列任務不關任何東西" {
+   add pay; dk-leader pay 任務pay --queue "$Q/pay/request.md"; plan pay; approve pay
+diff --git a/tests/unit/46_title.bats b/tests/unit/46_title.bats
+new file mode 100644
+index 0000000..57b40b7
+--- /dev/null
++++ b/tests/unit/46_title.bats
+@@ -0,0 +1,307 @@
++load ../helpers
++# 自動取名與遠端控制：lib/title.sh（標題推導、tab 更新）、dk-title、dk-leader 的 session 名與 RC。
++# 假 herdr 會記住每個 tab 的 label（.tab_label.<id>），human 直接改它來演「人改了 tab 名」。
++setup() {
++  setup_project; export DK_TAB_CLOSE_DELAY=0
++  P=$(basename "$PROJECT"); d=$(fixture_task login 使用者登入); export DK_TASK_DIR="$d"; N=$(basename "$d")
++}
++teardown() { teardown_project; }
++T() { ( . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/title.sh"; "$@" ); }
++ev() { echo "2026-12-24T10:00 $*" >> "$d/process.md"; }
++env_set() { sed -i "s|^$1=.*|$1=\"$2\"|" "$d/.task.env"; }
++st() { T dk_title_status "$d"; }
++is() { local s; s=$(st); [ "$s" = "$1" ] || { echo "狀態是「$s」，要「$1」"; false; }; }
++label() { cat "$HERDR_STUB_RESPONSES/.tab_label.$1"; }
++human() { printf '%s' "$2" > "$HERDR_STUB_RESPONSES/.tab_label.$1"; }
++renames() { grep -c '^tab rename ' "$HERDR_STUB_LOG" || true; }
++tab_on() { env_set DK_TASK_TAB wB:t9; human wB:t9 "${1:-dk/login}"; ev 'handoff run-leader pane wB:p1'; }
++argv() { sed '1,/^--$/d' "$HERDR_STUB_RESPONSES/.argv.agent_start"; }
++mk() { # 一個過了關卡①、還沒交棒的任務 pay（顯示名含空白）
++  unset DK_TASK_DIR; dk-task-new pay "${1:-金流 改版}" >/dev/null
++  dk-process "brief-review skipped: 單元測試"; dk-task-new pay --gate1 >/dev/null
++  d="$DK_ROOT/tasks/$(date +%F)-pay"; N=$(basename "$d")
++}
++
++# --- AC1：狀態 ---------------------------------------------------------------------
++@test "AC1 狀態：計畫中 → 準備中 → 波N → 波N審查 → 波N → 收尾 → 已完成" {
++  is 計畫中
++  ev 'gate1 approved'; is 計畫中
++  ev 'handoff run-leader pane wB:p1'; is 準備中
++  ev 'wave-open 1 base abc1234 members backend(M)'; env_set DK_WAVE 1; is 波1
++  ev 'review 1 spawned login-reviewer-a(claude)'; is 波1審查
++  ev 'review 1 verdict a: ok'; is 波1
++  ev 'wave-close 1 tests failed (make)'; env_set DK_WAVE ""; is 準備中
++  ev 'wave-close 1 tests ok (make) 2 agents closed'; is 收尾
++  ev 'task-close merged abc1234'; is 已完成
++}
++@test "AC1 狀態：in-tree 是已完成、abandoned 是已放棄" {
++  ev 'task-close in-tree abc1234'; is 已完成
++  ev 'task-close abandoned: 不做了'; is 已放棄
++}
++@test "AC1 狀態：審查改記 skipped: 之後回到波N；別的波的審查行不算" {
++  env_set DK_WAVE 2; ev 'review 1 spawned x'; is 波2
++  ev 'review 2 spawned x'; is 波2審查
++  ev 'review 1 verdict a: ok'; is 波2審查
++  ev 'review 2 skipped: all kinds down'; is 波2
++  ev 'review 2 spawned x'; is 波2審查
++}
++@test "AC1 狀態：退回、合併失敗、本地變更、合併衝突、關卡①停下都是等你決定；merge-failed 不是已完成" {
++  ev 'handoff run-leader pane x'
++  for e in 'auto-declined: 結案方式是等人' 'task-close merge-failed merged: failed: main not-attempted:' 'task-close local-changes: main' 'merge-conflict dk/login repos: main'; do
++    cp "$d/process.md" "$PROJECT/p.bak"; ev "$e"; is 等你決定; cp "$PROJECT/p.bak" "$d/process.md"
++  done
++  : > "$d/process.md"; ev 'gate1-held: 波次表有 2 波'; is 等你決定
++  ev 'gate1 approved'; is 計畫中
++}
++@test "AC1 狀態：退回後又開修復波 → 波N（退回時佇列建的待決項還沒答也一樣）" {
++  ev 'auto-declined: x'
++  printf '{"op":"add","n":1,"kind":"auth","task":"%s","q":"x","opts":[],"at":"2026-12-24T10:00"}\n' "$N" > "$DK_ROOT/.sessions/pending.log"
++  is 等你決定
++  echo '2026-12-24T10:05 wave-open 2 base abc1234 members backend(M)' >> "$d/process.md"; env_set DK_WAVE 2; is 波2
++}
++@test "AC1 狀態：未決的待決項是等你決定，答完就不是；別的任務的不算" {
++  ev 'handoff run-leader pane x'
++  dk-pending add --task - 題目 甲 乙 >/dev/null; is 準備中
++  n=$(dk-pending add --task "$N" 題目 甲 乙); is 等你決定
++  dk-pending answer "${n}A" >/dev/null; is 準備中
++}
++@test "AC1 狀態：自由文字行提到同樣字樣不算" {
++  for e in 'task-close merged abc1234' 'auto-declined: x' 'gate1-held: x' 'handoff run-leader pane x' 'merge-conflict x'; do ev "ruling: $e"; ev "note $e"; done
++  is 計畫中
++  env_set DK_WAVE 1; ev 'ruling: review 1 spawned x'; is 波1
++}
++
++# --- AC1：標題 ---------------------------------------------------------------------
++@test "AC1 標題：tab 三段、session 兩段；產品空就用資料夾名；繼承的環境變數不算" {
++  [ "$(T dk_title_make "$d" tab)" = "$P・使用者登入・計畫中" ]
++  [ "$(T dk_title_make "$d" session)" = "$P・使用者登入" ]
++  [ "$(DK_PRODUCT=壞 T dk_title_make "$d" session)" = "$P・使用者登入" ]
++  sed -i 's/^DK_PRODUCT=.*/DK_PRODUCT="我的 店"/' "$DK_ROOT/settings.env"
++  [ "$(T dk_title_make "$d" session)" = "我的 店・使用者登入" ]
++  [ "$(T dk_title_compose 店 金流)" = "店・金流" ]; [ "$(T dk_title_compose 店 金流 計畫中)" = "店・金流・計畫中" ]
++}
++@test "AC1 標題：換行與控制字元換成空白、連續空白併成一個；名字不被展開" {
++  [ "$(T dk_title_compose 店 $' a\n\n\tb\x01  c ')" = "店・a b c" ]
++  [ "$(T dk_title_compose 店 'a|b $(touch hacked) `x` * "q"')" = '店・a|b $(touch hacked) `x` * "q"' ]; refute test -e hacked
++}
++@test "AC1 標題：超過 60 個字元只截任務名、不切半個字元；產品太長時任務名留 1 個字加…" {
++  long=$(printf '長%.0s' $(seq 1 80)); p50=$(printf '店%.0s' $(seq 1 58))
++  t=$(T dk_title_compose 店 "$long" 計畫中)
++  [ "$(printf '%s' "$t" | iconv -f UTF-8 -t UTF-32LE | wc -c)" -eq 240 ]
++  [[ "$t" == "店・長"*"長…・計畫中" ]]
++  [ "$(T dk_title_compose "$p50" "$long" 計畫中)" = "$p50・長…・計畫中" ]
++  fit=$(printf '長%.0s' $(seq 1 54)); [ "$(T dk_title_compose 店 "$fit" 計畫中)" = "店・$fit・計畫中" ]   # 剛好 60
++  [ "$(LC_ALL=C T dk_title_compose 店 "$long" 計畫中)" = "$t" ]
++}
++
++# --- AC2：tab 自動更新 -------------------------------------------------------------
++@test "AC2: 標題有變才 rename 一次，沒變不呼叫 herdr；DK_TASK_TAB 空就不動" {
++  dk-watch --once; refute_grep '^tab ' "$HERDR_STUB_LOG"
++  tab_on; dk-watch --once; [ "$(label wB:t9)" = "$P・使用者登入・準備中" ]   # 沒有記錄、label 是 dk/<短名> → 接手
++  : > "$HERDR_STUB_LOG"; dk-watch --once; refute_grep '^tab ' "$HERDR_STUB_LOG"
++  env_set DK_WAVE 1; dk-watch --once; dk-watch --once
++  [ "$(label wB:t9)" = "$P・使用者登入・波1" ]; [ "$(renames)" -eq 1 ]
++}
++@test "AC2: 人改過就不再覆蓋，記下後連改回去也不接手" {
++  tab_on; dk-watch --once; human wB:t9 我的名字; env_set DK_WAVE 1; dk-watch --once
++  [ "$(label wB:t9)" = 我的名字 ]; [ "$(renames)" -eq 1 ]
++  human wB:t9 "$P・使用者登入・準備中"; env_set DK_WAVE 2; dk-watch --once; [ "$(renames)" -eq 1 ]
++}
++@test "AC2: 沒有記錄而 label 不是 dk/<短名> → 視為人改過" {
++  tab_on 人取的; dk-watch --once; [ "$(label wB:t9)" = 人取的 ]; [ "$(renames)" -eq 0 ]
++}
++@test "AC2: 比較前去頭尾空白、併連續空白" {
++  tab_on; dk-watch --once; human wB:t9 "  $P・使用者登入・準備中 "; env_set DK_WAVE 1; dk-watch --once
++  [ "$(label wB:t9)" = "$P・使用者登入・波1" ]
++}
++@test "AC2: rename 失敗不算人改過、指令不回非零、只記一次 log，下一輪成功" {
++  tab_on
++  HERDR_STUB_FAIL="tab rename" run dk-watch --once; [ "$status" -eq 0 ]
++  HERDR_STUB_FAIL="tab rename" dk-watch --once
++  [ "$(grep -c 'title: ' "$DK_ROOT/.sessions/$N.watch.log")" -eq 1 ]; refute_grep 'title' "$d/process.md"
++  dk-watch --once; [ "$(label wB:t9)" = "$P・使用者登入・準備中" ]
++}
++@test "AC2: 讀不到 label 這一輪就不動，也不判人改過" {
++  tab_on; HERDR_STUB_FAIL="tab get" run dk-watch --once; [ "$status" -eq 0 ]; [ "$(renames)" -eq 0 ]
++  dk-watch --once; [ "$(label wB:t9)" = "$P・使用者登入・準備中" ]
++}
++@test "AC2: rename 之後、寫完記錄之前中斷 → 下一輪仍認得是自己設的" {
++  tab_on; dk-watch --once; env_set DK_WAVE 1
++  # rename 真的生效，但行程在 herdr 還沒返回時就被殺
++  mkdir "$PROJECT/killbin"; cat > "$PROJECT/killbin/herdr" <<S
++#!/usr/bin/env bash
++"$REPO_ROOT/tests/stub/herdr" "\$@"; rc=\$?
++if [ "\$1 \$2" = "tab rename" ]; then kill -9 \$PPID; fi
++exit \$rc
++S
++  chmod +x "$PROJECT/killbin/herdr"
++  PATH="$PROJECT/killbin:$PATH" dk-watch --once 2>/dev/null || true
++  [ "$(label wB:t9)" = "$P・使用者登入・波1" ]
++  env_set DK_WAVE 2; dk-watch --once; [ "$(label wB:t9)" = "$P・使用者登入・波2" ]
++}
++@test "AC2: 交棒建立的任務 tab 用準備中，第一次輪詢不判人改過" {
++  mk; dk-leader pay --run >/dev/null; export DK_TASK_DIR="$d"
++  [ "$(label wB:t2)" = "$P・金流 改版・準備中" ]
++  dk-watch --once; [ "$(renames)" -eq 0 ]
++  env_set DK_WAVE 1; dk-watch --once; [ "$(label wB:t2)" = "$P・金流 改版・波1" ]
++}
++@test "AC2: 任務 tab 的記錄在寫入 DK_TASK_TAB 之前就在；交棒途中輪詢不閃成計畫中" {
++  mk; HERDR_STUB_FAIL="agent start" run dk-leader pay --run; [ "$status" -ne 0 ]; export DK_TASK_DIR="$d"
++  dk-watch --once; [ "$(label wB:t2)" = "$P・金流 改版・準備中" ]; [ "$(renames)" -eq 0 ]
++}
++queue_plan() { # 佇列規劃：dk-leader --queue 開 tab，規劃領導在裡面 dk-task-new
++  unset DK_TASK_DIR; export HERDR_STUB_TAB_SEQ=1
++  echo 需求 > "$PROJECT/req.md"; dk-queue add pay "金流 改版" --from "$PROJECT/req.md" >/dev/null
++  q="$DK_ROOT/.sessions/queue/pay"; echo running > "$q/state"
++  dk-leader pay "金流 改版" --queue "$q/request.md" >/dev/null
++  export HERDR_PANE_ID; HERDR_PANE_ID=$(cat "$q/pane"); dk-task-new pay "金流 改版" >/dev/null
++  d="$DK_ROOT/tasks/$(date +%F)-pay"; N=$(basename "$d"); export DK_TASK_DIR="$d"; pt=$(cat "$q/tab")
++}
++@test "AC2: 佇列規劃 tab 建立時是計畫中，關卡①停下後下一輪變成等你決定" {
++  queue_plan; [ "$(label "$pt")" = "$P・金流 改版・計畫中" ]
++  dk-watch --once; [ "$(renames)" -eq 0 ]
++  ev 'gate1-held: 波次表有 2 波'; dk-watch --once; [ "$(label "$pt")" = "$P・金流 改版・等你決定" ]
++  ev 'gate1 approved'; dk-watch --once; [ "$(label "$pt")" = "$P・金流 改版・計畫中" ]
++}
++@test "AC2: 人改過規劃 tab，交棒後的任務 tab 照常更新" {
++  queue_plan; human "$pt" 我的規劃; ev 'gate1-held: x'; dk-watch --once; [ "$(label "$pt")" = 我的規劃 ]
++  dk-process "brief-review skipped: 單元測試"; dk-task-new pay --gate1 >/dev/null
++  dk-leader pay --run >/dev/null; tt=$(sed -n 's/^DK_TASK_TAB="\(.*\)"$/\1/p' "$d/.task.env"); [ "$tt" != "$pt" ]
++  env_set DK_WAVE 1; dk-watch --once; [ "$(label "$tt")" = "$P・金流 改版・波1" ]; [ "$(label "$pt")" = 我的規劃 ]
++}
++@test "AC2: 交棒失敗還原後，規劃 tab 照常更新" {
++  queue_plan; ev 'gate1-held: x'; dk-watch --once
++  dk-process "brief-review skipped: 單元測試"; dk-task-new pay --gate1 >/dev/null
++  HERDR_STUB_FAIL="agent rename" run dk-leader pay --run; [ "$status" -ne 0 ]
++  dk-watch --once; [ "$(label "$pt")" = "$P・金流 改版・計畫中" ]
++}
++@test "AC2: 規劃領導的 tab（DK_LAYOUT=tabs）label 是 <產品>・<任務>・計畫中" {
++  echo 'DK_LAYOUT="tabs"' >> "$DK_ROOT/settings.env"; run dk-leader pay "金 流"; [ "$status" -eq 0 ]
++  [ "$(label wB:t2)" = "$P・金 流・計畫中" ]
++}
++close_ready() { echo '# r' > "$d/report.md"; printf '| 2026-09-10 | 使用者登入 | task | running | — |\n' >> "$DK_ROOT/tasks/INDEX.md"; }
++@test "AC2: dk-task-close 合併後自己更新成已完成；rename 失敗不影響退出碼" {
++  tab_on; close_ready; run dk-task-close; [ "$status" -eq 0 ]; [ "$(label wB:t9)" = "$P・使用者登入・已完成" ]
++}
++@test "AC2: dk-task-close 放棄 → 已放棄；rename 失敗照樣 exit 0" {
++  tab_on; HERDR_STUB_FAIL="tab rename" run dk-task-close --abandon 不做了; [ "$status" -eq 0 ]
++  T dk_title_sync "$d"; [ "$(label wB:t9)" = "$P・使用者登入・已放棄" ]
++}
++@test "AC2: --auto 退回當場更新成等你決定" {
++  tab_on; close_ready; run dk-task-close --auto; [ "$status" -eq 6 ]; [ "$(label wB:t9)" = "$P・使用者登入・等你決定" ]
++}
++
++# --- AC3：dk-title -----------------------------------------------------------------
++@test "AC3: dk-title 印 tab 與 session 標題、是否被人改過；短名與省略都行" {
++  tab_on; run dk-title; [ "$status" -eq 0 ]
++  [[ "$output" == *"$P・使用者登入・準備中"* && "$output" == *"自動更新"* ]]
++  dk-watch --once; human wB:t9 我的; run dk-title login; [ "$status" -eq 0 ]; [[ "$output" == *"人改過"* ]]
++  [ "$(renames)" -eq 1 ]
++}
++@test "AC3: set 改名並立刻更新 tab（人改過的也重新接手），不動 .task.env、INDEX、brief；auto 恢復" {
++  tab_on; dk-watch --once; human wB:t9 我的; env_set DK_WAVE 1; dk-watch --once
++  a=$(cat "$d/.task.env" "$d/brief.md" "$DK_ROOT/tasks/INDEX.md" | cksum)
++  run dk-title set "新 名|字"; [ "$status" -eq 0 ]; [ "$(label wB:t9)" = "$P・新 名|字・波1" ]
++  [[ "$output" == *"/rename $P・新 名|字"* ]]
++  [ "$(cat "$d/.task.env" "$d/brief.md" "$DK_ROOT/tasks/INDEX.md" | cksum)" = "$a" ]
++  env_set DK_WAVE 2; dk-watch --once; [ "$(label wB:t9)" = "$P・新 名|字・波2" ]
++  run dk-title set login 再改; [ "$status" -eq 0 ]; [ "$(label wB:t9)" = "$P・再改・波2" ]
++  run dk-title auto login; [ "$status" -eq 0 ]; [ "$(label wB:t9)" = "$P・使用者登入・波2" ]
++}
++@test "AC3: 壞名字與壞用法 exit 2、沒有這個任務 exit 1，都不寫入" {
++  for bad in '' '  ' $'a\nb' 'a"b' 'a$b' 'a`b' 'a\b'; do run dk-title set login "$bad"; [ "$status" -eq 2 ] || { echo "收了：$bad"; false; }; done
++  run dk-title set; [ "$status" -eq 2 ]; run dk-title set a b c; [ "$status" -eq 2 ]
++  run dk-title Bad/../x; [ "$status" -eq 2 ]; run dk-title auto a b; [ "$status" -eq 2 ]; run dk-title --what; [ "$status" -eq 2 ]
++  run dk-title nosuch; [ "$status" -eq 1 ]; run dk-title set nosuch x; [ "$status" -eq 1 ]
++  unset DK_TASK_DIR; HERDR_PANE_ID=wB:none run dk-title; [ "$status" -eq 1 ]
++  refute compgen -G "$DK_ROOT/.sessions/title/*.name"
++}
++@test "AC3: 沒有 tab 或 rename 失敗，set 仍 exit 0 且名字有記下" {
++  run dk-title set 新名; [ "$status" -eq 0 ]; [ "$(T dk_title_make "$d" session)" = "$P・新名" ]
++  tab_on; HERDR_STUB_FAIL="tab rename" run dk-title set 新名二; [ "$status" -eq 0 ]
++  dk-watch --once; [ "$(label wB:t9)" = "$P・新名二・準備中" ]
++}
++
++@test "AC3: 人改過的 tab，set 當下讀不到 label → 下一輪仍重新接手" {
++  tab_on; dk-watch --once; human wB:t9 我的; env_set DK_WAVE 1; dk-watch --once
++  HERDR_STUB_FAIL="tab get" run dk-title set 新名; [ "$status" -eq 0 ]
++  dk-watch --once; [ "$(label wB:t9)" = "$P・新名・波1" ]
++}
++
++@test "AC3: 沒有記錄的 tab 也答對：佇列規劃 tab 被人改過、升級前的任務 tab 被人改過；沒改就是自動更新" {
++  tab_on; run dk-title; [[ "$output" == *"tab 名：自動更新"* ]]                # dk/<短名>：守望會接手
++  human wB:t9 人取的; run dk-title; [[ "$output" == *"tab 名：人改過"* ]]
++  dk-watch --once; run dk-title; [[ "$output" == *"tab 名：人改過"* ]]         # 守望比對之後答案一樣
++  queue_plan; dk-watch --once; run dk-title; [[ "$output" == *"tab 名：自動更新"* ]]
++  human "$pt" 我的規劃; run dk-title; [[ "$output" == *"tab 名：人改過"* ]]
++}
++@test "AC3: 人改過的 tab，set 當下拿不到鎖 → 下一輪仍重新接手" {
++  tab_on; dk-watch --once; human wB:t9 我的; env_set DK_WAVE 1; dk-watch --once
++  mkdir "$PROJECT/nolock"; printf '#!/bin/sh\nexit 1\n' > "$PROJECT/nolock/flock"; chmod +x "$PROJECT/nolock/flock"
++  PATH="$PROJECT/nolock:$PATH" run dk-title set 新名; [ "$status" -eq 0 ]; [ "$(label wB:t9)" = 我的 ]
++  dk-watch --once; [ "$(label wB:t9)" = "$P・新名・波1" ]
++  human wB:t9 又改了; env_set DK_WAVE 2; dk-watch --once; [ "$(label wB:t9)" = 又改了 ]   # 接手只算一次
++}
++@test "AC2: 交棒寫任務 tab 的記錄要等鎖，不被同時在寫的守望蓋掉" {
++  mk; t="$DK_ROOT/.sessions/title"; mkdir -p "$t" "$PROJECT/raced"
++  # tab create 返回前，另一個行程拿住鎖並讀了舊記錄，1 秒後才整份寫回
++  cat > "$PROJECT/raced/herdr" <<S
++#!/usr/bin/env bash
++if [ "\$1 \$2" = "tab create" ]; then
++  ( flock 9; : > "$PROJECT/held"; sleep 1; printf 'wB:t1\tauto\t舊\t\n' > "$t/$N"; : > "$PROJECT/done" ) 9>"$t/$N.lock" >/dev/null 2>&1 </dev/null 3>&- &
++  while [ ! -e "$PROJECT/held" ]; do sleep 0.05; done
++fi
++exec "$REPO_ROOT/tests/stub/herdr" "\$@"
++S
++  chmod +x "$PROJECT/raced/herdr"
++  PATH="$PROJECT/raced:$PATH" run dk-leader pay --run; [ "$status" -eq 0 ]
++  while [ ! -e "$PROJECT/done" ]; do sleep 0.05; done
++  grep -q '^wB:t2' "$t/$N"; grep -q '^wB:t1' "$t/$N"
++}
++
++# --- AC4／AC5：session 名與 RC ------------------------------------------------------
++@test "AC4+AC5: 執行領導帶 --name 與 --remote-control，含空白的標題各是一個參數" {
++  mk; run dk-leader pay --run; [ "$status" -eq 0 ]
++  [ "$(argv)" = "$(printf '%s\n' --model opus --effort medium --permission-mode auto --add-dir "$PROJECT" --name "$P・金流 改版" --remote-control "$P・金流 改版")" ]
++}
++@test "AC4+AC5: 規劃領導只帶 --name；自訂名進執行領導的 session 標題" {
++  run dk-leader pay '金 * 流'; [ "$status" -eq 0 ]
++  [ "$(argv | tail -2)" = "$(printf '%s\n' --name "$P・金 * 流")" ]; refute_grep -- '--remote-control' "$HERDR_STUB_LOG"
++  mk; dk-title set pay "新 名" >/dev/null; dk-leader pay --run >/dev/null
++  [ "$(argv | tail -1)" = "$P・新 名" ]
++}
++@test "AC5: DK_RC 不是 1、讀不到、或只在環境變數裡 → 不帶" {
++  mk; cp "$DK_ROOT/settings.env" "$PROJECT/s.bak"
++  for v in 'DK_RC="0"' 'DK_RC=""' 'DK_RC="yes"' ''; do
++    grep -v '^DK_RC=' "$PROJECT/s.bak" > "$DK_ROOT/settings.env"; echo "$v" >> "$DK_ROOT/settings.env"
++    rm -f "$HERDR_STUB_RESPONSES"/agent_get.*.json
++    DK_RC=1 run dk-leader pay --run; [ "$status" -eq 0 ]; [ "$(argv | tail -2 | head -1)" = --name ]
++  done
++  refute_grep -- '--remote-control' "$HERDR_STUB_LOG"
++}
++@test "AC5: codex、agy 沒有 RC 旗標；員工不帶" {
++  mk; dk-leader pay --run --kind codex >/dev/null; refute_grep -- '--remote-control' "$HERDR_STUB_LOG"
++  refute grep -q 'kind_rc_args' "$DK_ROOT/bin/dk-spawn" "$DK_ROOT/bin/dk-chore"
++}
++@test "AC5: agent start 失敗與首段提示失敗各印自己那句；沒帶 RC 時不印" {
++  mk; HERDR_STUB_FAIL="agent start" run dk-leader pay --run; [ "$status" -eq 1 ]
++  [[ "$output" == *"RC 確認"*"離開 claude"*"dk-leader pay --run"*"不支援"*'DK_RC="0"'* ]]; [[ "$output" != *"重送提示"* ]]
++  HERDR_STUB_FAIL="agent prompt" run dk-leader pay --run; [ "$status" -eq 1 ]
++  [[ "$output" == *"RC 確認"*"重送提示"*'DK_RC="0"'* ]]; [[ "$output" != *"離開 claude"* ]]
++  rm -f "$HERDR_STUB_RESPONSES"/agent_get.*.json; echo 'DK_RC="0"' >> "$DK_ROOT/settings.env"
++  for f in "agent start" "agent prompt"; do
++    HERDR_STUB_FAIL="$f" run dk-leader pay --run; [ "$status" -eq 1 ]; [[ "$output" != *"RC"* ]]
++    rm -f "$HERDR_STUB_RESPONSES"/agent_get.*.json
++  done
++}
++@test "AC5: agent start 失敗後照提示離開 claude 再重跑 --run，走得完交棒而且不多開 tab" {
++  mk; HERDR_STUB_FAIL="agent start" run dk-leader pay --run; [ "$status" -eq 1 ]
++  run dk-leader pay --run; [ "$status" -eq 0 ]; [[ "$output" != *"已交棒"* ]]
++  grep -q 'handoff run-leader pane wB:p10' "$d/process.md"; grep -q '^agent prompt leader-pay ' "$HERDR_STUB_LOG"
++  [ "$(grep -c '^tab create' "$HERDR_STUB_LOG")" -eq 1 ]
++}
++@test "AC5: seed 與本倉 settings 都是 DK_PRODUCT 空、DK_RC 1" {
++  for f in "$REPO_ROOT/.dkbo/settings.env" "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"; do
++    grep -q '^DK_PRODUCT=""' "$f"; grep -q '^DK_RC="1"' "$f"
++  done
++}
+
