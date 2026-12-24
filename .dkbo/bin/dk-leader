@@ -2,6 +2,7 @@
 # dk-leader <short> "<display>" [--kind claude] [--model M] [--effort E]  — open a second leader pane.
 # dk-leader <short> --run       [--kind claude] [--model M] [--effort E]  — 實體化任務（worktree＋herdr
 #   任務根 tab）並交棒給該 tab 根 pane 的執行領導。/dkbo-run 的第 0 步；見 skills/run/SKILL.md。
+# dk-leader <short> "<display>" --queue <需求檔>  — dk-queue 的執行器用：一律開新 tab 起規劃領導。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"
@@ -16,8 +17,12 @@ else
   [[ "$display" != *[\"\$\`\\]* ]] || dk_die "display name must not contain \" \$ \` or backslash"
 fi
 dk_settings
-kind="$DK_LEADER_KIND"; model=""; effort=""
-while [ $# -gt 0 ]; do case "$1" in --kind) kind="$2";; --model) model="$2";; --effort) effort="$2";; *) dk_die "unknown flag $1";; esac; shift 2; done
+kind="$DK_LEADER_KIND"; model=""; effort=""; queue=""
+while [ $# -gt 0 ]; do case "$1" in --kind) kind="$2";; --model) model="$2";; --effort) effort="$2";; --queue) queue="$2";; *) dk_die "unknown flag $1";; esac; shift 2; done
+if [ -n "$queue" ]; then
+  [ "$run" = 0 ] || dk_die "--queue 不能與 --run 並用"
+  [ -f "$queue" ] || dk_die "讀不到需求檔：$queue"
+fi
 dk_kind_load "$kind"
 ltier=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= '$1=="L"{print $2}')   # 領導用最高檔
 [ -n "$model" ]  || model="${ltier%%/*}"
@@ -75,6 +80,18 @@ run_setup() { # NAME WT — AC20：每個 worktree 切好之後跑一次依賴�
 # 維持明確呼叫：rollback 到底有沒有跑完，不該吊在另一支 lib 的一行上，而它失效時是完全無聲的。
 rb_die() { rollback; dk_die "$@"; }
 
+# 佇列任務交棒成功後，規劃領導的 tab 就沒用了。跑這支腳本的規劃領導住在那個 tab 裡，所以由脫離
+# 本行程的背景行程延遲關（同 dk-task-close 的 auto_close_tab）。不在佇列裡的任務沒有這個 id，不關任何東西。
+close_plan_tab() {
+  local t delay="${DK_TAB_CLOSE_DELAY:-5}" l=nohup
+  t=$(dk_queue_get "$short" tab)
+  [ -n "$t" ] && [ "$t" != "${DK_TASK_TAB:-}" ] || return 0
+  dk_queue_set "$short" tab ""   # 只關一次：重跑 --run 不會再送
+  command -v setsid >/dev/null 2>&1 && l=setsid
+  # shellcheck disable=SC2016  # $1、$2 是給 sh -c 的位置參數，刻意不在這裡展開
+  "$l" sh -c 'sleep "$1"; herdr tab close "$2"' dk-tab-close "$delay" "$t" </dev/null >/dev/null 2>&1 3>&- &
+}
+
 if [ "$run" = 1 ]; then
   dir=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$short" | tail -1 || true)
   [ -n "$dir" ] || dk_die "no task $short"
@@ -95,7 +112,7 @@ if [ "$run" = 1 ]; then
     materialized=1
     if [ "$(pane_agent_name "${DK_ROOT_PANE:-}")" = "leader-$short" ]; then
       echo "dk-leader: 任務 $short 已交棒（tab $DK_TASK_TAB 根 pane $DK_ROOT_PANE 上的 leader-$short）"
-      exit 0
+      close_plan_tab; exit 0
     fi
   fi
 
@@ -183,10 +200,16 @@ if [ "$run" = 1 ]; then
     echo "dk-leader: first prompt to leader-$short failed or timed out; pane $DK_ROOT_PANE 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
     echo "leader-$short $DK_ROOT_PANE"; exit 1
   fi
-  echo "leader-$short $DK_ROOT_PANE"; exit 0
+  echo "leader-$short $DK_ROOT_PANE"; close_plan_tab; exit 0
 fi
 
-if dk_tabs_mode; then
+if [ -n "$queue" ]; then   # 呼叫者是背景行程，沒有 pane 可以切
+  out=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "plan/$short" --no-focus \
+          --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
+  pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
+  dk_queue_set "$short" tab "$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)"
+  dk_queue_set "$short" pane "$pane"
+elif dk_tabs_mode; then
   pane=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "plan/$short" --no-focus \
            --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" | dk_json '.result.root_pane.pane_id // empty' || echo "")
 else
@@ -195,9 +218,11 @@ fi
 [ -n "$pane" ] || dk_die "pane split returned no pane_id"
 # shellcheck disable=SC2086
 herdr agent start "leader-$short" --kind "$kind" --pane "$pane" -- $args $sess >/dev/null
+prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" 並開始寫 brief。"
+[ -z "$queue" ] || prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" --from \"$queue\" 並開始寫 brief。這是佇列任務：照 plan 篇的「佇列任務」段一路做到交棒，不要停下來等人說開始。"
 # --until working：見 dk-spawn 的同一段註解。預設的 --wait 等的是「這一輪結束」，
 # 而領導第一輪要讀 LEADER.md 與 plan 篇、跑 dk-task-new、開始寫 brief，一定超過任何合理逾時。
-if ! herdr agent prompt "leader-$short" "讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" 並開始寫 brief。" --wait --until working --timeout 15000 >/dev/null; then
+if ! herdr agent prompt "leader-$short" "$prompt" --wait --until working --timeout 15000 >/dev/null; then
   echo "dk-leader: first prompt to leader-$short failed or timed out; pane $pane 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
   echo "leader-$short $pane"; exit 1
 fi

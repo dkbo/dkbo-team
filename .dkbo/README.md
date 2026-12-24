@@ -44,7 +44,7 @@ leader
 
 ## 手動安裝（同一件事拆開）
 1. 複製 `.dkbo/` 到專案根目錄，但先拿掉 `tasks/`、`decisions.md`、`PROJECT.md`、`settings.env`、`.sessions/`：那是源碼倉 dkbo 自己的開發紀錄與設定，不是你專案的（與「更新 dkbo」的 rsync 排除同一組）。
-2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run` 五個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
+2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto` 六個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
 3. `git add -A && git commit`。員工在 worktree 工作，只看得到已 commit 的檔案，這步不能省。
 4. 在 herdr 內的 Claude Code 執行 `/dkbo-init`：偵測已裝的 AI CLI、選主模型與第二三意見、改寫角色檔的 model/effort、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
 
@@ -52,7 +52,7 @@ leader
 ```bash
 .dkbo/bin/dk-whoami            # leader
 .dkbo/bin/dk-version           # dkbo 0.21.0
-ls -l .claude/skills .agents/skills | grep dkbo   # 十個 symlink
+ls -l .claude/skills .agents/skills | grep dkbo   # 十二個 symlink
 tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 ```
 
@@ -81,6 +81,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
   - 跨專案：`dk-metrics --all /path/to/other/.dkbo` 把那個專案的任務接在本專案之後，「專案」欄是該 `.dkbo/` 上一層的資料夾名；路徑不存在或沒有 `tasks/` 就整張表都不印、exit 1。輸出會出現那個專案的資料夾名與任務名，貼到公開的地方之前自己先看過。
 - 給 dashboard 讀：`.dkbo/bin/dk-status --json [<任務>]` 唯讀輸出任務記憶的 JSON，schema 見 `.dkbo/status-schema.md`；細節見下方「給 dashboard 讀的 JSON」。
 - 新角色：`/dkbo-add-role`。
+- 自動修 issue：`/dkbo-auto`，或直接說「開始自動修 issue」，見下方「自動佇列與待決清單」。
 - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
 - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
 - 波中改 brief：`dk-wave-open <N> --refresh` 依當下 brief 重產第 N 波所有成員的切片並重算整波逾時，不動 base、不重派；改完再 `dk-msg <員工> "[TASK] 重讀切片"`。
@@ -88,6 +89,12 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 結案：`dk-task-close` 合併回主分支，而且是**合併佇列**：前置檢查（report.md、沒有活著的 pane、worktree 乾淨、主樹 HEAD 在某個分支上——detached HEAD 不結案，切回分支再重跑）過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`flock -w`，最多等 `DK_MERGE_LOCK_WAIT` 秒，預設 1800；等不到印「另一個任務正在結案（merge.lock），稍後重跑」並 exit 1；系統沒有 `flock` 就警告後無鎖照舊往下走，記 `merge-lock unavailable`），持有到行程結束；主分支在開工後有新的程式變動（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）就先**用 merge（不 rebase、不改寫歷史）接進任務分支**，process 記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢、合併。接入後測試沒跑完就中斷（指令逾時、pane 被關、重開機）時，重跑會先補跑測試再判，`--no-sync` 也不能跳過；上次因 `DK_TEST_CMD` 空而跳過的，`--auto` 重跑照樣退回，補上指令才補跑。測試期間主分支又動了，合併前再查一次：`--auto` 退回「主分支在開工後有新 commit，合併結果沒被測過」，不帶 `--auto` 只在 stderr 警告後照常合併；查不出主分支有沒有新變動就停下、不放行。接入有真衝突：還原 worktree、記 `main-sync conflict: <檔…>`、exit 3，一個 repo 都沒合併；接入後測試紅：merge commit 留在任務分支、worktree 與 tab 保留、exit 7——要開一波修復、結波後再重跑，沒有修復波就重跑只會得到 `main-sync blocked` 與 exit 7，`--no-sync` 也繞不過；`DK_TEST_CMD` 空則警告後照常合併。`--no-sync`（只給人手動用）跳過接主分支、記 `main-sync skipped: --no-sync`，不能與 `--auto`、`--abandon` 併用；`--abandon` 不取鎖。多 repo、in-tree 與 legacy 任務不接，行為照舊。任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
 - 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 或多 repo 任務；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
 - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
+
+## 自動佇列與待決清單
+人說「開始自動修 issue」（`/dkbo-auto`，規範在 `skills/auto/SKILL.md`）：領導收題目（BACKLOG、GitHub issue、人給的清單）、篩掉不能自動做的、排進佇列，一項合併了才開下一項。
+- 佇列：`dk-queue add <短名> "<顯示名>" --from <需求檔>`、`dk-queue`（清單與執行器在不在跑）、`dk-queue remove <短名>`（短名已不在佇列時只印一句、exit 0）、`dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]`、`dk-queue resume [--interval <秒>] [--max-hours <N>]`（旗標省略就沿用上一次 `start` 的值）、`dk-queue stop`。`--interval` 是輪詢間隔（預設 30 秒），`--max-hours` 是單項時限（預設 6）。`start` 只涵蓋當下已在佇列裡的項目；執行器在背景輪詢、不花 token，session 關掉也照跑，紀錄在 `.dkbo/.sessions/queue.log`。任務退回、失敗、超時或領導不見就停下整個佇列；停在關卡①等人的只跳過那一項。每一項由一個新 tab `plan/<短名>` 的規劃領導開始，交棒後那個 tab 自己關。
+- 待決清單：所有要人決定的事集中成一份編號清單。`dk-pending` 列出、`dk-pending answer "1A 3B"` 回選擇題、`dk-pending grant <N> "<人的原話>"` 給授權、`dk-pending drop <N> "<原因>"` 不同意或撤回。授權只認人親口的一句話，agent 之間的訊息不算授權。新增一項時發 herdr 桌面通知，`dk-resume` 開頭也印待決項數。
+- 關卡①自動過（預設關閉）：`settings.env` 的 `DK_GATE1_AUTO`（`"1"` 才開，預設 `"0"`）與 `DK_GATE1_HOLD`（空白分隔的 glob，任務的可改範圍碰到就停下等人；seed 是 `.github/** .dkbo/roles/** .dkbo/PROTOCOL.md .dkbo/LEADER.md`）。只有佇列任務、被 `start` 的原話涵蓋、計畫審過（`skipped` 不算）且必改 0、結案方式是自動合併、只有一波且成員 ≤3、沒碰到 `DK_GATE1_HOLD` 時才放行，其餘進待決清單。可改範圍與 `DK_GATE1_HOLD` 都只認完整路徑與 `目錄/**`：可改範圍是 `**` 或含其他萬用字元、`./`、`..` 之類判不了的寫法，一樣停下（`DK_GATE1_HOLD` 寫了判不了的樣式，每個任務都會停下）。舊專案的 `settings.env` 沒有這兩個鍵：讀不到時視為 `"0"` 與空，要開就兩個一起加。
 
 ## 給 dashboard 讀的 JSON
 `dk-status` 把 `.dkbo/tasks/` 的任務記憶（INDEX、`.task.env`、brief、process、messages、state、`.panes`、`.repos`）與專案層 kinds-down 轉成 JSON，給另一個 repo 的 dashboard 讀，dashboard 不必自己解析 markdown。兩種用法：
@@ -112,7 +119,7 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 |---|---|
 | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
-| `skills/` | `init`、`add-role`，與 `brain`／`plan`／`run` 三篇階段規範 |
+| `skills/` | `init`、`add-role`、`auto`（自動佇列），與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
 | `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串），claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
 | `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills` |

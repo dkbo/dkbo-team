@@ -72,5 +72,12 @@ fi
 if [ "$cmd" = pane ] && [ "$sub" = process-info ] && [ -f "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json" ]; then
   cat "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json"; exit 0
 fi
+# HERDR_STUB_TAB_SEQ=1：每次 tab create 回不同的 tab 與 pane（wB:t101／wB:p101 起跳）。預設每次都回
+# 同一組，佇列測試就分不出「關的是規劃 tab 還是任務 tab」。
+if [ "$cmd" = tab ] && [ "$sub" = create ] && [ -n "${HERDR_STUB_TAB_SEQ:-}" ]; then
+  _s="${HERDR_STUB_RESPONSES:?}/.tab_seq"; echo x >> "$_s"; _i=$((100 + $(grep -c x "$_s")))
+  printf '{"id":"cli:tab:create","result":{"tab":{"tab_id":"wB:t%s"},"root_pane":{"pane_id":"wB:p%s","tab_id":"wB:t%s"}}}\n' "$_i" "$_i" "$_i"
+  exit 0
+fi
 f="${HERDR_STUB_RESPONSES:?}/${key}.json"
 if [ -f "$f" ]; then cat "$f"; else echo "{\"id\":\"cli:$cmd:$sub\",\"result\":{}}"; fi

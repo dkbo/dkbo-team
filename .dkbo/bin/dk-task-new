@@ -1,24 +1,92 @@
 #!/usr/bin/env bash
 # dk-task-new <short> "<display>" [--from <plan>] [--no-worktree]
-# dk-task-new <short> --gate1 [--over-cap "<人的原話>"]
+# dk-task-new <short> --gate1 [--over-cap "<人的原話>" | --auto]
+#   --auto（佇列任務）：低風險才由腳本放行。退出碼 0 放行／6 停下等人（記 gate1-held、建待決項）／1 既有的閘沒過
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/ownership.sh"
 dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars: '$short'"
-display=""; from="人的口頭需求"; worktree=1; gate1=0; overcap=0; overcap_text=""
+display=""; from="人的口頭需求"; worktree=1; gate1=0; auto=0; overcap=0; overcap_text=""
 while [ $# -gt 0 ]; do case "$1" in
-  --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;;
+  --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;; --auto) auto=1; shift;;
   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) display="$1"; shift;; esac; done
 if [ "$overcap" = 1 ]; then
   [ "$gate1" = 1 ] || dk_die "--over-cap 只能跟 --gate1 一起用（到上限時人決定照現狀開工）"
   dk_brief_overcap_check "$overcap_text"
 fi
+if [ "$auto" = 1 ]; then
+  [ "$gate1" = 1 ] || dk_die "--auto 只能跟 --gate1 一起用"
+  [ "$overcap" = 0 ] || dk_die "--auto 不能與 --over-cap 並用：到審查上限要由人決定"
+fi
+
+# ── --gate1 --auto：低風險的條件（全部列出，不是遇到第一條就停）──────────────────────
+holds=""
+hold() { holds="${holds:+$holds；}$1"; }
+auto_glob_check() { # GLOB（已去掉 <名>: 前綴）— 判得了而且沒碰到 DK_GATE1_HOLD 才不記
+  local g="$1" h hs
+  # dk_glob_overlap 只懂「完整路徑」與「目錄/**」。其他寫法（含繞路的 ./、..）判不了就不放行。
+  case "$g" in
+    '**') hold "可改範圍是整倉（**）"; return 0;;
+    /*|./*|*/./*|*//*|..|../*|*/..|*/../*|*/) hold "可改範圍的寫法判不了：$g"; return 0;;
+  esac
+  # 包了引號、反引號、大括號或夾空白的寫法比不到 HOLD
+  if [[ "$g" =~ [[:space:]\`\"\'\\{}] ]]; then hold "可改範圍的寫法判不了：$g"; return 0; fi
+  case "${g%/\*\*}" in *[*?[]*) hold "可改範圍的樣式判不了：$g"; return 0;; esac
+  read -r -a hs <<< "$DK_GATE1_HOLD"   # 不用 for h in $DK_GATE1_HOLD：會被當檔名樣式展開
+  for h in ${hs[@]+"${hs[@]}"}; do
+    h=$(dk_glob_split "$h"); h="${h#*$'\t'}"
+    if dk_glob_overlap "$g" "$h"; then hold "可改範圍 $g 碰到要人看的 $h"; fi
+  done
+}
+auto_check() { # BRIEF FIN_VAL NVALID LASTMUST — 六條，不成立的累積進 $holds
+  local b="$1" waves nw nm globs g h hs
+  dk_settings
+  [ "$DK_GATE1_AUTO" = 1 ] || hold "DK_GATE1_AUTO 沒開"
+  if [ ! -d "$(dk_queue_dir "$short")" ]; then hold "不是佇列任務"
+  elif [ -z "$(dk_queue_get "$short" words)" ]; then hold "沒有被 dk-queue start 的原話涵蓋"
+  # 停住的項目正在等人決定、也沒有執行器看著；它的規劃領導可能還活著（例如首段提示逾時），不能自己過關
+  elif [ "$(dk_queue_get "$short" state)" != running ]; then hold "佇列項目前是 $(dk_queue_get "$short" state)，不是 running"; fi
+  if [ "$3" = 0 ]; then hold "計畫沒有審過（skipped 不算）"
+  elif [ "$4" != 0 ]; then hold "計畫審查到上限（$DK_BRIEF_CAP 輪）仍有必改 $4 處"; fi
+  case "$2" in merge|merge-close) ;; *) hold "結案方式是等人";; esac
+  waves=$(dk_brief_waves "$b")
+  nw=$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[1]}' | sort -u | grep -c . || true)
+  nm=$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[3]}' | sort -u | grep -c . || true)
+  [ "$nw" = 1 ] || hold "波次表有 $nw 波（只放行 1 波）"
+  [ "$nm" -le 3 ] || hold "成員有 $nm 位（最多 3 位）"
+  read -r -a hs <<< "$DK_GATE1_HOLD"
+  for h in ${hs[@]+"${hs[@]}"}; do   # 判不了的保護樣式不能靜默當成「沒碰到」
+    case "${h%/\*\*}" in *[*?[]*) hold "DK_GATE1_HOLD 的 $h 判不了（只認完整路徑與 目錄/**）";; esac
+  done
+  globs=$(dk_brief_owners "$b" | awk "$DK__BRIEF_SPLIT"'NF {print c[2]}' | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/\\|/|/g' | grep -Ev '^(—|-)?$' | sort -u || true)
+  [ -n "$globs" ] || hold "所有權表沒有可改範圍"
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    g=$(dk_glob_split "$g"); auto_glob_check "${g#*$'\t'}"
+  done <<< "$globs"
+}
+auto_hold() { # 停下等人：記一行、建一條授權待決項（這個任務已有未決的授權項就不重建）、exit 6
+  local n
+  n=$("$DK_ROOT/bin/dk-pending" list 2>/dev/null | T="[$short] " awk '
+    /^[0-9]+\. / { id = $0; sub(/\..*/, "", id); sub(/^[0-9]+\. /, ""); mine = (index($0, ENVIRON["T"]) == 1); next }
+    mine && /^   需要授權/ { n = id } END { print n }') || n=""
+  if [ -z "$n" ]; then
+    n=$("$DK_ROOT/bin/dk-pending" add --auth --task "$(basename "$existing")" "關卡①停下：任務 $short「$DK_DISPLAY」— ${holds}。同意開工的話請講明") \
+      || { n=""; echo "dk-task-new: 待決項沒建成；佇列對帳時會補，或自己補一條：dk-pending add --auth" >&2; }
+    [ -z "$n" ] || echo "待決 $n"
+  fi
+  # 先記編號再寫 gate1-held：佇列看到 held 而編號是空的就會補建，順序反過來會建成兩條
+  dk_queue_set "$short" hpend "$n"
+  dk_process "gate1-held: $holds"
+  echo "gate1-held: $holds"; exit 6
+}
 
 if [ "$gate1" = 1 ]; then
   existing=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$short" | tail -1 || true); [ -n "$existing" ] || dk_die "no task $short"
   DK_TASK_DIR="$existing"; export DK_TASK_DIR; dk_task_env
+  if [ "$auto" = 1 ] && grep -Eq '^[^ ]+ gate1 approved$' "$existing/process.md"; then echo "dk-task-new: $short 已經過關卡①"; exit 0; fi
   # 關卡①的三道閘。計畫審查與 dk-brief-check 同一層，但只有這一道是機械擋得住的 ——
   # 「改完 brief 有沒有重跑 dk-brief-check」到了這裡已經分辨不出來，那條只寫在 SKILL 裡。
   p="$existing/process.md"
@@ -65,10 +133,11 @@ if [ "$gate1" = 1 ]; then
   # (b) 收斂：最後一個有效輪的必改數是 0（一個有效輪都沒有＝沒審，沿用 skipped 的放行）。
   # 最後一條決定是 skipped 也照樣用最後一個有效輪判：skipped 蓋不過一輪有必改的審查。
   read -r nvalid lmust lnum <<< "$(printf '%s\n' "$rounds" | dk_brief_tally)"
+  [ -n "$rounds" ] || { nvalid=0; lmust=-; }   # 一輪都沒有時 tally 會把空行算成一個有效輪；--auto 要分得出「沒審過」
   if [ "$nvalid" -gt 0 ] && [ "$lmust" != 0 ]; then
     trend=$(dk_brief_trend "$existing")
     if [ "$nvalid" -ge "$DK_BRIEF_CAP" ]; then
-      [ "$overcap" = 1 ] || dk_die "關卡①：計畫審查沒收斂。$(dk_brief_cap_msg "$trend")"
+      [ "$overcap" = 1 ] || [ "$auto" = 1 ] || dk_die "關卡①：計畫審查沒收斂。$(dk_brief_cap_msg "$trend")"
     else
       [ "$overcap" = 0 ] || dk_die "關卡①：只有 $nvalid 個有效輪，未到上限不能提前喊停，dk-brief-review --recheck 再開一輪（$trend）"
       paths=""
@@ -93,6 +162,11 @@ if [ "$gate1" = 1 ]; then
     等人) fin_val="wait";; 自動合併) fin_val="merge";; "自動合併並關 tab") fin_val="merge-close";;
     *) dk_die "關卡①：brief 的「結案方式：」值不合法（'$fin'）。只能是 等人、自動合併、自動合併並關 tab 三者之一";;
   esac
+  if [ "$auto" = 1 ]; then
+    auto_check "$existing/brief.md" "$fin_val" "$nvalid" "$lmust"
+    [ -z "$holds" ] || auto_hold
+    dk_process "gate1-auto: $(dk_queue_get "$short" words)"
+  fi
   dk_env_set DK_FINISH "$fin_val"
   [ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 所有閘都過了才寫，緊接在 gate1 approved 之前
   dk_process "gate1 approved"

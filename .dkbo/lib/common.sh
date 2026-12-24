@@ -129,6 +129,7 @@ dk_settings() { # load .dkbo/settings.env over the defaults; warn once per proce
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
   DK_LAYOUT="grid"
   DK_REPOS=""; DK_SETUP_CMD=""
+  DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
   if [ -f "$DK_ROOT/settings.env" ]; then
     # shellcheck disable=SC1091
     . "$DK_ROOT/settings.env"
@@ -136,7 +137,7 @@ dk_settings() { # load .dkbo/settings.env over the defaults; warn once per proce
     echo "dk: $DK_ROOT/settings.env missing; using defaults (run /dkbo-init)" >&2; DK_SETTINGS_WARNED=1
   fi
   export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
-  export DK_REPOS DK_SETUP_CMD
+  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
   local v
@@ -180,4 +181,17 @@ dk_wave_base() { # TASK_DIR N [REPO] → the base sha dk-wave-open recorded for 
   else
     sed -n "s/^[^ ]* wave-open $2 base \([0-9a-f]*\).*/\1/p" "$1/process.md" | tail -1
   fi
+}
+# ── 自動佇列的項目（dk-queue 擁有；dk-leader 與 dk-task-new 也要讀寫）──────────────────
+# 一項一個資料夾 .sessions/queue/<短名>/，一個鍵一個檔：值是任意字串（人的原話、別人寫的原因），
+# 只當資料讀寫，不 source、不 eval。words 非空＝這一項被 dk-queue start 的原話涵蓋。
+dk_queue_dir() { echo "$DK_ROOT/.sessions/queue/$1"; }
+dk_queue_get() { # SHORT KEY → 值；沒有這一項或這個鍵就印空
+  local f; f="$(dk_queue_dir "$1")/$2"
+  if [ -f "$f" ]; then cat "$f"; fi
+}
+dk_queue_set() { # SHORT KEY VALUE — 不在佇列裡就什麼都不做（不會憑空長出一項）
+  local d; d=$(dk_queue_dir "$1")
+  [ -d "$d" ] || return 0
+  printf '%s\n' "$3" > "$d/$2.tmp.$$" && mv "$d/$2.tmp.$$" "$d/$2"
 }
