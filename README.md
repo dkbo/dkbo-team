@@ -79,6 +79,14 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
 
+## 推送與 CI
+
+任務合併之後，你說一句要推送，領導跑 `dk-ship push "<你的原話>"`：只推主分支，接著在背景等 GitHub 的 CI（零 token），紅了就在待決清單多一項，問你要不要開修復任務。想自己查結果用 `dk-ship ci [<sha>]`。
+
+`gh` 與 `curl` 都是選用：有登入好的 `gh` 就用它查；沒有 `gh` 一樣能推送，公開倉改用 `curl` 查 CI，私有倉則查不到。未登入每小時只能查 60 次，被限流會退避，不當成 CI 紅。退出碼：0 成功／全綠、1 執行失敗、2 用法、權限或前置不過、3 紅或條件不成立、4 不知道（`exit 4` 不代表綠也不代表紅）。細節見 [.dkbo/README.md](.dkbo/README.md) 的「推送與等 CI」。
+
+某個任務想走 PR 審查時（要有登入好的 `gh`），告訴領導：它用 `dk-ship pr <短名> "<你的原話>"` 開 PR，CI 全綠、審查也有結論後請你授權，再用 `dk-ship pr-merge` 合併。沒有 `gh` 就不能走 PR，只能本機合併後推送。PR 流程只用替身測過，還沒在真的 GitHub 上跑過；細節見同一份文件的「走 PR」。
+
 ## 指令一覽
 
 全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
@@ -101,6 +109,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-chore` / `dk-chore-close` | 派與收一件雜務 |
 | `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
 | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
+| `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送 |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
 | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望 |
 | `dk-leader` / `dk-version` | 開第二位領導（kind 取 `DK_LEADER_KIND`，檔位取該 kind 的 L）；`--run` 實體化任務（依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab）並交棒給該 tab 根 pane 的執行領導；印版本 |
