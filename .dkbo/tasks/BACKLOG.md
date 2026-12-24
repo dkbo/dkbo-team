@@ -26,3 +26,4 @@
 | 2026-12-24 | shipci Minor 12 | `dk-ship` 查 PR 審查只取最後 100 則，更早的要求修改會漏看，`pr-merge` 擋不到（讀碼，未實測） | 翻頁，或超過 100 則時明說看不全並 exit 3 |
 | 2026-12-24 | shipci backend-ship 完整測試 | `28_brief_review` 的「brloop AC4b」並跑負載下紅過一次，停在準備步驟的 `dk-brief-check`，重跑 13 次都綠；根因未確認（推測是管線在 pipefail 下偶發 SIGPIPE） | 先讓測試失敗時印出 `dk-brief-check` 的輸出，再到負載下重現 |
 | 2026-12-24 | shipci 波 1 | dev 自己把 state 改回 `working` 再改成 `done` 並重送 `[DONE]` 後，`dk-watch` 沒有再推「全員完成」，領導等到整波逾時才發現（實際發生一次，原因未查） | 查聚合的 latch：state 離開 `done` 時清掉 `dev-done` |
+| 2026-12-24 | titlerc Minor 4 | `.sessions/title/` 的記錄、自訂名與鎖檔結案後沒有人清，會一直累積（reviewer 讀碼確認，檔案很小） | `dk-task-close` 結案成功後刪該任務的三個檔 |
