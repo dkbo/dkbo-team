@@ -1,0 +1,615 @@
+#!/usr/bin/env bash
+# dk-ws [list]                                          — 每個產品一列（tab 分隔）
+# dk-ws init <產品> [--display "<顯示名>"]                — 建產品資料夾（主 repo，放 .dkbo/）
+# dk-ws add <產品> <來源> [--name <名>] [--move "<人的原話>"] — 放一個 repo 進產品：網址或 bare 倉用 clone，本機資料夾用搬的
+# dk-ws check [<產品>]                                   — 只讀檢查，有問題 exit 3
+# dk-ws upgrade [<產品>…] "<人的原話>"                    — 用執行這支指令的 .dkbo/ 更新產品的 dkbo
+# dk-ws remote <產品> "<人的原話>" [--repo <擁有者/名稱>]  — 用 gh 建私有紀錄倉並推主分支
+# 產品放在 $DK_WS/<產品>/（預設 ~/ws），底下的 repo 是 <產品>/<repo>/。
+# 退出碼：0 成功／1 執行失敗／2 用法或前置不過／3 check 有問題。
+#
+# 不刪使用者的檔：目的地存在就拒絕；做到一半失敗就還原（搬走的搬回去，只清掉自己剛建的東西）。
+# upgrade 靠 commit 主旨前綴「dk-ws init: 」「dk-ws upgrade: 」認上一次的發佈內容（基準）；那次留著沒換的檔
+# 記在 commit 內文的「保留：<路徑>」行——它們也在那個 commit 裡，不記的話下一次會被當成沒改過而換掉。
+set -euo pipefail
+# 一律用自己所在的那份 .dkbo/，不用繼承來的 DK_ROOT：建產品與更新複製的就是「執行這支指令的」那一份。
+SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+export DK_ROOT="$SRC"; unset DK_PROJECT_ROOT DK_TASK_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+. "$SRC/lib/common.sh"
+. "$SRC/lib/repos.sh"
+
+PRODUCT_RE='^[a-z][a-z0-9-]{0,30}$'
+F3=(AGENTS.md CLAUDE.md .gitignore)   # install.sh 會補行的檔
+
+bad() { echo "dk-ws: $*" >&2; exit 2; }
+fail() { echo "dk-ws: $*" >&2; exit 1; }
+usage() { bad '用法：dk-ws [list]｜init <產品> [--display "<顯示名>"]｜add <產品> <來源> [--name <名>] [--move "<人的原話>"]｜check [<產品>]｜upgrade [<產品>…] "<人的原話>"｜remote <產品> "<人的原話>" [--repo <擁有者/名稱>]'; }
+not_employee() { [ -z "${DK_AGENT:-}" ] || bad "員工 pane（$DK_AGENT）不能 $1；需要就 dk-msg leader"; }
+
+check_words() { # 人的原話，規則同 dk-pending grant
+  local text len bare
+  [ -n "${1//[[:space:]]/}" ] || bad "要帶人的原話，不得為空"
+  case "$1" in *$'\n'*|*$'\r'*) bad "原話不得含換行";; esac
+  text=$(jq -rn --arg s "$1" '$s | sub("^[\\s　]+"; "") | sub("[\\s　]+$"; "")')
+  len=$(jq -rn --arg s "$text" '$s | length')   # 數字元不數位元組
+  [ "$len" -ge 4 ] || bad "要一句講明同意什麼的話（至少 4 個字）"
+  bare="${text//[[:space:]]/}"; bare="${bare//,/}"; bare="${bare//，/}"; bare="${bare//、/}"
+  [[ ! "$bare" =~ ^([0-9]+[A-Za-z])+$ ]] || bad "授權不收代號，要人親口的一句話"
+}
+
+WS="${DK_WS:-$HOME/ws}"; WS="${WS%/}"
+case "$WS" in *[[:space:]]*) bad "ws 根 $WS 含空白（DK_REPOS 以空白分隔）";; /*) ;; *) WS="$PWD/$WS";; esac
+if [ -d "$WS" ]; then WS=$(cd "$WS" && pwd -P); fi
+case "$WS" in *[[:space:]]*) bad "ws 根 $WS 含空白（DK_REPOS 以空白分隔）";; esac
+
+exists() { [ -e "$1" ] || [ -L "$1" ]; }   # 斷掉的符號連結也算存在
+under() { case "$1/" in "$2/"*) return 0;; esac; return 1; }   # PATH DIR — 是它或在它底下
+in_list() { grep -Fxq -- "$1" "$2"; }   # LINE FILE
+product_dir() { # 產品不存在就 exit 2
+  [[ "$1" =~ $PRODUCT_RE ]] || bad "產品名「$1」不合規則（$PRODUCT_RE）"
+  [ -d "$WS/$1/.dkbo" ] || bad "沒有產品 $1（$WS/$1/.dkbo 不存在）"
+}
+products() { local d; for d in "$WS"/*/.dkbo; do [ -d "$d" ] || continue; d="${d%/.dkbo}"; echo "${d##*/}"; done; }
+version_of() { if [ -f "$1/VERSION" ]; then tr -d '[:space:]' < "$1/VERSION"; fi; }
+
+# 別的產品的 settings.env 在乾淨的子 shell 讀，不讓這裡的 DK_* 混進去，它印什麼也不管。
+setting() ( # 產品資料夾 鍵 → 值
+  for v in ${!DK_@}; do unset "$v"; done
+  set +eu; set -f
+  if [ -f "$1/.dkbo/settings.env" ]; then . "$1/.dkbo/settings.env" >/dev/null 2>&1 </dev/null; fi
+  printf '%s' "${!2:-}"
+)
+set_setting() { # 檔 鍵 值 — 換掉最後一行 KEY="…"（行尾註解留著），沒有就附加；最後一行有效
+  local tmp="$1.tmp.$$" rc=0
+  case "$3" in *[\"\\\$\`]*|*$'\n'*) return 1;; esac
+  K="$2" V="$3" awk '
+    { l[NR] = $0; if (index($0, ENVIRON["K"] "=") == 1) at = NR }
+    END { k = ENVIRON["K"]; new = k "=\"" ENVIRON["V"] "\""
+      if (at && match(l[at], /[=]"[^"]*"/) == length(k) + 1) l[at] = new substr(l[at], RSTART + RLENGTH)
+      else l[++NR] = new
+      for (i = 1; i <= NR; i++) print l[i] }' "$1" > "$tmp" && cat "$tmp" > "$1" || rc=1
+  rm -f "${tmp:?}"; return "$rc"
+}
+repo_rows() { # 產品資料夾 → 每列「名<TAB>路徑原文<TAB>絕對路徑」；不展開萬用字元
+  local e raw; local -a arr=()
+  raw=$(setting "$1" DK_REPOS | tr '\n\t' '  ')
+  read -r -a arr <<< "$raw" || true
+  for e in ${arr[@]+"${arr[@]}"}; do
+    case "$e" in
+      *=.) printf '%s\t.\t%s\n' "${e%%=*}" "$1";;
+      *=/*) printf '%s\t%s\t%s\n' "${e%%=*}" "${e#*=}" "${e#*=}";;
+      *=?*) printf '%s\t%s\t%s\n' "${e%%=*}" "${e#*=}" "$1/${e#*=}";;
+      *) printf '%s\t-\t-\n' "$e";;
+    esac
+  done
+}
+
+# ── git ───────────────────────────────────────────────────────────────────────
+ro() { local d="$1"; shift; git --no-optional-locks -C "$d" -c core.quotepath=off "$@"; }   # 不刷新 index
+is_root() { # DIR — 是一個 git 倉（或 worktree）的根
+  local t; t=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [ "$t" = "$(cd "$1" && pwd -P)" ]
+}
+git_busy() { # DIR → 做到一半的事；沒有就回非零
+  local g f; g=$(cd "$1" && cd "$(git rev-parse --git-dir)" && pwd -P) || return 1
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply BISECT_LOG index.lock; do
+    if [ -e "$g/$f" ]; then echo "$f"; return 0; fi
+  done
+  return 1
+}
+repo_ignored() { # 主 repo 相對路徑 — 有沒有被進版控的 .gitignore 忽略。全域 excludes 與 .git/info/exclude 只在這台機器有效，不算
+  local out
+  ro "$1" -c core.excludesFile=/dev/null check-ignore -q "$2/" 2>/dev/null || return 1
+  out=$(ro "$1" -c core.excludesFile=/dev/null check-ignore -v "$2/") || return 1
+  case "$out" in *.git/info/exclude:*) return 1;; esac
+}
+git_noninteractive() { # 使用者自己設過 ssh 指令就不覆蓋
+  export GIT_TERMINAL_PROMPT=0
+  if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] && ! git config core.sshCommand >/dev/null 2>&1; then
+    export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
+  fi
+}
+hub_problem() { # 產品資料夾 → 為什麼現在不能在主 repo 做 commit；可以就回非零
+  local b
+  is_root "$1" || { echo "$1 不是 git 倉的根"; return 0; }
+  git -C "$1" symbolic-ref -q HEAD >/dev/null || { echo "主 repo 是 detached HEAD"; return 0; }
+  if b=$(git_busy "$1"); then echo "主 repo 有做到一半的 git 動作（$b）"; return 0; fi
+  [ -n "$(git -C "$1" ls-files -- .dkbo/VERSION)" ] || { echo ".dkbo/ 沒有進主 repo 的版控"; return 0; }
+  return 1
+}
+
+# ── 產品在不在忙 ────────────────────────────────────────────────────────────────
+active_tasks() { # 產品資料夾 → 進行中任務的短名，一行一個（INDEX 是 planning／running，或還沒結案的 .panes 在）
+  local f d disp st
+  for f in "$1"/.dkbo/tasks/*/.task.env; do
+    [ -f "$f" ] || continue
+    d="${f%/.task.env}"; disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$f" | head -1); st=""
+    if [ -f "$1/.dkbo/tasks/INDEX.md" ]; then
+      st=$(D="${disp//|/／}" awk -F'|' '{ n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); if (n == ENVIRON["D"]) r = s } END { print r }' "$1/.dkbo/tasks/INDEX.md")
+    fi
+    case "$st" in planning|running) ;; *) [ -f "$d/.panes" ] || continue;; esac
+    d="${d##*/}"; echo "${d#????-??-??-}"
+  done
+}
+queue_runs() { # 產品資料夾 — 執行器活著（判法同 dk-queue）
+  local p a
+  p=$(cat "$1/.dkbo/.sessions/queue.pid" 2>/dev/null) && [[ "$p" =~ ^[0-9]+$ ]] || return 1
+  a=$(ps -p "$p" -o args= 2>/dev/null) || return 1
+  case "$a" in *"dk-queue --runner"*) return 0;; esac
+  return 1
+}
+busy() { # 產品資料夾 → 在忙什麼（一行）；沒在忙就回非零
+  local t f out=""
+  t=$(active_tasks "$1" | tr '\n' ' ')
+  [ -z "$t" ] || out="有進行中的任務：${t% }"
+  t=""; if queue_runs "$1"; then t=" 執行器在跑"; fi
+  for f in "$1"/.dkbo/.sessions/queue/*/state; do
+    [ -f "$f" ] || continue
+    case "$(cat "$f")" in running|held) f="${f%/state}"; t="$t ${f##*/}";; esac
+  done
+  [ -z "$t" ] || out="$out${out:+；}佇列還沒跑完：${t# }"
+  t=""; for f in "$1"/.dkbo/.sessions/chores/*; do if [ -f "$f" ]; then t="$t ${f##*/}"; fi; done
+  [ -z "$t" ] || out="$out${out:+；}有雜務在跑：${t# }"
+  [ -n "$out" ] && echo "$out"
+}
+
+# ── 發佈內容 ───────────────────────────────────────────────────────────────────
+is_private() { case "$1" in tasks|tasks/*|decisions.md|settings.env|PROJECT.md|.sessions|.sessions/*) return 0;; esac; return 1; }
+bases() { git -C "$1" log --format='%H %s' 2>/dev/null | awk '$2 == "dk-ws" && ($3 == "init:" || $3 == "upgrade:") { print $1 }' || true; }   # 新到舊
+kept_of() { git -C "$1" log -1 --format=%B "$2" | sed -n 's/^保留：//p'; }   # 產品資料夾 基準
+payload() { # DEST — 把發佈內容複製進 DEST
+  local e n b f all found src_p; src_p=$(dirname "$SRC"); mkdir -p "$1"
+  for e in "$SRC"/* "$SRC"/.[!.]*; do
+    exists "$e" || continue
+    n="${e##*/}"; if is_private "$n"; then continue; fi
+    cp -Rp "$e" "$1/" || return 1
+  done
+  # 來源自己也是 dk-ws 建的產品：它自訂或改過的角色不是發佈內容，用最近一次原版；從來沒有原版的就是自訂
+  all=$(bases "$src_p"); [ -n "$all" ] || return 0
+  for f in "$1"/roles/*; do
+    n=".dkbo/roles/${f##*/}"; found=0
+    for b in $all; do
+      kept_of "$src_p" "$b" > "$TMP/kept.src"
+      if in_list "$n" "$TMP/kept.src" || ! git -C "$src_p" cat-file -e "$b:$n" 2>/dev/null; then continue; fi
+      git -C "$src_p" show "$b:$n" > "$f" || return 1
+      found=1; break
+    done
+    [ "$found" = 1 ] || rm -f "${f:?}"
+  done
+}
+install_in() ( # 產品資料夾 — 跑它自己的 install.sh，不讓這裡的 DK_* 帶進去
+  for v in ${!DK_@}; do unset "$v"; done
+  cd "$1" && bash .dkbo/install.sh </dev/null
+)
+
+# ── 收尾：每個會寫東西的子指令把還原函式掛在 on_exit，成功就清掉 ─────────────────────────
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/dk-ws.XXXXXX"); on_exit=""
+cleanup() { local rc=$?; trap - EXIT; set +e; [ -z "$on_exit" ] || "$on_exit"; rm -rf "${TMP:?}"; exit "$rc"; }
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# ── init ──────────────────────────────────────────────────────────────────────
+stage=""
+undo_init() { rm -rf "${stage:?}"; }   # 只清自己剛建的暫存
+cmd_init() {
+  local name display d s
+  not_employee init
+  [ $# -ge 1 ] || usage
+  name="$1"; shift; display="$name"
+  while [ $# -gt 0 ]; do case "$1" in --display) [ $# -ge 2 ] || usage; display="$2"; shift 2;; *) usage;; esac; done
+  [[ "$name" =~ $PRODUCT_RE ]] || bad "產品名「$name」不合規則（$PRODUCT_RE）"
+  [ -n "${display//[[:space:]]/}" ] || bad "顯示名不得為空"
+  case "$display" in *[\"\\\$\`]*|*[[:cntrl:]]*) bad "顯示名不得含引號、反斜線、\$、反引號、換行或 tab";; esac
+  d="$WS/$name"; ! exists "$d" || bad "$d 已經存在，不動它"
+  mkdir -p "$WS" || fail "建不了 $WS"
+  # 在旁邊的暫存資料夾做完整個產品再改名過去，中途失敗不會留下半個
+  stage="$WS/.dk-ws.$$"; mkdir "$stage" || fail "建不了 $stage"
+  on_exit=undo_init; s="$stage/$name"; mkdir "$s"
+  payload "$s/.dkbo" || fail "複製發佈內容失敗"
+  git init -q "$s"; git -C "$s" symbolic-ref HEAD refs/heads/main
+  install_in "$s" > "$TMP/install" 2>&1 || { cat "$TMP/install" >&2; fail "install.sh 失敗，沒有建立產品"; }
+  printf '%s\n' '# install.sh 產生的連結，每台機器自己跑' '.claude/skills/' '.agents/' '# 底下的 repo 各自是獨立的 git 倉，不收進來' >> "$s/.gitignore"
+  if ! set_setting "$s/.dkbo/settings.env" DK_PRODUCT "$display" || ! set_setting "$s/.dkbo/settings.env" DK_REPOS "hub=."; then fail "寫不進 settings.env"; fi
+  cat > "$s/README.md" <<E
+# $display
+
+這個資料夾是產品「$display」的主 repo，只放 dkbo（\`.dkbo/\`）的設定與任務紀錄。
+程式在底下的各個資料夾，每個都是獨立的 git 倉，不收進這裡（見 \`.gitignore\`）；清單在 \`.dkbo/settings.env\` 的 \`DK_REPOS\`。
+
+- 放一個 repo 進來：\`dk-ws add $name <來源>\`
+- 檢查設定：\`dk-ws check $name\`
+- 新 clone 下來先跑一次 \`.dkbo/install.sh\`
+E
+  # 使用者的全域 excludes 不能讓發佈內容默默少收
+  git -C "$s" -c core.excludesFile=/dev/null add -A
+  git -C "$s" commit -q -m "dk-ws init: $name $(version_of "$SRC")" </dev/null >&2 || fail "commit 失敗，沒有建立產品"
+  [ -z "$(git -C "$s" status --porcelain)" ] || fail "commit 之後工作樹不乾淨，沒有建立產品"
+  ! exists "$d" || fail "$d 剛剛被別人建出來了，不動它"
+  mv "$s" "$d" || fail "改名到 $d 失敗"
+  echo "建好了：$d（dkbo $(version_of "$SRC")）"
+  echo "下一步：dk-ws add $name <來源> 放 repo 進來，再到 $d 跑 /dkbo-init"
+}
+
+# ── add ───────────────────────────────────────────────────────────────────────
+P=""; dest=""; from=""; placed=""; edited=0   # placed：clone｜move
+state_of() { # DIR → HEAD、分支、git status
+  git -C "$1" rev-parse -q --verify HEAD 2>&1 || echo no-head
+  git -C "$1" symbolic-ref -q HEAD || echo detached
+  ro "$1" status --porcelain --ignored 2>&1 || echo broken
+}
+moved_path() { if under "$1" "$from"; then echo "$2${1#"$from"}"; else echo "$1"; fi; }   # 搬之前的路徑 現在的根
+snapshot() { # 現在的根 → 主工作樹、所有 ref 與每個 linked worktree 的狀態（清單在 $TMP/wts，記的是搬之前的路徑）
+  local w
+  state_of "$1"; git -C "$1" for-each-ref --format='%(refname) %(objectname)'
+  while IFS= read -r w; do echo "worktree $w"; state_of "$(moved_path "$w" "$1")"; done < "$TMP/wts"
+}
+repair() { # 現在的根
+  local w; local -a ps=()
+  while IFS= read -r w; do ps+=("$(moved_path "$w" "$1")"); done < "$TMP/wts"
+  [ "${#ps[@]}" -eq 0 ] || git -C "$1" worktree repair "${ps[@]}" >/dev/null 2>&1 || true
+}
+undo_add() {
+  if [ "$edited" = 1 ]; then
+    git -C "$P" reset -q -- .dkbo/settings.env .gitignore
+    cat "$TMP/settings.env" > "$P/.dkbo/settings.env"
+    if [ -f "$TMP/gitignore" ]; then cat "$TMP/gitignore" > "$P/.gitignore"; else rm -f "${P:?}/.gitignore"; fi
+  fi
+  if [ -n "$from" ] && ! exists "$from" && exists "$dest"; then placed=move; fi   # 剛搬完就被中斷
+  case "$placed" in
+    clone) rm -rf "${dest:?}"; echo "dk-ws: 已清掉剛才的 clone，設定沒有變" >&2;;
+    move)
+      if ! exists "$from" && mv "$dest" "$from"; then
+        repair "$from"; snapshot "$from" > "$TMP/back"
+        if cmp -s "$TMP/before" "$TMP/back"; then echo "dk-ws: 已搬回 $from，設定沒有變" >&2
+        else echo "dk-ws: 已搬回 $from，但狀態跟搬之前不同，請自己看一下：" >&2; diff "$TMP/before" "$TMP/back" >&2; fi
+      else echo "dk-ws: 搬不回去！檔案在 $dest，原本在 $from，請自己搬回" >&2; fi;;
+  esac
+}
+nobody_under() { # DIR — 沒有 agent 也沒有別的程式的 cwd 在它底下
+  local out who cwd p pid seen="" blind=""
+  out=$(herdr agent list 2>/dev/null </dev/null) || bad "問不到 herdr 有哪些 agent（herdr agent list 失敗），不能確認沒有人在 $1 底下；不搬"
+  out=$(jq -r '.result.agents | if type == "array" then .[] else error("shape") end
+      | (.name // .pane_id // "?") as $n | [.cwd, .foreground_cwd | strings | select(. != "")] | if length == 0 then [""] else . end | .[] | "\($n)\t\(.)"' 2>/dev/null <<< "$out") \
+    || bad "看不懂 herdr agent list 的回答，不能確認沒有人在 $1 底下；不搬"
+  while IFS=$'\t' read -r who cwd; do
+    if [ -z "$cwd" ]; then blind="$blind${who:+ $who}"; continue; fi
+    if [ -d "$cwd" ]; then cwd=$(cd "$cwd" 2>/dev/null && pwd -P) || continue; fi
+    if under "$cwd" "$1"; then bad "agent $who 在 $cwd 工作，先關掉它再搬"; fi
+  done <<< "$out"
+  [ -z "$blind" ] || echo "提醒：herdr 沒有回報這些 agent 的工作目錄，請自己確認它們不在 $1 底下：$blind" >&2
+  if ! [ -L /proc/self/cwd ]; then echo "提醒：這台機器查不到程式的工作目錄，請自己確認沒有編輯器或 dev server 開在 $1 底下" >&2; return 0; fi
+  for p in /proc/[0-9]*/cwd; do
+    cwd=$(readlink "$p" 2>/dev/null) || continue   # 別人的行程讀不到
+    under "$cwd" "$1" || continue
+    pid="${p#/proc/}"; pid="${pid%/cwd}"; seen="$seen $pid（$(cat "/proc/$pid/comm" 2>/dev/null || true)）"
+  done
+  [ -z "$seen" ] || bad "還有程式在 $1 底下執行：$seen；先關掉再搬"
+}
+dev_of() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1"; }   # GNU／BSD
+check_move() { # $from（真實路徑）能不能搬；順便把 linked worktree 清單寫進 $TMP/wts
+  local a b w
+  is_root "$from" || bad "$from 不是 git 倉根"
+  [ -d "$from/.git" ] || bad "$from 是 linked worktree 或 submodule（.git 是檔案），請搬它的主工作樹"
+  ! under "$P" "$from" || bad "產品 $P 就在 $from 底下，不能搬"
+  if under "$from" "$WS" && [ -d "$from/.dkbo" ]; then bad "$from 自己就是一個產品"; fi
+  a=$(dirname "$from")
+  while [ "$a" != / ]; do [ ! -d "$a/.dkbo" ] || bad "$from 在別的產品底下（$a）"; a=$(dirname "$a"); done
+  if b=$(git_busy "$from"); then bad "$from 有做到一半的 git 動作（$b），先做完或取消"; fi
+  # 任務紀錄裡寫的是絕對路徑，搬走會讓它找不到自己的 worktree
+  if b=$(busy "$from"); then bad "$from 裡的 dkbo $b"; fi
+  a=$(dev_of "$from") && b=$(dev_of "$P") || bad "查不出 $from 與 $P 是不是同一個檔案系統"
+  [ "$a" = "$b" ] || bad "$from 與 $P 不在同一個檔案系統，mv 會變成複製再刪除；請自己搬過去"
+  nobody_under "$from"
+  git -C "$from" worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r w; do
+    if [ "$w" != "$from" ] && [ -d "$w" ]; then echo "$w"; fi
+  done > "$TMP/wts"
+  if [ -s "$TMP/wts" ] && ! dk_ver_ge "$(git version | awk '{ print $3 }')" 2.30; then
+    bad "$from 有 linked worktree，修它們的連結要 git 2.30 以上"
+  fi
+}
+cmd_add() {
+  local product src words="" move=0 name="" b n raw abs scp='^[^/:]+:.+' old
+  not_employee add
+  [ $# -ge 2 ] || usage
+  product="$1"; src="$2"; shift 2
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in --name) name="$2"; [ -n "$name" ] || usage;; --move) move=1; words="$2";; *) usage;; esac
+    shift 2
+  done
+  [ "$move" = 0 ] || check_words "$words"
+  product_dir "$product"; P=$(cd "$WS/$product" && pwd -P)
+  case "$src" in ""|-*) usage;; *[[:space:]]*) bad "來源路徑含空白，不支援（DK_REPOS 以空白分隔）";; esac
+
+  # 來源是哪一種
+  if [ -d "$src" ]; then
+    [ ! -L "${src%/}" ] || bad "$src 是符號連結，請給它指到的真正路徑"
+    src=$(cd "$src" && pwd -P)
+    case "$src" in *[[:space:]]*) bad "來源路徑 $src 含空白，不支援（DK_REPOS 以空白分隔）";; esac
+    if [ -f "$src/HEAD" ] && [ "$(git -C "$src" rev-parse --is-bare-repository 2>/dev/null)" = true ]; then
+      [ "$move" = 0 ] || bad "$src 是 bare 倉，會用 clone 的，不用 --move"
+    else
+      [ "$move" = 1 ] || bad "$src 是本機資料夾，要用搬的：dk-ws add $product $src --move \"<人的原話>\""
+      from="$src"
+    fi
+  elif [[ "$src" == *://* || "$src" =~ $scp ]]; then [ "$move" = 0 ] || bad "$src 是網址，會用 clone 的，不用 --move"
+  else bad "找不到來源 $src"; fi
+
+  # 產品這一側
+  [ -n "$(setting "$P" DK_REPOS)" ] || bad "$product 本身就是程式 repo（DK_REPOS 是空的），不能再放 repo 進去"
+  if b=$(hub_problem "$P"); then bad "$b"; fi
+  [ -z "$(ro "$P" status --porcelain -- .dkbo/settings.env .gitignore)" ] || bad "$product 的 settings.env 或 .gitignore 有還沒 commit 的改動，先 commit"
+  if b=$(busy "$P"); then bad "$product $b"; fi
+  if [ -z "$name" ]; then name="${src%/}"; name="${name##*/}"; name="${name##*:}"; name="${name%.git}"; fi
+  [[ "$name" =~ $DK_REPO_NAME_RE ]] || bad "repo 名字「$name」不合規則（$DK_REPO_NAME_RE），用 --name <名> 指定"
+  [ "$name" != hub ] || bad "hub 是主 repo 的名字，用 --name <名> 指定別的"
+  while IFS=$'\t' read -r n raw abs; do [ "$n" != "$name" ] || bad "$product 已經有叫 $name 的 repo，用 --name <名> 指定別的"; done <<< "$(repo_rows "$P")"
+  dest="$P/$name"; ! exists "$dest" || bad "$dest 已經存在，不覆蓋；用 --name <名> 指定別的"
+
+  cp "$P/.dkbo/settings.env" "$TMP/settings.env"; if [ -f "$P/.gitignore" ]; then cp "$P/.gitignore" "$TMP/gitignore"; fi
+  if [ -n "$from" ]; then
+    check_move
+    snapshot "$from" > "$TMP/before"
+    cd /   # 自己不要站在被搬的資料夾裡
+    on_exit=undo_add
+    mv "$from" "$dest" || fail "搬移失敗"
+    placed=move; repair "$dest"; snapshot "$dest" > "$TMP/after"
+    if ! cmp -s "$TMP/before" "$TMP/after"; then
+      diff "$TMP/before" "$TMP/after" >&2 || true
+      fail "搬完之後 HEAD、分支、git status 或 worktree 跟搬之前不同"
+    fi
+  else
+    git_noninteractive; on_exit=undo_add
+    git clone -q -- "$src" "$dest" </dev/null || fail "git clone 失敗"   # 失敗時 git 自己會清掉
+    placed=clone
+  fi
+
+  edited=1; old=$(setting "$P" DK_REPOS | tr '\n\t' '  ')
+  set_setting "$P/.dkbo/settings.env" DK_REPOS "$old $name=$name" && [ "$(setting "$P" DK_REPOS)" = "$old $name=$name" ] || fail "寫不進 DK_REPOS"
+  if ! repo_ignored "$P" "$name"; then
+    [ ! -s "$P/.gitignore" ] || [ -z "$(tail -c1 "$P/.gitignore")" ] || echo >> "$P/.gitignore"
+    echo "/$name/" >> "$P/.gitignore"
+  fi
+  git -C "$P" add -- .dkbo/settings.env .gitignore && git -C "$P" commit -q -m "dk-ws add: $name" -- .dkbo/settings.env .gitignore </dev/null >&2 || fail "主 repo commit 失敗"
+  on_exit=""
+
+  echo "放好了：$dest（$([ "$placed" = move ] && echo 搬移 || echo clone)）"
+  git -C "$dest" rev-parse -q --verify HEAD >/dev/null || echo "提醒：$name 還沒有任何 commit，要先 commit 一次才能開任務"
+  [ ! -e "$dest/.dkbo" ] || echo "提醒：$name 有自己的 .dkbo/，沒有動它；以後的任務從產品資料夾 $P 開"
+  echo "在 $P/.dkbo/settings.env 補上（沒有就留空），再 commit："
+  printf '  DK_TEST_CMD_%s="<測試指令>"\n  DK_SETUP_CMD_%s="<裝依賴的指令>"\n' "$name" "$name"
+}
+
+# ── list、check（只讀）─────────────────────────────────────────────────────────────
+cmd_list() {
+  local p d n tasks pend q disp all; all=$(products)
+  [ -n "$all" ] || { echo "沒有產品（$WS）"; return 0; }
+  printf '產品\t顯示名\tdkbo\trepo 數\t進行中任務\t待決\t佇列在跑\n'
+  while IFS= read -r p; do
+    d="$WS/$p"; disp=$(setting "$d" DK_PRODUCT); disp="${disp//[[:cntrl:]]/ }"
+    # hub 只放紀錄，不算一個 repo；DK_REPOS 空＝產品本身就是那一個 repo
+    if [ -z "$(setting "$d" DK_REPOS)" ]; then n=1; else n=$(repo_rows "$d" | awk -F'\t' '!($1 == "hub" && $2 == ".") { n++ } END { print n + 0 }'); fi
+    tasks=$(active_tasks "$d" | tr '\n' ' '); tasks="${tasks% }"
+    pend=0
+    if [ -f "$d/.dkbo/.sessions/pending.log" ]; then
+      pend=$(jq -Rnc '[inputs | fromjson? | objects] | reduce .[] as $r ({}; if $r.op == "add" then .[$r.n | tostring] = 1 else del(.[$r.n | tostring]) end) | length' "$d/.dkbo/.sessions/pending.log" 2>/dev/null) || pend="?"
+    fi
+    q=否; if queue_runs "$d"; then q=是; fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "${disp:-$p}" "$(version_of "$d/.dkbo")" "$n" "${tasks:-—}" "$pend" "$q"
+  done <<< "$all"
+}
+tree_problems() { # 稱呼 DIR — detached 與不乾淨。只算已追蹤檔，任務記憶平常就是改過的
+  ro "$2" symbolic-ref -q HEAD >/dev/null || echo "$1 是 detached HEAD"
+  [ -z "$(ro "$2" status --porcelain --untracked-files=no -- . ':!.dkbo/tasks' ':!.dkbo/decisions.md' 2>/dev/null)" ] || echo "$1 的工作樹不乾淨（已追蹤的檔有未 commit 的改動）"
+}
+problems() { # 產品資料夾 → 一行一個問題
+  local d="$1" v sv rows n raw abs first=1 seen=" " sub real roots=$'\n' hub
+  v=$(version_of "$d/.dkbo"); sv=$(version_of "$SRC")
+  dk_ver_ge "${v:-0}" "$sv" || echo "dkbo 是 ${v:-不明}，落後於 $sv（dk-ws upgrade）"
+  if is_root "$d"; then tree_problems 主工作樹 "$d"; else echo "產品資料夾不是 git 倉"; fi
+  rows=$(repo_rows "$d")
+  if [ -z "$rows" ]; then   # 例外形態：產品本身就是程式 repo
+    [ -n "$(setting "$d" DK_TEST_CMD)" ] || echo "缺測試指令 DK_TEST_CMD"
+    return 0
+  fi
+  hub=$(cd "$d" && pwd -P)
+  while IFS=$'\t' read -r n raw abs; do
+    if [ "$abs" = - ]; then echo "DK_REPOS 的「$n」格式要是 <名>=<路徑>"; continue; fi
+    [[ "$n" =~ $DK_REPO_NAME_RE ]] || { echo "DK_REPOS 的名字「$n」不合規則"; continue; }
+    case "$seen" in *" $n "*) echo "DK_REPOS 的名字「$n」重複"; continue;; esac
+    seen="$seen$n "
+    if [ "$first" = 1 ]; then
+      first=0; [ "$raw" = . ] || echo "DK_REPOS 的第一個要是主 repo（路徑 .），現在是 $n=$raw"
+      if [ "$raw" = . ]; then
+        [ "$n" = hub ] || [ -n "$(setting "$d" DK_TEST_CMD)" ] || echo "缺測試指令 DK_TEST_CMD"   # hub 只放紀錄，沒有東西要測
+        continue
+      fi
+    fi
+    [ -n "$(setting "$d" "DK_TEST_CMD_$n")" ] || echo "$n 缺測試指令 DK_TEST_CMD_$n"
+    [ -d "$abs" ] || { echo "DK_REPOS 有 $n，但資料夾 $raw 不存在"; continue; }
+    is_root "$abs" || { echo "$n 的資料夾 $raw 不是 git 倉的根"; continue; }
+    real=$(cd "$abs" && pwd -P); roots="$roots$real"$'\n'
+    if under "$real" "$hub" && ! repo_ignored "$d" "${real#"$hub"/}"; then echo "$n 沒有寫進主 repo 的 .gitignore（/${real#"$hub"/}/）"; fi
+    tree_problems "$n" "$abs"
+  done <<< "$rows"
+  for sub in "$hub"/*/; do
+    sub="${sub%/}"; [ -e "$sub/.git" ] || continue
+    case "$roots" in *$'\n'"$(cd "$sub" && pwd -P)"$'\n'*) ;; *) echo "資料夾 ${sub##*/} 是 git 倉，但沒寫進 DK_REPOS";; esac
+  done
+}
+cmd_check() {
+  local p out l rc=0 all
+  [ $# -le 1 ] || usage
+  if [ $# -eq 1 ]; then product_dir "$1"; all="$1"; else all=$(products); fi
+  [ -n "$all" ] || { echo "沒有產品（$WS）"; return 0; }
+  while IFS= read -r p; do
+    out=$(problems "$WS/$p")
+    if [ -z "$out" ]; then echo "$p：沒有問題"; continue; fi
+    rc=3; while IFS= read -r l; do echo "$p：$l"; done <<< "$out"
+  done <<< "$all"
+  exit "$rc"
+}
+
+# ── upgrade ───────────────────────────────────────────────────────────────────
+dirty_paths() { # 產品資料夾 → 會被動到的範圍裡，git 看得到的改動（含未追蹤），一行一個路徑
+  ro "$1" -c core.excludesFile=/dev/null status --porcelain -z --no-renames --untracked-files=all -- .dkbo .claude/skills .agents "${F3[@]}" \
+    | tr '\0' '\n' | cut -c4- | LC_ALL=C sort
+}
+touched_paths() { dirty_paths "$1" > "$TMP/now"; LC_ALL=C comm -13 "$TMP/dirty" "$TMP/now"; }   # 只有這次動到的
+changed_paths() { # 產品資料夾 → 這次動到的加上換掉的：後者可能被產品的 .gitignore 忽略，git status 看不到
+  { touched_paths "$1"; sed 's#^#.dkbo/#' "$TMP/put"; } | LC_ALL=C sort -u
+}
+skill_links() { local l; for l in "$1"/.claude/skills/dkbo-* "$1"/.agents/skills/dkbo-*; do if [ -L "$l" ]; then echo "$l"; fi; done; }
+undo_upgrade() { # 產品資料夾 — 這次動到的檔原本都跟 HEAD 相同（髒的檔不會被換），所以照 HEAD 還原就是原樣
+  local d="${1:?}" f
+  changed_paths "$d" > "$TMP/undo"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    git -C "$d" reset -q -- "$f" 2>/dev/null
+    if git -C "$d" cat-file -e "HEAD:$f" 2>/dev/null; then git -C "$d" checkout -q HEAD -- "$f"; else rm -f "${d:?}/${f:?}"; fi
+  done < "$TMP/undo"
+  for f in "${F3[@]}"; do   # 本來就有未 commit 改動的，還原成那個樣子
+    if [ -f "$TMP/f3.$f" ] && ! cmp -s "$TMP/f3.$f" "$d/$f"; then cat "$TMP/f3.$f" > "$d/$f"; fi
+  done
+  while IFS= read -r f; do if [ -n "$f" ] && ! in_list "$f" "$TMP/links"; then rm -f "${f:?}"; fi; done <<< "$(skill_links "$d")"
+}
+put() { # 新檔 目的地 — 先寫旁邊再改名：正在執行的腳本不會讀到寫一半的檔
+  local t="$2.dk-ws.$$"
+  mkdir -p "$(dirname "$2")" && cp -Pp "$1" "$t" && mv -f "$t" "$2" && return 0
+  rm -f "${t:?}"; return 1
+}
+unchanged() { in_list "$1" "$TMP/base" && ! in_list "$1" "$TMP/changed" && ! in_list "$1" "$TMP/kept"; }   # 路徑 — 跟基準相同
+known() { exists "$2/$1" || in_list "$1" "$TMP/base" || in_list "$1" "$TMP/kept"; }   # 路徑 產品資料夾 — 有這個檔，或曾經有（人刪掉了）
+# 一個產品。在子 shell 裡跑，自己掛還原。退出碼 0 更新了／1 失敗（已還原）／4 略過（原因在 stdout）
+upgrade_one() (
+  set +e
+  p="$1"; d="$WS/$p"; N="$TMP/new"; sv=$(version_of "$SRC"); v=$(version_of "$d/.dkbo")
+  skip() { echo "$p：略過——$*"; exit 4; }
+  if dk_ver_ge "${v:-0}" "$sv"; then skip "已經是 $v（來源 $sv）"; fi
+  if b=$(busy "$d"); then skip "$b"; fi
+  if b=$(hub_problem "$d"); then skip "$b"; fi
+
+  b=$(bases "$d" | awk 'NR == 1'); for f in base changed kept put del conflict mine old over; do : > "$TMP/$f"; done
+  if [ -n "$b" ]; then
+    ro "$d" ls-tree -r --name-only "$b" -- .dkbo > "$TMP/base" && kept_of "$d" "$b" > "$TMP/kept" \
+      && ro "$d" -c core.fileMode=false diff --no-renames --name-only "$b" -- .dkbo > "$TMP/changed" || { echo "$p：失敗——讀不到基準 $b"; exit 1; }
+  fi
+  ro "$d" ls-files -- .dkbo > "$TMP/tracked"; dirty_paths "$d" > "$TMP/dirty"; skill_links "$d" > "$TMP/links"
+
+  while IFS= read -r f; do   # 新版有的檔
+    f="${f#./}"; t=".dkbo/$f"
+    if [ -f "$d/$t" ] && cmp -s "$N/$f" "$d/$t"; then continue; fi
+    case "$f" in roles/*) if known "$t" "$d" && ! unchanged "$t"; then echo "$t" >> "$TMP/mine"; continue; fi;; esac
+    if in_list "$t" "$TMP/dirty" || { exists "$d/$t" && ! in_list "$t" "$TMP/tracked"; }; then echo "$t" >> "$TMP/conflict"; continue; fi
+    if exists "$d/$t" && ! unchanged "$t"; then echo "$t" >> "$TMP/over"; fi
+    echo "$f" >> "$TMP/put"
+  done < "$TMP/new.list"
+  while IFS= read -r t; do   # 產品有、新版沒有的檔
+    f="${t#.dkbo/}"
+    if is_private "$f" || exists "$N/$f" || ! exists "$d/$t"; then continue; fi
+    if unchanged "$t"; then echo "$t" >> "$TMP/del"; else echo "$t" >> "$TMP/old"; fi
+  done < "$TMP/tracked"
+  if [ -s "$TMP/conflict" ]; then skip "要換的檔有還沒 commit 的改動：$(tr '\n' ' ' < "$TMP/conflict")"; fi
+
+  for f in "${F3[@]}"; do rm -f "${TMP:?}/f3.$f"; if [ -f "$d/$f" ]; then cp "$d/$f" "$TMP/f3.$f"; fi; done
+  finished=0
+  trap 'trap - EXIT; if [ "$finished" = 1 ]; then exit 0; fi; undo_upgrade "$d"; echo "$p：失敗——已還原成 ${v:-原本的樣子}"; exit 1' EXIT
+  trap 'exit 1' HUP INT TERM
+  while IFS= read -r f; do put "$N/$f" "$d/.dkbo/$f" || exit 1; done < "$TMP/put"
+  while IFS= read -r t; do rm -f "${d:?}/${t:?}" || exit 1; done < "$TMP/del"
+  install_in "$d" > "$TMP/install" 2>&1 || { cat "$TMP/install" >&2; exit 1; }
+  changed_paths "$d" > "$TMP/mod"
+  paths=(); while IFS= read -r f; do if [ -n "$f" ]; then paths+=("$f"); fi; done < "$TMP/mod"
+  [ "${#paths[@]}" -gt 0 ] || exit 1
+  { echo "dk-ws upgrade: ${v:-不明} → $sv"; echo; cat "$TMP/mine" "$TMP/old" | sed 's/^/保留：/'; } > "$TMP/msg"
+  # -f：發佈檔一定要進版控，不然任務的 worktree 裡會少檔
+  git -C "$d" add -A -f -- "${paths[@]}" && git -C "$d" commit -q -F "$TMP/msg" -- "${paths[@]}" </dev/null >&2 || exit 1
+  finished=1
+
+  echo "$p：${v:-不明} → $sv"
+  [ -n "$b" ] || echo "  查不到基準（沒有 dk-ws init／upgrade 的 commit）：跟新版不同的檔都當成改過"
+  while IFS= read -r t; do echo "  沒換（你改過或刪過，跟新版不同，請自己比對）：$t"; done < "$TMP/mine"
+  while IFS= read -r t; do echo "  留著（新版沒有這個檔，而它不是原版或查不到基準）：$t"; done < "$TMP/old"
+  while IFS= read -r t; do echo "  改過、已換成新版，舊版在 git：$t"; done < "$TMP/over"
+  while IFS= read -r l; do
+    grep -Eq "^[[:space:]]*(export[[:space:]]+)?${l%%=*}=" "$d/.dkbo/settings.env" || echo "  settings.env 沒有這個新鍵，要用就自己加：$l"
+  done <<< "$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$N/templates/seed/settings.seed.env")"
+)
+cmd_upgrade() {
+  local words p rc all="" sv up=0 skipped="" failed=""
+  not_employee upgrade
+  [ $# -ge 1 ] || usage
+  words="${!#}"
+  # 長得像產品名就不收：忘了帶原話或打錯產品名時，不能當成授權去更新其他產品
+  [[ ! "$words" =~ $PRODUCT_RE ]] || bad "最後要帶人的原話，「$words」看起來是產品名"
+  check_words "$words"
+  while [ $# -gt 1 ]; do product_dir "$1"; case $'\n'"$all" in *$'\n'"$1"$'\n'*) ;; *) all="$all$1"$'\n';; esac; shift; done
+  if [ -z "$all" ]; then all=$(products); [ -n "$all" ] || { echo "沒有產品（$WS）"; return 0; }; fi
+  sv=$(version_of "$SRC"); [[ "$sv" =~ ^[0-9]+\.[0-9]+ ]] || fail "讀不到來源的版本（$SRC/VERSION）"
+  payload "$TMP/new" || fail "讀不到來源的發佈內容"
+  ( cd "$TMP/new" && find . \( -type f -o -type l \) -print | LC_ALL=C sort ) > "$TMP/new.list"
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    rc=0; upgrade_one "$p" </dev/null || rc=$?
+    case "$rc" in 0) up=$((up + 1));; 4) skipped="$skipped $p";; *) failed="$failed $p";; esac
+  done <<< "$all"
+  echo "更新 $up 個；略過：${skipped:- 無}；失敗：${failed:- 無}"
+  [ -z "$failed" ] || exit 1
+}
+
+# ── remote ────────────────────────────────────────────────────────────────────
+github_id() { # github.com 的網址（https、ssh、scp）→ 小寫的 擁有者/名稱；不是就回非零
+  local re='^((https?|ssh)://([^/@]*@)?github\.com(:[0-9]+)?/|([^/@:]*@)?github\.com:/?)([^/]+/[^/]+)$' s="${1%/}"
+  [[ "$s" =~ $re ]] || return 1
+  s="${BASH_REMATCH[6]}"; printf '%s' "${s%.git}" | tr '[:upper:]' '[:lower:]'
+}
+cmd_remote() {
+  local product full="" login url have="" branch sha view there b lfull
+  not_employee remote
+  [ $# -ge 2 ] || usage
+  product="$1"; check_words "$2"; shift 2
+  while [ $# -gt 0 ]; do case "$1" in --repo) [ $# -ge 2 ] && [ -n "$2" ] || usage; full="$2"; shift 2;; *) usage;; esac; done
+  product_dir "$product"; P=$(cd "$WS/$product" && pwd -P)
+  [ -z "$full" ] || [[ "$full" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$ ]] || bad "--repo 要是 <擁有者/名稱>"
+  [ -n "$(setting "$P" DK_REPOS)" ] || bad "$product 本身就是程式 repo（DK_REPOS 是空的），紀錄跟著它自己的遠端走"
+  if b=$(hub_problem "$P"); then bad "$b"; fi
+  command -v gh >/dev/null 2>&1 || bad "要有 gh（GitHub CLI）才能建倉"
+  gh auth status --hostname github.com >/dev/null 2>&1 </dev/null || bad "gh 還沒登入 github.com，先跑 gh auth login"
+  if [ -z "$full" ]; then
+    login=$(gh api user --jq .login 2>/dev/null </dev/null) && [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || fail "問不到 gh 登入的帳號"
+    full="$login/$product-dkbo"
+  fi
+  lfull=$(printf '%s' "$full" | tr '[:upper:]' '[:lower:]')
+  branch=$(git -C "$P" symbolic-ref --short HEAD); sha=$(git -C "$P" rev-parse HEAD)
+  git_noninteractive
+  if git -C "$P" remote | grep -Fx origin >/dev/null; then
+    have=$(git -C "$P" config --get-all remote.origin.url || true)
+    [ "$(github_id "$have" || true)" = "$lfull" ] && [ -z "$(git -C "$P" config --get-all remote.origin.pushurl || true)" ] || bad "$product 已經有 origin，不是只指向 github.com/$full；不動它"
+    there=$(git -C "$P" ls-remote origin "refs/heads/$branch" </dev/null) || fail "連不上 origin，沒有推"
+    [ -z "$there" ] || bad "$full 的 $branch 已經推過了；之後用 dk-ship push"
+  fi
+  echo "紀錄倉：github.com/$full（private）"
+  if [ -z "$have" ]; then
+    gh repo create "$full" --private </dev/null >&2 || fail "建倉失敗，沒有推"
+  fi
+  # 不信建倉的旗標：真的查到是 private 才加 origin、才推
+  view=$(gh repo view "$full" --json visibility,url,sshUrl </dev/null) || fail "查不到 $full 的能見度，沒有推"
+  [ "$(jq -r '.visibility // "" | ascii_upcase' <<< "$view")" = PRIVATE ] || fail "$full 不是 private，沒有推；請到 GitHub 上處理那個倉"
+  if [ -z "$have" ]; then
+    if [ "$(gh config get git_protocol --host github.com 2>/dev/null </dev/null || true)" = ssh ]; then url=$(jq -r .sshUrl <<< "$view"); else url="$(jq -r .url <<< "$view").git"; fi
+    [ "$(github_id "$url" || true)" = "$lfull" ] || fail "gh 回的網址不是 $full，沒有推"
+    git -C "$P" remote add origin "$url" || fail "加不了 origin"
+  fi
+  git -C "$P" push -u origin "refs/heads/$branch:refs/heads/$branch" </dev/null >&2 || fail "推送失敗；排除後重跑同一個指令，只會補推"
+  echo "推好了：$branch ${sha:0:7} → github.com/$full"
+}
+
+cmd="${1:-list}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  list) [ $# -eq 0 ] || usage; cmd_list;;
+  init) cmd_init "$@";;
+  add) cmd_add "$@";;
+  check) cmd_check "$@";;
+  upgrade) cmd_upgrade "$@";;
+  remote) cmd_remote "$@";;
+  *) usage;;
+esac

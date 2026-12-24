@@ -17,6 +17,43 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 1. `git worktree add` **不會複製 `node_modules`**（它是 gitignored）——每個 worktree 都要自己裝一次，這正是 `DK_SETUP_CMD` 存在的理由，不要以為漏掉這步也沒關係。
 2. **不要 symlink 主樹的 `node_modules`** 省裝依賴的時間：任務分支改了 lockfile 時，worktree 會透過 symlink 拿到主樹當下的舊依賴而不是自己 lockfile 對應的版本；而且 symlink 出來的 `node_modules` 會變成全隊共用的執行環境，一個任務裝壞的套件會波及其他 worktree。鉤子失敗只警告不 rollback，log 在 `tasks/<t>/setup.<名>.log`。
 
+## 產品資料夾與多倉
+一個產品由多個 repo 組成（前端、後端、相關服務）時，照固定的位置放：`~/ws/<產品>/<repo>`，根目錄可用環境變數 `DK_WS` 換（預設 `$HOME/ws`）。產品資料夾自己是一個小 git 倉（主 repo，`DK_REPOS` 裡叫 `hub=.`），只放 `.dkbo/`、`README.md` 與 `.gitignore`；底下的 repo 各自獨立、寫進 `.gitignore`。只有一個 repo 的產品也照放。產品本身就是程式 repo（`DK_REPOS` 空）的例外形態也認得：`list`、`check`、`upgrade` 照常，`add`、`remote` 不適用。
+
+### `dk-ws`
+在任一個裝了 dkbo 的地方跑 `.dkbo/bin/dk-ws`；`init` 複製的、`upgrade` 更新用的，就是執行指令的那一份。所以要從乾淨的 dkbo 來源跑（例如剛 clone 下來的 dkbo 原始碼倉）：來源是一般安裝的專案時，它自訂或改過的角色會被當成發佈內容，帶進新產品與所有被更新的產品。
+
+| 指令 | 做什麼 |
+|---|---|
+| `dk-ws`、`dk-ws list` | 一個產品一列：名字、顯示名、dkbo 版本、repo 數、進行中任務、待決數、是否在跑佇列 |
+| `dk-ws init <產品> [--display "<顯示名>"]` | 建產品資料夾：把執行這支指令的 `.dkbo/` 的發佈內容複製過去（不含任務紀錄與設定）、跑 `install.sh`、做第一個 commit；產品名要合 `[a-z][a-z0-9-]{0,30}`；資料夾已存在就拒絕 |
+| `dk-ws add <產品> <來源> [--name <名>] [--move "<人的原話>"]` | 放一個 repo 進產品：來源是 URL、scp 寫法或本機 bare 倉就 `git clone`；是本機資料夾一定要 `--move`（用 `mv` 搬，未 commit、未追蹤、gitignore 的檔原樣保留） |
+| `dk-ws check [<產品>]` | 只讀檢查：`DK_REPOS` 對不上資料夾、repo 沒寫進 `.gitignore`、資料夾是 git 倉卻沒寫進 `DK_REPOS`、缺測試指令、主工作樹不乾淨或 detached、版本落後；有問題 exit 3（`hub` 缺 `DK_TEST_CMD` 不報，但 `hub` 有程式變更時 `--auto` 會因此退回） |
+| `dk-ws upgrade [<產品>…] "<人的原話>"` | 更新產品的 dkbo，省略產品＝全部 |
+| `dk-ws remote <產品> "<人的原話>" [--repo <擁有者/名稱>]` | 用 `gh` 建私有紀錄倉（預設 `<登入帳號>/<產品>-dkbo`），確認是 private 才加成 `origin` 並推主分支 |
+
+退出碼：0 成功、1 執行失敗、2 用法或前置不過、3 `check` 查到問題。
+
+- **要人的原話**：搬移（`--move`）、更新（`upgrade`）、建倉推送（`remote`）都只認人親口的一句話（規則同 `dk-pending grant`：單行、至少 4 個字、不收代號）；`upgrade` 最後一個參數長得像產品名也不收。
+- **員工不能寫**：員工 pane（`DK_AGENT` 非空）跑 `init`、`add`、`upgrade`、`remote` 一律 exit 2；`list`、`check` 只讀、不擋。
+- **絕不刪使用者的檔案**：目的地已存在就拒絕、不覆蓋。路徑含空白也拒絕（`DK_REPOS` 用空白分隔）。
+- repo 名省略時取來源的資料夾名或倉名；要合 `[a-z][a-z0-9_]{0,15}`（不能有 `-`）、不能是 `hub`、不能重複，不合就用 `--name` 指定。
+- `add` 的前置：產品沒有進行中的任務、佇列或雜務，主 repo 的 `settings.env` 與 `.gitignore` 沒有未 commit 的改動。`--move` 另要求來源是 git 倉根（不是符號連結、linked worktree 或 submodule）、不在別的產品底下、它自己的 dkbo 沒有任務／佇列／雜務在跑、沒有 agent 或程式還在它底下工作（問不到 herdr 就不搬；herdr 沒回報工作目錄的 agent 只提醒、請你自己確認）、同一檔案系統、沒有做到一半的 merge／rebase 之類；有 linked worktree 會 `git worktree repair`（要 git 2.30 以上）。搬完 HEAD、分支、`git status` 跟搬前不同就搬回去。來源裡已有 `.dkbo/` 只提醒、不動。加完照它印的鍵名補 `DK_TEST_CMD_<名>`（要裝依賴再補 `DK_SETUP_CMD_<名>`）。
+- `upgrade` 只換發佈內容；`tasks/`、`decisions.md`、`settings.env`、`PROJECT.md`、`.sessions/` 與自訂角色檔不動。只有角色檔改過才不換、列出來請你比對（找不到上次 `init`／`upgrade` 的基準也當成改過）；其餘發佈檔（`bin/`、`lib/`、`VERSION` 等）改過也照換，並列出來，舊版在 git；查不到基準時會印一行說明，再列出與新版不同而被換掉的檔。新版已移除的發佈檔：沒改過就刪、改過就留著並列出。有任務、佇列或雜務在跑的產品跳過；要換的檔有未 commit 的改動，或內容與新版不同而沒被 git 追蹤（含被 ignore，換了救不回），整個產品跳過；版本等於或新於來源的不降版。新版 `settings.env` 多出的鍵只列出、不代寫。某個產品更新失敗就還原它、續跑下一個，最後彙總（有失敗 exit 1）。
+- `remote` 推送失敗，排除後重跑同一個指令只會補推；已有指向別處的 `origin`、或主分支已經推過就拒絕。
+
+### 多倉任務的自動合併
+結案方式選了自動合併的多 repo 任務，一樣由 `dk-task-close --auto` 收，十個條件（見「日常使用」的「結案方式」）逐 repo 判，任一不成立就退回並寫明是哪個 repo。與單 repo 不同的地方：
+
+- **哪些 repo**：只接、只測、只合有變更的 repo（任務分支有該 repo 主分支沒有的 commit）。任一個 repo 的主工作樹是 detached HEAD、或要合的 repo 有做到一半的 merge → exit 1，什麼都不合。
+- **接主分支**：有變更的 repo 各自判斷要不要接，要接就在它的 worktree merge。任一個 repo 衝突 → 每個 repo 這次的接入都還原、列出哪個 repo 哪些檔（exit 3，`--auto` 是 6）；還原不了的 repo（worktree 有本地變更）會點名並附要退回的 sha。
+- **重測**：只要有任何一個 repo 接過，**所有**有變更的 repo 都重跑測試（主 repo 用 `DK_TEST_CMD`，其餘用 `DK_TEST_CMD_<名>`）——前後端常互相依賴。log 在任務目錄的 `waves/main-sync.<名>.test.log`。任一紅：其餘照跑完、exit 7（`--auto` 是 6）、列出紅的 repo 與各自的 log。要先開修復波（改哪個 repo 都算），結波後重跑會把所有有變更的 repo 重測一次。接入衝突由修復波解掉後重跑，就算這次不用再接，所有有變更的 repo 也都要先重測、全綠才往下。
+- **測試指令**：有變更的 repo 沒有自己的測試指令就算「沒有測試」而退回；沒變更的不要求。主 repo 有變更卻沒有 `DK_TEST_CMD` 一樣退回（刻意從嚴）。
+- **process.md 的行**：`main-sync repo <名> <前> <主> <後>`、`main-sync repo <名> tests ok｜failed｜skipped (<指令或原因>)`、`main-sync repo <名> conflict: <檔…>`。
+- **合併順序**：全部預檢過才開始合；子 repo 依 `DK_REPOS` 順序、主 repo 最後（任務紀錄在主 repo，子 repo 都合成了才寫完成）。`task-close merged <sha>` 記的是主 repo 的 HEAD，各 repo 的合併 sha 印在輸出與 report 的「合併：」行。
+- **中途失敗（exit 4）**：不自動退回，列出已合（含合併 sha）、失敗、還沒碰的 repo，worktree 與分支全留。排除原因後重跑 `dk-task-close`，已合的不重合、也不再重測，接著把剩下的合完。想退掉已合的，到那個 repo `git revert -m 1 <sha>`。
+- 不支援：in-tree 任務、多 repo 走 PR、跨 repo 的整合測試。
+
 ## 給 AI 的一鍵安裝
 把下面整段貼給在 herdr 內、目標專案根目錄開啟的 Claude Code（或任何能跑 bash 的 agent）：
 
@@ -86,8 +123,8 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
 - 波中改 brief：`dk-wave-open <N> --refresh` 依當下 brief 重產第 N 波所有成員的切片並重算整波逾時，不動 base、不重派；改完再 `dk-msg <員工> "[TASK] 重讀切片"`。
 - 專案層熔斷：`dk-kind` 看跨任務仍在熔斷的 kind 與恢復時間，`dk-kind up <k>` 解除；從畫面、CLI 狀態列、前一個任務的 ruling 或別人口中確認某 kind 額度耗盡，當下 `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` 登記（沒給 `--until` 就猜現在＋5 小時），下一次派 reviewer 或員工就會跳過它。登記同時寫進帳號層（`$XDG_STATE_HOME/dkbo/kinds-down`，預設 `~/.local/state/dkbo/`），同一台機器上裝了 dkbo 的其他專案一樣會跳過。
-- 結案：`dk-task-close` 合併回主分支，而且是**合併佇列**：前置檢查（report.md、沒有活著的 pane、worktree 乾淨、主樹 HEAD 在某個分支上——detached HEAD 不結案，切回分支再重跑）過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`flock -w`，最多等 `DK_MERGE_LOCK_WAIT` 秒，預設 1800；等不到印「另一個任務正在結案（merge.lock），稍後重跑」並 exit 1；系統沒有 `flock` 就警告後無鎖照舊往下走，記 `merge-lock unavailable`），持有到行程結束；主分支在開工後有新的程式變動（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）就先**用 merge（不 rebase、不改寫歷史）接進任務分支**，process 記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢、合併。接入後測試沒跑完就中斷（指令逾時、pane 被關、重開機）時，重跑會先補跑測試再判，`--no-sync` 也不能跳過；上次因 `DK_TEST_CMD` 空而跳過的，`--auto` 重跑照樣退回，補上指令才補跑。測試期間主分支又動了，合併前再查一次：`--auto` 退回「主分支在開工後有新 commit，合併結果沒被測過」，不帶 `--auto` 只在 stderr 警告後照常合併；查不出主分支有沒有新變動就停下、不放行。接入有真衝突：還原 worktree、記 `main-sync conflict: <檔…>`、exit 3，一個 repo 都沒合併；接入後測試紅：merge commit 留在任務分支、worktree 與 tab 保留、exit 7——要開一波修復、結波後再重跑，沒有修復波就重跑只會得到 `main-sync blocked` 與 exit 7，`--no-sync` 也繞不過；`DK_TEST_CMD` 空則警告後照常合併。`--no-sync`（只給人手動用）跳過接主分支、記 `main-sync skipped: --no-sync`，不能與 `--auto`、`--abandon` 併用；`--abandon` 不取鎖。多 repo、in-tree 與 legacy 任務不接，行為照舊。任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
-- 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 或多 repo 任務；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
+- 結案：`dk-task-close` 合併回主分支，而且是**合併佇列**：前置檢查（report.md、沒有活著的 pane、worktree 乾淨、主樹 HEAD 在某個分支上——detached HEAD 不結案，切回分支再重跑）過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`flock -w`，最多等 `DK_MERGE_LOCK_WAIT` 秒，預設 1800；等不到印「另一個任務正在結案（merge.lock），稍後重跑」並 exit 1；系統沒有 `flock` 就警告後無鎖照舊往下走，記 `merge-lock unavailable`），持有到行程結束；主分支在開工後有新的程式變動（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）就先**用 merge（不 rebase、不改寫歷史）接進任務分支**，process 記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢、合併。接入後測試沒跑完就中斷（指令逾時、pane 被關、重開機）時，重跑會先補跑測試再判，`--no-sync` 也不能跳過；上次因 `DK_TEST_CMD` 空而跳過的，`--auto` 重跑照樣退回，補上指令才補跑。測試期間主分支又動了，合併前再查一次：`--auto` 退回「主分支在開工後有新 commit，合併結果沒被測過」，不帶 `--auto` 只在 stderr 警告後照常合併；查不出主分支有沒有新變動就停下、不放行。接入有真衝突：還原 worktree、記 `main-sync conflict: <檔…>`、exit 3，一個 repo 都沒合併；接入後測試紅：merge commit 留在任務分支、worktree 與 tab 保留、exit 7——要開一波修復、結波後再重跑，沒有修復波就重跑只會得到 `main-sync blocked` 與 exit 7，`--no-sync` 也繞不過；`DK_TEST_CMD` 空則警告後照常合併。`--no-sync`（只給人手動用）跳過接主分支、記 `main-sync skipped: --no-sync`，不能與 `--auto`、`--abandon` 併用；`--abandon` 不取鎖。多 repo 任務逐 repo 接（見「產品資料夾與多倉」）；in-tree 與 legacy 任務不接，行為照舊。任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
+- 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 任務（多 repo 任務逐 repo 判，差異見「產品資料夾與多倉」）；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
 - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
 
 ## 清對話自動恢復
@@ -110,7 +147,8 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
   - 依賴鉤子或測試自己改到已追蹤檔的專案每次都會停在這裡：先還原那些檔，再修鉤子或測試，或用 `--skip-tests`。
 - `DK_TEST_CMD` 是空的：stderr 警告「沒有測試就合併」後照走。
 - `--skip-tests "<原因>"`：不跑依賴鉤子與測試（仍接主分支、查衝突），原因寫進雜務檔的關閉行與 `tasks/INDEX.md` 的結論。原因不得空、不得含換行；只用於程式雜務，不能和 `--abandon` 一起給。
-- 非 `--code` 雜務與 `--abandon` 照舊，不測。多 repo 專案的程式雜務只在主 repo 進行，跑主 repo 的 `DK_TEST_CMD`。
+- 非 `--code` 雜務與 `--abandon` 照舊，不測。
+- 多 repo 專案：`dk-chore <角色> "<交代>" --code --repo <名>` 在那個 repo 開 worktree 與分支（沒給 `--repo` → exit 1），記錄檔多一行 `repo=<名>`；`dk-chore-close` 照記錄在那個 repo 接主分支、跑依賴鉤子（`DK_SETUP_CMD_<名>`）與測試（`DK_TEST_CMD_<名>`，主 repo 用不帶名字的兩鍵）、合併，結果記成 `merged <sha>（repo <名>）`。上面講的主分支、主樹與 `DK_TEST_CMD` 都指那個 repo 的；它沒設測試指令就照樣警告後合併，不借主 repo 的。記錄的 repo 在 `DK_REPOS` 找不到就停下、什麼都不動。非程式雜務與單 repo 專案不變。
 
 ## 取名與遠端控制
 同時開好幾個產品時，靠名字分辨誰是誰。
@@ -137,7 +175,8 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 
 ## 推送與等 CI
 任務合併回主分支之後，推送與看 CI 用 `dk-ship`。推送只認人親口的一句話。員工 pane 不能跑 `push`、`fix-request`、`pr`、`pr-watch`、`pr-merge`（exit 2）；`ci`、`pr-findings` 與狀態是唯讀、可以跑。
-- `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream（多 repo 專案不支援）。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同；`ssh.github.com:443` 與 ssh config 的主機別名會被當成不同倉而不推，要自己 `git push`）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
+- `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同；`ssh.github.com:443` 與 ssh config 的主機別名會被當成不同倉而不推，要自己 `git push`）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
+- 多 repo 專案：`dk-ship push "<人的原話>"` 一次推整個產品。先把每個 repo 查一遍（上一條的前置逐 repo 適用），列出各 repo 要推幾個 commit、推到哪個 remote 與分支，沒有新 commit 或沒有 remote 的寫明略過；任一 repo 前置不過就一個都不推。通過後子 repo 依 `DK_REPOS` 順序、主 repo 最後逐一推，某個推失敗就停下、列出已推與未推，exit 1；排除後重跑同一個指令，已推的會略過。推成功的 `github.com` repo 各自起 CI 監看，紅的待決項題目帶 repo 名（`CI 紅：<名>:<短 sha> …`）。`dk-ship` 逐 repo 列狀態；`ci`、`fix-request` 的 sha 寫 `<名>:<sha>`（只給 sha → exit 2），省略就逐 repo 查：`ci` 有紅 3、否則有不知道 4、全綠 0（remote 不是 `github.com` 的 repo 算不知道，`--watch` 逐個等、`--max-min` 是每個 repo 各自的上限）；`fix-request` 每個紅的 repo 各一份需求檔。PR 子指令不支援多 repo。
 - `dk-ship ci [<sha>]`：查一次並印每個 job 的結果（省略 sha＝upstream 的 HEAD）；`--watch` 等到有結論，`--interval <秒>`（預設 120）、`--max-min <分>`（預設 60）。只認 `github.com` 的 remote。
 - `dk-ship`（不帶參數）：列出最近推送的 sha、CI 結論與監看在不在跑。
 - 背景監看的結論：綠 → 桌面通知；紅 → 待決清單多一項（開修復任務排進佇列，或先不管；那個 sha 已被較新的推送取代就不建）；看不出來 → 只通知、寫明原因。沒有任何 workflow 的倉，每次推送約一小時後會收到一則「不知道」通知。
@@ -195,6 +234,7 @@ rsync -a --exclude=tasks --exclude=PROJECT.md --exclude=decisions.md --exclude='
 rsync -a --ignore-existing "$tmp/.dkbo/roles/" ./.dkbo/roles/   # 只補新角色，不覆蓋既有
 rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update dkbo"
 ```
+產品資料夾（`~/ws/<產品>`）不用逐個做：拿新版的 dkbo 跑 `dk-ws upgrade "<你的原話>"`，一次更新全部（規則見「產品資料夾與多倉」）。
 
 ## 疑難排解
 | 症狀 | 原因 / 處理 |
@@ -215,9 +255,9 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 | 領導收到 `[LIMIT]` | `dk-watch` 判定撞額度：先讀 `.blocked/<員工>.limit` 的 `hit:` 行（或 `herdr agent read`）確認不是誤判；真的撞到會同時寫進跨任務的專案層熔斷檔，讓下一個任務自動跳過該 kind，誤判用 `dk-kind up <k>` 解除。 |
 | `dk-wave-close` 拒絕 | 印出的每一條都是缺的東西：裁定行、dev 的 `## 測試`、測試失敗、`unowned change`（本波改了沒人擁有的檔）。補齊再跑；真要跳過用 `--force` 並在 process 記理由。 |
 | 跑了 `git clean -xdf` 之後雜務關不掉 | `.dkbo/.sessions/chores/<agent>` 是正在跑的雜務的身分證，因為是 gitignored 所以 `git clean -xdf` 會把它連同其他忽略檔一起清掉；雜務本身（pane、worktree、branch）沒事，但 `dk-chore-close` 從此找不到它。復原：`dk-chore-close <agent> --abandon`（清掉 pane、worktree、branch，不 merge）。 |
-| `dk-task-close` exit 3 | 接主分支或預檢有真衝突（`main-sync conflict: <檔…>`，或多 repo 的預檢有 repo 衝突）：訊息列出衝突的檔或 repo，**一個 repo 都還沒合併**，單 repo 的接入衝突已 `merge --abort` 還原。去衝突處手動解，或開一個 it 修復波，解完重跑 `dk-task-close`。單 repo 的接入衝突手動解完重跑會先補跑測試（最後一次結波之後任務分支上有 merge commit、卻沒有接入測試結果的都一樣，`--no-sync` 也不能跳過），紅了 exit 7。 |
-| `dk-task-close` exit 7 | 接主分支後測試紅：merge commit 留在任務分支，worktree、分支、tab 都保留，印出測試 log 最後 20 行。開一波修復、結波後重跑；沒開修復波就重跑只會得到 `main-sync blocked`（同樣 exit 7），`--no-sync` 也不得繞過。 |
+| `dk-task-close` exit 3 | 接主分支或預檢有真衝突（`main-sync conflict: <檔…>`，或多 repo 的預檢有 repo 衝突）：訊息列出衝突的檔或 repo，**一個 repo 都還沒合併**，單 repo 的接入衝突已 `merge --abort` 還原，多 repo 的接入衝突會把每個 repo 這次的接入都還原，解掉後重跑會先把所有有變更的 repo 重測。去衝突處手動解，或開一個 it 修復波，解完重跑 `dk-task-close`。單 repo 的接入衝突手動解完重跑會先補跑測試（最後一次結波之後任務分支上有 merge commit、卻沒有接入測試結果的都一樣，`--no-sync` 也不能跳過），紅了 exit 7。 |
+| `dk-task-close` exit 7 | 接主分支後測試紅：merge commit 留在任務分支，worktree、分支、tab 都保留，印出測試 log 最後 20 行。開一波修復、結波後重跑；沒開修復波就重跑只會得到 `main-sync blocked`（同樣 exit 7），`--no-sync` 也不得繞過。多 repo 任務會列出紅的 repo 與各自的 log，修復波之後所有有變更的 repo 都重測。 |
 | `dk-task-close` exit 1 且印 `merge.lock` | 另一個任務正在結案，等 `DK_MERGE_LOCK_WAIT` 秒（預設 1800）沒拿到鎖；稍後重跑即可。 |
-| `dk-task-close` exit 4 | 預檢都過了，真的合併時中途失敗：訊息印 merged／failed／not attempted 三份清單，已合併的 repo **不會**自動回捲（`merge --abort` 只救得了正在合併的那一個）。先看 failed 的那個 repo 出了什麼事，修好後對還沒合的 repo 補跑合併，不要整個重跑。 |
+| `dk-task-close` exit 4 | 預檢都過了，真的合併時中途失敗：訊息印 merged／failed／not attempted 三份清單，已合併的 repo **不會**自動回捲（`merge --abort` 只救得了正在合併的那一個）。先看 failed 的那個 repo 出了什麼事，排除原因後重跑 `dk-task-close`：已合的 repo 不重合、接著把剩下的合完，最後正常結案。 |
 | `dk-task-close` exit 5 | 主樹（不是 worktree）有會被覆蓋的本地變更：先 commit 或 stash 主樹自己的改動，跟任何 repo 的合併衝突無關。 |
 | 任務結束了但側邊欄還留著那個 tab | 這是設計行為，不是 bug：`dk-task-close` 不會呼叫 `herdr tab close`，因為執行領導自己就住在那個 tab 的根 pane 上，結案指令的最後一行會印 `herdr tab close <DK_TASK_TAB 的值>` 提醒你——看完 report 自己手動關即可。 |

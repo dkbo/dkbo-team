@@ -926,3 +926,199 @@ X
   [[ "$output" == *"art120.out"* ]]; [[ "$output" != *"art121.out"* ]]; [[ "$output" == *"25 個"* ]]
   [ -f "$PROJECT/x.txt" ]; [ ! -d "$wt" ]
 }
+
+# ── wsrepo AC10：多 repo 的程式雜務 ──────────────────────────────────────────
+api_chore() { # 在 api 開一件 --code 雜務、commit 一個檔、回報 [DONE]
+  dk-chore frontend "fix" --code --repo api >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  echo x > "$wt/x.txt"; git -C "$wt" add x.txt; git -C "$wt" commit -q -m fix
+  done_msg chore-frontend-1 "fix done"
+}
+api_commit() { # $1=檔名 $2=內容 —— api 的主分支前進
+  echo "$2" > "$REPO_API/$1"; git -C "$REPO_API" add "$1"; git -C "$REPO_API" commit -q -m "api $1"
+}
+assert_api_untouched() {
+  [ ! -f "$REPO_API/x.txt" ]
+  refute_grep -q '^pane close' "$HERDR_STUB_LOG"
+  [ -d "$PROJECT/.worktrees/chore-fix" ]
+  git -C "$REPO_API" rev-parse --verify -q chore/fix >/dev/null
+  [ -f "$DK_ROOT/.sessions/chores/chore-frontend-1" ]
+  grep -q '| fix | chore | working |' "$DK_ROOT/tasks/INDEX.md"
+}
+
+@test "wsrepo AC10: 多 repo 的 --code 沒給 --repo → exit 1 說明，什麼都不開" {
+  setup_multirepo
+  run dk-chore frontend "fix" --code
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"--repo"* ]]; [[ "$output" == *"api"* ]]
+  [ ! -e "$PROJECT/.worktrees/chore-fix" ]; [ -z "$(chore_files)" ]
+  refute_grep -q '^pane split' "$HERDR_STUB_LOG"
+}
+
+@test "wsrepo AC10: --repo 不認得、非 --code、單 repo 給 --repo → exit 1" {
+  run dk-chore frontend "fix" --code --repo api
+  [ "$status" -eq 1 ]; [[ "$output" == *"單 repo"* ]]
+  setup_multirepo
+  run dk-chore frontend "fix" --code --repo nope
+  [ "$status" -eq 1 ]; [[ "$output" == *"nope"* ]]; [[ "$output" == *"shared"* ]]
+  run dk-chore frontend "fix" --repo api
+  [ "$status" -eq 1 ]; [[ "$output" == *"--code"* ]]
+  run dk-chore frontend "fix" --code --repo
+  [ "$status" -eq 1 ]; [[ "$output" == *"--repo"* ]]
+  [ -z "$(chore_files)" ]
+}
+
+@test "wsrepo AC10: --repo api 在 api 開分支與 worktree，記錄檔寫 repo=api" {
+  setup_multirepo
+  run dk-chore frontend "fix" --code --repo api
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  wt="$PROJECT/.worktrees/chore-fix"
+  grep -qx "worktree $wt" <<< "$(git -C "$REPO_API" worktree list --porcelain)"
+  [ "$(git -C "$wt" rev-parse --abbrev-ref HEAD)" = chore/fix ]
+  refute git -C "$PROJECT" rev-parse --verify -q chore/fix
+  grep -qx 'repo=api' "$DK_ROOT/.sessions/chores/chore-frontend-1"
+  [[ "$(grep '^agent prompt chore-frontend-1 ' "$HERDR_STUB_LOG")" == *"repo api"* ]]
+}
+
+@test "wsrepo AC10: 多 repo 的非程式雜務、單 repo 的程式雜務都不寫 repo=" {
+  dk-chore frontend "one" --code >/dev/null
+  setup_multirepo
+  run dk-chore frontend "two"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  refute_grep -q '^repo=' "$DK_ROOT/.sessions/chores/chore-frontend-1" "$DK_ROOT/.sessions/chores/chore-frontend-2"
+}
+
+@test "wsrepo AC10: api 雜務結案用 api 的依賴鉤子與測試指令，合進 api、不動主 repo" {
+  setup_multirepo
+  set_cmd DK_TEST_CMD "echo main >> $PROJECT/.runs; exit 1"
+  set_cmd DK_SETUP_CMD "echo mainsetup >> $PROJECT/.runs; exit 1"
+  set_cmd DK_SETUP_CMD_api "echo \"setup \$(pwd)\" >> $PROJECT/.runs"
+  set_cmd DK_TEST_CMD_api "echo \"test \$(pwd)\" >> $PROJECT/.runs"
+  api_chore
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$PROJECT/.runs")" = "setup $wt"$'\n'"test $wt" ]
+  [ -f "$REPO_API/x.txt" ]; [ ! -f "$PROJECT/x.txt" ]; [ ! -d "$wt" ]
+  grep -qx 'chore: fix' <<< "$(git -C "$REPO_API" log --format=%s -3)"
+  refute git -C "$REPO_API" rev-parse --verify -q chore/fix
+  sha=$(git -C "$REPO_API" rev-parse --short HEAD)
+  grep -qF "| fix | chore | done | merged $sha（repo api） |" "$DK_ROOT/tasks/INDEX.md"
+  grep -q '^dkbo memory: chore ' <<< "$(git -C "$PROJECT" log -1 --format=%s)"
+}
+
+@test "wsrepo AC10: api 的主分支有新 commit → 先接進雜務分支再測" {
+  setup_multirepo
+  api_chore
+  api_commit m.txt new
+  set_cmd DK_TEST_CMD_api "[ -f m.txt ] && [ -f x.txt ] && echo . >> $PROJECT/.runs"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(runs)" = 1 ]; [ -f "$REPO_API/x.txt" ]
+}
+
+@test "wsrepo AC10: api 測試紅 → exit 7；接入衝突 → exit 3；都不合併、什麼都留著" {
+  setup_multirepo
+  api_chore
+  set_cmd DK_TEST_CMD_api 'exit 1'
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 7 ] || { echo "$output"; false; }
+  assert_api_untouched
+  echo other > "$REPO_API/x.txt"; git -C "$REPO_API" add x.txt; git -C "$REPO_API" commit -q -m clash
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 3 ] || { echo "$output"; false; }
+  [[ "$output" == *"x.txt"* ]]; [ "$(cat "$REPO_API/x.txt")" = other ]
+  [ -d "$wt" ]
+}
+
+@test "wsrepo AC10: repo 沒有自己的測試指令 → 警告點名鍵、不借主 repo 的" {
+  setup_multirepo
+  set_cmd DK_TEST_CMD 'exit 1'
+  dk-chore frontend "fix" --code --repo shared >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  echo x > "$wt/x.txt"; git -C "$wt" add x.txt; git -C "$wt" commit -q -m fix
+  done_msg chore-frontend-1 "ok"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"DK_TEST_CMD_shared 是空的"* ]]; [ -f "$REPO_SHARED/x.txt" ]
+}
+
+@test "wsrepo AC10: --repo main 用 DK_TEST_CMD、合進主 repo" {
+  setup_multirepo
+  set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  set_cmd DK_TEST_CMD_api 'exit 1'
+  dk-chore frontend "fix" --code --repo main >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  echo x > "$wt/x.txt"; git -C "$wt" add x.txt; git -C "$wt" commit -q -m fix
+  done_msg chore-frontend-1 "ok"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(runs)" = 1 ]; [ -f "$PROJECT/x.txt" ]; [ ! -f "$REPO_API/x.txt" ]
+}
+
+@test "wsrepo AC10: api 主工作樹做到一半的 merge → exit 1 點名 repo、不動它" {
+  setup_multirepo
+  api_chore
+  git -C "$REPO_API" checkout -q -b other; api_commit o.txt o; git -C "$REPO_API" checkout -q main
+  git -C "$REPO_API" merge -q --no-ff --no-commit other
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"repo api"* ]]
+  git -C "$REPO_API" rev-parse -q --verify MERGE_HEAD
+  assert_api_untouched
+}
+
+@test "wsrepo AC10: 記錄的 repo 不在 DK_REPOS 了 → exit 1、什麼都不動；--abandon 在 api 刪 worktree 與分支" {
+  setup_multirepo
+  api_chore
+  cp "$DK_ROOT/settings.env" "$PROJECT/.settings.bak"
+  sed -i 's/^DK_REPOS=.*/DK_REPOS=""/' "$DK_ROOT/settings.env"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"api"* ]]; [[ "$output" == *"DK_REPOS"* ]]
+  assert_api_untouched
+  cp "$PROJECT/.settings.bak" "$DK_ROOT/settings.env"
+  run dk-chore-close chore-frontend-1 --abandon
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ ! -d "$wt" ]; [ ! -f "$REPO_API/x.txt" ]
+  refute git -C "$REPO_API" rev-parse --verify -q chore/fix
+}
+
+@test "wsrepo AC10: 專案路徑經過 symlink，--repo main 仍排除任務記憶、不接主分支" {
+  setup_multirepo
+  ln -s "$PROJECT" "$PROJECT-shared/link"
+  export DK_ROOT="$PROJECT-shared/link/.dkbo"
+  "$DK_ROOT/bin/dk-chore" frontend "fix" --code --repo main >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  echo x > "$wt/x.txt"; git -C "$wt" add x.txt; git -C "$wt" commit -q -m fix
+  done_msg chore-frontend-1 "ok"
+  main_commit .dkbo/decisions.md d
+  run "$DK_ROOT/bin/dk-chore-close" chore-frontend-1
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(git -C "$PROJECT" rev-list --merges --count main)" = 1 ]   # 只有雜務合併那一個
+}
+
+@test "wsrepo AC10: api 主工作樹有會被覆蓋的未 commit 改動 → 訊息點名 repo api" {
+  setup_multirepo
+  api_commit y.txt base
+  api_chore
+  echo chore > "$wt/y.txt"; git -C "$wt" commit -qam y
+  echo dirty > "$REPO_API/y.txt"
+  run dk-chore-close chore-frontend-1
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"repo api"* ]]; [[ "$output" == *"$REPO_API"* ]]; [[ "$output" == *"未 commit"* ]]
+  [ "$(cat "$REPO_API/y.txt")" = dirty ]
+  assert_api_untouched
+}
+
+@test "wsrepo AC10: 兩個 repo 撞到同一個雜務 worktree → 清理指令指向擁有它的 repo" {
+  setup_multirepo
+  dk-chore frontend "fix" --code --repo api >/dev/null
+  wt="$PROJECT/.worktrees/chore-fix"
+  run dk-chore frontend "fix" --code --repo shared
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"repo api"* ]]
+  [[ "$output" == *"git -C $REPO_API worktree remove $wt"* ]]
+  [[ "$output" == *"git -C $REPO_API branch -D chore/fix"* ]]
+  [[ "$output" != *"$REPO_SHARED"* ]]
+  [ -d "$wt" ]
+}

@@ -1,16 +1,35 @@
 #!/usr/bin/env bash
-# dk-chore <role> "<instruction>" [--kind K] [--tier S|M|L] [--code] [--cwd PATH]
+# dk-chore <role> "<instruction>" [--kind K] [--tier S|M|L] [--code] [--repo <名>] [--cwd PATH]
+# --repo 只給多 repo 專案的 --code 雜務：worktree 與分支開在那個 repo，記錄檔多一行 repo=<名>。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/kinds.sh"
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"
 dk_require_herdr
 dk_settings
 role="${1:-}"; instr="${2:-}"; shift 2 || true
-[ -n "$role" ] && [ -n "$instr" ] || dk_die "usage: dk-chore <role> \"<instruction>\" [--kind K] [--tier T] [--code] [--cwd PATH]"
-kind=""; tier=M; code=0; cwd="$DK_PROJECT_ROOT"
+usage='usage: dk-chore <role> "<instruction>" [--kind K] [--tier T] [--code] [--cwd PATH]'
+if dk_repos_multi; then usage="$usage [--repo <名>]"; fi
+[ -n "$role" ] && [ -n "$instr" ] || dk_die "$usage"
+kind=""; tier=M; code=0; cwd="$DK_PROJECT_ROOT"; repo=""
 while [ $# -gt 0 ]; do case "$1" in
   --kind) kind="$2"; shift 2;; --tier) tier="$2"; shift 2;; --code) code=1; shift;; --cwd) cwd="$2"; shift 2;;
+  --repo) [ -n "${2:-}" ] || dk_die "--repo 後面要接 repo 名字（$usage）"; repo="$2"; shift 2;;
   *) dk_die "unknown flag $1";; esac; done
+# 程式雜務開在哪個 repo：單 repo 就是主樹；多 repo 一定要指名（猜主 repo 的話，改動會落在錯的地方）。
+repo_root="$DK_PROJECT_ROOT"; gitc="git"
+if [ -n "$repo" ]; then
+  [ "$code" = 1 ] || dk_die "--repo 只給 --code 雜務"
+  dk_repos_multi || dk_die "單 repo 專案不用 --repo（DK_REPOS 是空的）"
+fi
+if [ "$code" = 1 ] && dk_repos_multi; then
+  names=$(dk_repos_parse | awk '{print $1}' | tr '\n' ' '); names="${names% }"
+  [ -n "$repo" ] || dk_die "多 repo 專案的 --code 雜務要用 --repo <名> 指定改哪一個（$names）"
+  dk_repos_check --no-clean
+  repo_root=$(dk_repos_parse | awk -v n="$repo" '$1==n{p=$2} END{print p}')
+  [ -n "$repo_root" ] || dk_die "DK_REPOS 裡沒有 repo「$repo」（有：$names）"
+  # 主 repo 沿用 DK_PROJECT_ROOT 的寫法（.repos 的解析會展開 symlink，跟 DK_ROOT 對不起來）
+  if [ "$repo_root" = "$(dk__repo_abs .)" ]; then repo_root="$DK_PROJECT_ROOT"; else gitc="git -C $repo_root"; fi
+fi
 rf="$DK_ROOT/roles/$role.md"; [ -f "$rf" ] || dk_die "no role file $rf (use add-role skill first)"
 [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
 spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
@@ -33,14 +52,24 @@ while [ -e "$cf" ]; do cf="$cdir/$slug-$i.md"; i=$((i+1)); done
 branch="-"; ws="-"; split_from=(--current)   # ws stays "-": code chores use a plain git worktree, same as tasks (see dk-task-new)
 if [ "$code" = 1 ]; then
   branch="chore/$slug"; cwd="${DK_WORKTREE_DIR:-$DK_PROJECT_ROOT/.worktrees}/chore-$slug"
-  if [ -e "$cwd" ] || git -C "$DK_PROJECT_ROOT" rev-parse --verify -q "$branch" >/dev/null; then
-    dk_die "chore branch $branch or worktree $cwd already exists (an unclosed chore? run dk-chore-close, or: git worktree remove $cwd; git branch -D $branch)"
+  if [ -e "$cwd" ] || git -C "$repo_root" rev-parse --verify -q "$branch" >/dev/null; then
+    owner=""   # 同一句交代在兩個 repo 會撞同一個 worktree 路徑：清理指令要指向擁有它的那一個
+    if [ -d "$cwd" ] && dk_repos_multi; then
+      real=$(cd "$cwd" && pwd -P)
+      while read -r n p; do
+        if grep -qxF "worktree $real" <<< "$(git -C "$p" worktree list --porcelain 2>/dev/null)"; then
+          owner="（worktree 是 repo $n 的）"; gitc="git -C $p"
+          [ "$p" != "$(dk__repo_abs .)" ] || gitc="git"
+        fi
+      done <<< "$(dk_repos_parse)"
+    fi
+    dk_die "chore branch $branch or worktree $cwd already exists$owner (an unclosed chore? run dk-chore-close, or: $gitc worktree remove $cwd; $gitc branch -D $branch)"
   fi
   mkdir -p "$(dirname "$cwd")"
-  git -C "$DK_PROJECT_ROOT" worktree add -q -b "$branch" "$cwd" HEAD >/dev/null 2>&1 || dk_die "git worktree add failed for $branch"
+  git -C "$repo_root" worktree add -q -b "$branch" "$cwd" HEAD >/dev/null 2>&1 || dk_die "git worktree add failed for $branch"
   rollback() { # any later step dying must not leave the worktree, branch, chore file or record behind
-    git -C "$DK_PROJECT_ROOT" worktree remove --force "$cwd" >/dev/null 2>&1 || true
-    git -C "$DK_PROJECT_ROOT" branch -D "$branch" >/dev/null 2>&1 || true
+    git -C "$repo_root" worktree remove --force "$cwd" >/dev/null 2>&1 || true
+    git -C "$repo_root" branch -D "$branch" >/dev/null 2>&1 || true
     rm -f "$cf" 2>/dev/null || true              # $cf 這時還沒有人讀過它
     [ -z "${crec:-}" ] || rm -f "$crec" "$crec.tmp" 2>/dev/null || true   # crec 在 trap 掛上之後才賦值
   }
@@ -71,6 +100,7 @@ clog="$DK_ROOT/tasks/_chores/messages.log"; nlog=0
 { printf 'file=%s\n'      "$cf"
   printf 'instr=%s\n'     "${instr%%$'\n'*}"   # 首行；全文留在雜務檔給人看
   printf 'branch=%s\n'    "$branch"
+  [ -z "$repo" ] || printf 'repo=%s\n' "$repo"   # 只有多 repo 的程式雜務有；dk-chore-close 靠它找 repo
   printf 'workspace=%s\n' "$ws"
   printf 'pane=%s\n'      "$pane"
   printf 'leader=%s\n'    "$leader"
@@ -91,7 +121,7 @@ trap - EXIT
 # kill 主樹的 dev server 並重啟（classifier 擋下了）。worktree 隔離檔案，不隔離 port、db、
 # docker、dev server —— 而雜務沒有 brief，那張「獨佔資源」表它根本看不到。
 prompt="你是 $agent，角色 $role，這是一件雜務。先讀 $DK_ROOT/roles/$role.md、$DK_ROOT/PROTOCOL.md、$DK_ROOT/PROJECT.md。交代：$instr。$cf 是你的筆記，格式隨你寫。禁止使用 subagent。執行環境（dev server、port、db、docker）是全隊共用的，worktree 只隔離檔案不隔離它們：不要 kill 進程、不要重啟或佔用服務，需要動就 dk-msg leader \"[ESCALATE] ...\" 讓領導決定。"
-[ "$code" = 1 ] && prompt="$prompt 你在分支 $branch 的 worktree 中，完成後自己跑測試並 commit。範圍比想的大就停下回報。" || prompt="$prompt 不得修改程式碼。"
+[ "$code" = 1 ] && prompt="$prompt 你在${repo:+ repo $repo }分支 $branch 的 worktree 中，完成後自己跑測試並 commit。範圍比想的大就停下回報。" || prompt="$prompt 不得修改程式碼。"
 prompt="$prompt 完成後執行：$DK_ROOT/bin/dk-msg leader \"[DONE] <一句結果>\"（它會等領導閒置再送）。"
 "$DK_ROOT/bin/dk-watch" --chores --ensure >/dev/null 2>&1 || true   # a chore pane just appeared
 dk_index_add "$(dk_today)" "${instr%%$'\n'*}" chore working "$cf"   # first line only; dk-chore-close matches the same
