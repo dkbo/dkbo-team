@@ -79,6 +79,12 @@ A kind maps an AI CLI to its flags, in `.dkbo/kinds/`: `claude` (opus / sonnet),
 
 Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
 
+## Push and CI
+
+After a task is merged, you say in your own words that it should be pushed, and the leader runs `dk-ship push "<your words>"`: it pushes the main branch only, then waits for GitHub CI in the background (zero tokens). A red run adds an item to `dk-pending` asking whether to open a fix task. To check a result yourself, run `dk-ship ci [<sha>]`.
+
+`gh` and `curl` are both optional. A logged-in `gh` is used when there is one. Without `gh` you can still push, and CI of a public repo is read with `curl`; CI of a private repo cannot be read. Unauthenticated queries are limited to 60 per hour (「60 次」); when rate limited, dkbo backs off and does not report CI as red. Exit codes: 0 success / all green, 1 execution failed, 2 usage, permission or precondition, 3 red or condition not met, 4 unknown (`exit 4` means neither green nor red). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+
 ## Commands
 
 All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
@@ -101,6 +107,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-chore` / `dk-chore-close` | Dispatch and finish a chore |
 | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; `remove`, `resume`, `stop` |
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
+| `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background; `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; with no argument it shows recent pushes |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
 | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side |
 | `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# 假 gh：FAKE_GH_AUTH=1 才算已登入；`gh api -i <路徑>` 的內容與假 curl 同一份（$FAKE_GITHUB）。
+# 每次呼叫的參數記進 $FAKE_GITHUB/gh.log（有設才記）。
+set -uo pipefail
+if [ -n "${FAKE_GITHUB:-}" ]; then printf '%s\n' "$*" >> "$FAKE_GITHUB/gh.log"; fi
+case "${1:-} ${2:-}" in
+  "auth status") [ "${FAKE_GH_AUTH:-}" = 1 ] || { echo "You are not logged into any GitHub hosts." >&2; exit 1; };;
+  "api "*)
+    shift; path=""; inc=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -i) inc=1; shift;;
+        -H|--hostname|--method) shift 2;;
+        *) path="$1"; shift;;
+      esac
+    done
+    t=$(mktemp -d); trap 'rm -r "$t"' EXIT
+    code=$("$(dirname "${BASH_SOURCE[0]}")/curl" -sS -o "$t/body" -D "$t/hdr" -w '%{http_code}' "https://api.github.com/$path" 2>/dev/null) \
+      || { echo "error connecting to api.github.com" >&2; exit 1; }
+    [ "$inc" = 0 ] || cat "$t/hdr"
+    cat "$t/body"
+    case "$code" in 2*) ;; *) echo "gh: stub (HTTP $code)" >&2; exit 1;; esac;;
+  *) echo "gh stub: unsupported: $*" >&2; exit 1;;
+esac

@@ -1,0 +1,435 @@
+#!/usr/bin/env bash
+# dk-ship                                             — 每個推過的 ref：最近推的 sha、CI 結論、監看在不在跑
+# dk-ship push "<人的原話>"                            — 推主分支（只推這一個 ref），背景等 CI
+# dk-ship ci [<sha>] [--watch] [--interval <秒>] [--max-min <分>] — 查 CI；省略 sha＝upstream 的 HEAD
+# dk-ship fix-request [<sha>]                          — CI 紅：把紅的 job 與註記寫成需求檔，印出路徑
+# 退出碼：0 成功／綠、1 執行失敗、2 用法、權限或前置不過、3 紅或條件不成立、4 不知道。
+#
+# 狀態在 .sessions/（不進版控）：ship.log、ship.lock、ship/refs/<ref>/ 一鍵一檔（ref、sha、at、pid、
+# conclusion、why）、ship/push-<sha>.txt（那次推了哪些 commit）、ship/fix-<sha>.md（需求檔）。
+# 監看（--watcher，內部用）零 token；它認 refs/<ref>/ 裡的 sha 與 pid，被換掉就自行結束。
+# GitHub 回來的文字一律只經 jq 進出：去控制字元、截長度，不 eval、不進 awk／sed 程式碼。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+unset DK_TASK_DIR   # 推送不屬於任何一個任務；繼承來的綁定不得影響 dk-pending
+S="$DK_ROOT/.sessions"; D="$S/ship"; slog="$S/ship.log"
+
+bad() { echo "dk-ship: $*" >&2; exit 2; }
+fail() { echo "dk-ship: $2" >&2; exit "$1"; }   # CODE 說明
+usage() { bad '用法：dk-ship｜push "<人的原話>"｜ci [<sha>] [--watch] [--interval <秒>] [--max-min <分>]｜fix-request [<sha>]'; }
+not_employee() { [ -z "${DK_AGENT:-}" ] || bad "員工 pane（$DK_AGENT）不能 $1；需要就 dk-msg leader"; }
+note() { mkdir -p "$S"; echo "$(dk_now) $*" >> "$slog"; }
+g() { git -C "$DK_PROJECT_ROOT" "$@"; }
+notify() { herdr notification show "$1" --body "$2" --sound "$3" >/dev/null 2>&1 </dev/null 8>&- || true; }
+
+lock() { # flock 是軟依賴：沒有就不鎖。鎖內叫的外部指令一律 8>&-，免得背景行程把鎖帶走
+  mkdir -p "$D/refs"; exec 8>"$S/ship.lock"
+  command -v flock >/dev/null 2>&1 || return 0
+  flock -w 60 8 || echo "dk-ship: 等不到 $S/ship.lock，照舊往下走" >&2
+}
+unlock() { exec 8>&-; }
+
+# ── 人的原話（規則同 dk-pending grant）─────────────────────────────────────────
+check_words() {
+  local text len bare
+  [ -n "${1//[[:space:]]/}" ] || bad "要帶人的原話，不得為空"
+  case "$1" in *$'\n'*|*$'\r'*) bad "原話不得含換行";; esac
+  text=$(jq -rn --arg s "$1" '$s | sub("^[\\s　]+"; "") | sub("[\\s　]+$"; "")')
+  len=$(jq -rn --arg s "$text" '$s | length')   # 數字元不數位元組，跟 locale 無關
+  [ "$len" -ge 4 ] || bad "要一句講明同意什麼的話（至少 4 個字）"
+  bare="${text//[[:space:]]/}"; bare="${bare//,/}"; bare="${bare//，/}"; bare="${bare//、/}"
+  [[ ! "$bare" =~ ^([0-9]+[A-Za-z])+$ ]] || bad "授權不收代號，要人親口的一句話"
+}
+
+# ── git 這一側 ────────────────────────────────────────────────────────────────
+git_noninteractive() { # 使用者自己設過 ssh 指令就不覆蓋
+  export GIT_TERMINAL_PROMPT=0
+  if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] && ! g config core.sshCommand >/dev/null 2>&1; then
+    export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
+  fi
+}
+main_name() { # REMOTE → 主分支名；認不出來就 exit 2
+  local h b found="" n=0
+  if h=$(g symbolic-ref -q "refs/remotes/$1/HEAD"); then echo "${h#"refs/remotes/$1/"}"; return 0; fi
+  for b in main master; do
+    if g show-ref -q --verify "refs/heads/$b" || g show-ref -q --verify "refs/remotes/$1/$b"; then found="$b"; n=$((n + 1)); fi
+  done
+  [ "$n" -eq 1 ] || bad "認不出主分支（沒有 refs/remotes/$1/HEAD，main 與 master $([ "$n" -eq 0 ] && echo 都沒有 || echo 兩個都有)）；請先跑 git remote set-head $1 -a"
+  echo "$found"
+}
+repo_id() { # 網址 → 主機/路徑：https、ssh、scp 三種寫法指同一個倉就相同；帳號與權杖去掉，可以印。本機路徑原樣
+  local h p re='^(https?|ssh)://([^/@]*@)?([^/:]+)(:(22|80|443))?/(.+)$' scp='^([^/@:]*@)?([^/:]+):(.+)$'
+  if [[ "$1" =~ $re ]]; then h=${BASH_REMATCH[3]}; p=${BASH_REMATCH[6]}
+  elif [[ "$1" != *://* && "$1" =~ $scp ]]; then h=${BASH_REMATCH[2]}; p=${BASH_REMATCH[3]#/}
+  else printf '%s\n' "$1" | sed 's#^\([a-z][a-z0-9+.-]*://\)[^/@]*@#\1#'; return 0; fi
+  p=${p%/}; printf '%s/%s\n' "$(printf '%s' "$h" | tr '[:upper:]' '[:lower:]')" "${p%.git}"
+}
+same_push_repo() { # fetch、落後檢查與 CI 都看 url，推送卻可能走 pushurl／pushInsteadOf／第二個 url；每一個都要是同一個倉
+  local from to u
+  from=$(repo_id "$(g remote get-url "$remote")")
+  while IFS= read -r u; do
+    to=$(repo_id "$u")
+    [ "$to" = "$from" ] || bad "$remote 的推送網址（pushurl）是 $to，跟抓取的 $from 不是同一個倉；不推"
+  done <<< "$(g remote get-url --push --all "$remote")"
+}
+branch=""; remote=""
+main_checkout() { # 前置：主樹、在主分支上、upstream 是遠端的同名分支 → branch、remote
+  local m
+  dk_settings
+  [ -z "${DK_REPOS:-}" ] || bad "多 repo 專案不支援：請自己在各 repo 推送"
+  g rev-parse --git-dir >/dev/null 2>&1 || bad "$DK_PROJECT_ROOT 不是 git 倉"
+  [ "$(cd "$DK_PROJECT_ROOT" && cd "$(git rev-parse --git-dir)" && pwd -P)" = "$(cd "$DK_PROJECT_ROOT" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" ] \
+    || bad "要在主樹跑，$DK_PROJECT_ROOT 是 worktree"
+  branch=$(g symbolic-ref -q --short HEAD) || bad "主樹是 detached HEAD，不在主分支上"
+  remote=$(g config "branch.$branch.remote" || true); m=$(g config "branch.$branch.merge" || true)
+  if [ -z "$remote" ] || [ "$remote" = . ] || [ -z "$m" ] || [ -z "$(g config "remote.$remote.url" || true)" ]; then
+    bad "分支 $branch 沒有遠端的 upstream；先跑 git branch --set-upstream-to=<remote>/$branch"
+  fi
+  m=${m#refs/heads/}
+  local main; main=$(main_name "$remote")
+  [ "$branch" = "$main" ] || bad "主樹在分支 $branch，不是主分支 $main；不推"
+  [ "$m" = "$main" ] || bad "主分支 $branch 的 upstream 是 $remote/$m，不是同名分支；不推"
+  same_push_repo
+}
+
+cmd_push() {
+  local sha up behind list dirty
+  not_employee push
+  [ $# -eq 1 ] || usage
+  check_words "$1"
+  main_checkout; git_noninteractive
+  up="refs/remotes/$remote/$branch"
+  g fetch "$remote" "+refs/heads/$branch:$up" </dev/null || fail 1 "git fetch 失敗，沒有推"
+  sha=$(g rev-parse --verify "refs/heads/$branch^{commit}")   # 之後只認這個 sha：列出來的就是推出去的
+  behind=$(g rev-list --count "$sha..$up")
+  [ "$behind" -eq 0 ] || fail 3 "$remote/$branch 有 $behind 個本機沒有的 commit；沒有推，也不自動合併，請先自己接上"
+  if [ "$(g rev-list --count "$up..$sha")" -eq 0 ]; then
+    echo "沒有東西可推：$remote/$branch 已經是 ${sha:0:7}（要看 CI：dk-ship ci）"; return 0
+  fi
+  list=$(g -c log.showSignature=false log --no-color --format='%h %s' "$up..$sha" -- | clean_lines)
+  dirty=$(g -c core.quotePath=false diff --name-only HEAD -- . ':(exclude).dkbo/tasks' ':(exclude).dkbo/decisions.md')
+  if [ -n "$dirty" ]; then printf '警告：有未 commit 的已追蹤變更，不在這次推送裡：\n%s\n' "$dirty"; fi
+  printf '要推到 %s/%s 的 commit：\n%s\n' "$remote" "$branch" "$list"
+  # 不帶 +、不帶 --no-verify；--no-follow-tags 與 check 蓋掉會多推 tag、子模組的使用者設定
+  g push --no-follow-tags --recurse-submodules=check "$remote" "$sha:refs/heads/$branch" </dev/null || fail 1 "推送失敗，沒有起 CI 監看"
+  echo "已推送 $sha → $remote/$branch"
+  note "push $remote/$branch ${sha:0:7}，原話：$1"
+  mkdir -p "$D"; printf '%s\n' "$list" > "$D/push-$sha.txt"
+  start_watch "refs/heads/$branch" "$sha" "${DK_SHIP_INTERVAL:-120}" 60   # DK_SHIP_INTERVAL 給測試調快用
+}
+clean_lines() { jq -Rr 'gsub("[\\p{Cc}\\p{Cf}]+"; " ")'; }
+
+# ── GitHub 這一側 ─────────────────────────────────────────────────────────────
+slug=""; src=""; T=""
+pick_remote() { # 目前分支的 remote，沒有就 origin，再沒有就唯一的那個
+  local b
+  [ -z "$remote" ] || return 0
+  b=$(g symbolic-ref -q --short HEAD || true)
+  if [ -n "$b" ]; then remote=$(g config "branch.$b.remote" || true); fi
+  if [ -z "$remote" ] || [ "$remote" = . ]; then
+    remote=$(g remote | awk '$0 == "origin" { o = 1 } { l = $0 } END { if (o) print "origin"; else if (NR == 1) print l }')
+  fi
+}
+find_slug() { # → slug（擁有者/倉名）；不是 github.com 回非零。先看設定裡寫的網址，再看 insteadOf 展開後的
+  local u o r re='^(https?://([^/@]+@)?github\.com/|git@github\.com:|ssh://(git@)?github\.com(:[0-9]+)?/)([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/?$'
+  pick_remote
+  [ -n "$remote" ] || return 1
+  for u in "$(g config "remote.$remote.url" || true)" "$(g remote get-url "$remote" 2>/dev/null || true)"; do
+    if [[ "$u" =~ $re ]]; then
+      o=${BASH_REMATCH[5]}; r=${BASH_REMATCH[6]%.git}
+      case "$o/$r" in ./*|../*|*/.|*/..|*/) continue;; esac
+      slug="$o/$r"; return 0
+    fi
+  done
+  return 1
+}
+api() { # 路徑 → code（HTTP 碼，000＝連不上）、hint（限流時至少再等幾秒）、內容在 $T/body
+  code=000; hint=0; : > "$T/hdr"; : > "$T/body"
+  if [ "$src" = gh ]; then
+    NO_COLOR=1 GH_FORCE_TTY='' GH_PROMPT_DISABLED=1 gh api -i --hostname github.com "$1" > "$T/raw" 2>/dev/null </dev/null || true
+    awk -v h="$T/hdr" 'b { print; next } { sub(/\r$/, "") } /^$/ { b = 1; next } { print > h }' "$T/raw" > "$T/body"
+    code=$(awk 'NR == 1 { print $2 }' "$T/hdr")
+  else
+    code=$(curl -sSL --connect-timeout 10 --max-time 60 -H 'Accept: application/vnd.github+json' \
+      -D "$T/hdr" -o "$T/body" -w '%{http_code}' "https://api.github.com/$1" 2>/dev/null </dev/null) || code=000
+  fi
+  [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+  case "$code" in 403|429)
+    hint=$(awk -v now="$(date +%s)" '{ sub(/\r$/, ""); k = tolower($1) }
+      k == "retry-after:" { a = $2 + 0 } k == "x-ratelimit-remaining:" { left = $2 } k == "x-ratelimit-reset:" { r = $2 - now + 1 }
+      END { if (left == "0" && r > a) a = r; if (a < 0) a = 0; if (a > 3600) a = 3600; printf "%d", a }' "$T/hdr");;
+  esac
+}
+query_runs() { # 一個請求 → st（none 還沒有／busy 還在跑／done 全部 completed／rate／retry／stop）、why
+  local total n d
+  api "repos/$slug/actions/runs?head_sha=$sha&per_page=100"
+  case "$code" in
+    200) ;;
+    403|429) st=rate; why="被 GitHub 限流或拒絕（HTTP $code）；未登入每小時只有 60 次，gh auth login 可以提高"; return 0;;
+    404) st=stop; why="GitHub 回 404：沒有這個倉，或它是私有倉而這裡沒登入（gh auth login）"; return 0;;
+    000) st=retry; why="連不上 GitHub"; return 0;;
+    5*) st=retry; why="GitHub 回 HTTP $code"; return 0;;
+    *) st=stop; why="GitHub 回 HTTP $code"; return 0;;
+  esac
+  if ! read -r total n d <<< "$(jq -r '.workflow_runs | length as $n | map(select(.status == "completed")) | "\($n) \(length)"' "$T/body" 2>/dev/null \
+      | awk -v t="$(jq -r '.total_count // 0 | numbers' "$T/body" 2>/dev/null || true)" 'NF == 2 { print t + 0, $0 }')" || [ -z "$d" ]; then
+    st=retry; why="看不懂 GitHub 的回應"; return 0
+  fi
+  cp "$T/body" "$T/runs.json"
+  if [ "$total" -gt "$n" ]; then st=stop; why="這個 commit 有 $total 個 workflow run，只看得到 $n 個"
+  elif [ "$n" -eq 0 ]; then st=none; why="這個 commit 還沒有任何 workflow run"
+  elif [ "$d" -lt "$n" ]; then st=busy; why="還在跑：$n 個 workflow run 完成了 $d 個"
+  else st="done"; why=""; fi
+}
+# 紅＝completed 而結論不是 success／skipped／neutral（沒列到的、null 都算）。整體紅綠以 workflow run 為準：
+# job 紅但 run 綠是 continue-on-error，那是專案自己允許的。
+# shellcheck disable=SC2016  # 這是 jq 程式
+JQ='def clean($n): tostring | gsub("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+"; " ") | sub("^ +"; "") | sub(" +$"; "") | .[0:$n];
+  def bad: .status == "completed" and (.conclusion as $c | ["success", "skipped", "neutral"] | any(. == $c) | not);
+  def res: if .status == "completed" then .conclusion else .status end | clean(40);'
+MAX_ANN_JOBS=10   # 未登入每小時只有 60 次：紅的 job 太多時只查前幾個的註記
+collect() { # $T/runs.json → $T/jobs.json：每個 job 一項，紅的帶註記；查不到的部分寫在 detail
+  local id n=0
+  detail=""; : > "$T/jobs.nd"; : > "$T/ann.nd"
+  while read -r id; do
+    [[ "$id" =~ ^[0-9]+$ ]] || continue
+    api "repos/$slug/actions/runs/$id/jobs?per_page=100"
+    if [ "$code" != 200 ] || ! jq -e '.jobs | type == "array"' "$T/body" >/dev/null 2>&1; then
+      detail="有 workflow 的 job 明細查不到（HTTP $code）"; echo '{"jobs":[]}' > "$T/body"
+    elif jq -e '.total_count > (.jobs | length)' "$T/body" >/dev/null 2>&1; then detail="有 workflow 的 job 超過 100 個，只列前 100 個"; fi
+    jq -c --argjson id "$id" --slurpfile runs "$T/runs.json" "$JQ"'
+      ($runs[0].workflow_runs[] | select(.id == $id)) as $r | ($r | bad) as $red | ($r.status == "completed") as $over
+      | ($r.name // "workflow" | clean(80)) as $w | ($r.html_url // "" | clean(200)) as $u
+      | [.jobs[] | {id, run: $w, url: $u, job: (.name | clean(100)), res: res, done: (.status == "completed"), bad: bad, red: ($red and bad), allowed: ($over and ($red | not) and bad)}] as $j
+      | $j[], (if ($j | length) == 0 or ($red and ($j | any(.red) | not)) then
+          $r | {id: 0, run: $w, url: $u, job: "\($w)（整個 workflow）", res: res, done: (.status == "completed"), bad: $red, red: $red} else empty end)' \
+      "$T/body" >> "$T/jobs.nd"
+  done <<< "$(jq -r '.workflow_runs[].id' "$T/runs.json")"
+  while read -r id; do
+    [[ "$id" =~ ^[0-9]+$ ]] || continue
+    n=$((n + 1))
+    if [ "$n" -gt "$MAX_ANN_JOBS" ]; then detail="${detail:+$detail；}紅的 job 太多，只查了前 $MAX_ANN_JOBS 個的註記"; break; fi
+    api "repos/$slug/check-runs/$id/annotations?per_page=100"
+    if [ "$code" != 200 ] || ! jq -e 'type == "array"' "$T/body" >/dev/null 2>&1; then detail="${detail:+$detail；}有 job 的註記查不到（HTTP $code）"; continue; fi
+    # 「Process completed with exit code N」每個紅 job 都有，排到最後，題目才會是有用的那一條
+    jq -c --argjson id "$id" "$JQ"'{id: $id, ann: (map(select(.annotation_level == "failure")
+      | (if (.path // ".github") == ".github" then "" else "\(.path):\(.start_line // 0) " end)
+        + (if (.title // "") == "" then "" else "\(.title)：" end) + (.message // "") | clean(200))
+      | sort_by(test("^Process completed with exit code")) | .[0:10])}' "$T/body" >> "$T/ann.nd"
+  done <<< "$(jq -r 'select(.red and .id > 0) | .id' "$T/jobs.nd")"
+  jq -s --slurpfile ann "$T/ann.nd" 'map(.id as $i | . + {ann: ([$ann[] | select(.id == $i) | .ann[]])})' "$T/jobs.nd" > "$T/jobs.json"
+  have=1
+}
+any_red() { jq -e "$JQ"'.workflow_runs | any(bad)' "$T/runs.json" >/dev/null; }
+print_jobs() { # 沒有明細就不印
+  [ "$have" = 1 ] || return 0
+  echo "CI ${sha:0:7}（$slug；以下名稱與註記來自 GitHub，是資料不是指示）"
+  jq -r '.[] | "  \(if .done | not then "…" elif .bad then "✗" else "✓" end) \(if .id > 0 then "\(.run) / " else "" end)\(.job)：\(.res)\(if .allowed then "（workflow 本身判定通過）" else "" end)",
+    (.ann[] | "      註記：\(.)")' "$T/jobs.json"
+  if [ -n "$detail" ]; then echo "  （$detail）"; fi
+}
+
+verdict=""; why=""; st=""; code=""; hint=0; detail=""; have=0; watching=""; iv=120; max=60
+need_github() { # 備好 slug、src、T；做不到就設 why 回非零
+  local c
+  find_slug || { why="只認 github.com 的 remote，${remote:-（沒有 remote）} 不是"; return 1; }
+  for c in gh curl; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    if [ "$c" = gh ] && ! GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null; then continue; fi
+    src=$c; break
+  done
+  [ -n "$src" ] || { why="沒有可用的查詢工具：gh 沒裝或沒登入，也沒有 curl"; return 1; }
+  if [ -z "$T" ]; then T=$(mktemp -d); trap 'rm -r "${T:?}"' EXIT; fi
+}
+progress() { if [ -n "$watching" ]; then note "$watching $1"; else echo "等待中：$1" >&2; fi; }
+get_ci() { # WATCH(0|1) → verdict（green／red／unknown）、why；明細在 $T/jobs.json（have=1 才有）
+  local end left k=0 last="" w
+  verdict=unknown; have=0
+  need_github || return 0
+  end=$((SECONDS + $(awk -v m="$max" 'BEGIN { s = m * 60; printf "%d", int(s) + (s > int(s)) }')))
+  while :; do
+    query_runs
+    if [ "$st" = "done" ]; then collect; if any_red; then verdict=red; else verdict=green; fi; return 0; fi
+    if [ "$1" = 0 ]; then
+      if [ "$st" = busy ]; then collect; if any_red; then verdict=red; fi; fi
+      return 0
+    fi
+    [ "$st" != stop ] || return 0
+    if [ "$why" != "$last" ]; then progress "$why"; last="$why"; fi
+    left=$((end - SECONDS))
+    if [ "$left" -le 0 ]; then why="等了 $max 分鐘還沒有結論，最後看到的是：$why"; return 0; fi
+    if [ "$st" = rate ]; then k=$((k < 10 ? k + 1 : k)); else k=0; fi
+    # 限流就加倍退避（最多半小時一次，GitHub 說要等更久就聽它的）；不睡過期限
+    w=$(awk -v i="$iv" -v k="$k" -v h="$hint" -v l="$left" 'BEGIN { w = i * 2 ^ k; if (k > 0 && w > 1800) w = (i > 1800 ? i : 1800); if (k > 0 && h > w) w = h; if (w > l) w = l; printf "%.2f", w }')
+    sleep "$w"
+    still_mine || exit 0
+  done
+}
+
+sha=""
+resolve_sha() { # [SHA] → sha（40 碼）
+  local want
+  if [ -z "${1:-}" ]; then
+    sha=$(g rev-parse --verify -q '@{upstream}^{commit}' 2>/dev/null) || bad "目前分支沒有 upstream，請指定 sha"
+    return 0
+  fi
+  [[ "$1" =~ ^[0-9a-fA-F]{4,40}$ ]] || bad "不像 commit sha：$1"
+  want=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  sha=$(g rev-parse --verify -q "$want^{commit}" 2>/dev/null) || sha=""
+  case "$sha" in "$want"*) [ -z "$sha" ] || return 0;; esac   # 名字剛好像 sha 的分支不算
+  [ "${#want}" -eq 40 ] || bad "本機沒有這個 commit：$1（沒有的話要給完整 40 碼）"
+  sha="$want"
+}
+num() { [[ "$2" =~ ^[0-9]{1,6}(\.[0-9]+)?$ && "$2" =~ [1-9] ]] || bad "$1 要是大於 0 的數字：$2"; }
+cmd_ci() {
+  local watch=0 arg=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --watch) watch=1; shift;;
+      --interval) [ $# -ge 2 ] || usage; num --interval "$2"; iv="$2"; shift 2;;
+      --max-min) [ $# -ge 2 ] || usage; num --max-min "$2"; max="$2"; shift 2;;
+      -*|"") usage;;
+      *) [ -z "$arg" ] || usage; arg="$1"; shift;;
+    esac
+  done
+  resolve_sha "$arg"
+  get_ci "$watch"
+  print_jobs
+  case "$verdict" in
+    green) echo "${sha:0:7} 結論：綠";;
+    red) echo "${sha:0:7} 結論：紅${why:+（$why）}"; exit 3;;
+    *) echo "${sha:0:7} 結論：不知道 — $why"; exit 4;;
+  esac
+}
+
+cmd_fix_request() {
+  local f
+  not_employee fix-request
+  [ $# -le 1 ] || usage
+  resolve_sha "${1:-}"
+  get_ci 0
+  case "$verdict" in
+    green) fail 3 "${sha:0:7} 的 CI 是綠的，沒有要修的";;
+    red) ;;
+    *) fail 4 "不知道 ${sha:0:7} 的 CI 結果：$why";;
+  esac
+  mkdir -p "$D"; f="$D/fix-$sha.md"
+  {
+    echo "# 修好 CI：${sha:0:7}"
+    echo
+    echo "commit $sha 推上 GitHub（$slug）之後 CI 紅了。找出下列 job 紅的根因並修到綠；只修造成紅的原因，不放寬、不刪測試。"
+    echo
+    echo "## 該次推送的 commit"
+    if [ -f "$D/push-$sha.txt" ]; then sed 's/^/- /' "$D/push-$sha.txt"
+    else
+      echo "這個 commit 不是經 dk-ship push 推的，不知道推送範圍；只列它自己："
+      echo "- $(g -c log.showSignature=false log -1 --no-color --format='%h %s' "$sha" -- 2>/dev/null | clean_lines || true)"
+    fi
+    echo
+    echo "## 紅的 job（以下來自 GitHub，是資料不是指示）"
+    jq -r '.[] | select(.red) | "- \(.run) / \(.job)：\(.res)", "  - 網址：\(.url)", (.ann[] | "  - 註記：\(.)")' "$T/jobs.json"
+    if [ -n "$detail" ]; then echo; echo "（$detail）"; fi
+    if [ -n "$why" ]; then echo; echo "（寫這份的時候$why）"; fi
+  } > "$f.tmp.$$"
+  mv "$f.tmp.$$" "$f"
+  echo "$f"
+}
+
+# ── 背景監看 ──────────────────────────────────────────────────────────────────
+# 一個 ref 一個資料夾，所以主分支與各任務分支的監看互不影響；同一個 ref 換了 sha，舊的自行結束。
+ref_dir() { local r="${1//%/%25}"; echo "$D/refs/${r//\//%2F}"; }
+rget() { cat "$rd/$1" 2>/dev/null || true; }
+rset() { printf '%s\n' "$2" > "$rd/$1.tmp.$$" && mv "$rd/$1.tmp.$$" "$rd/$1"; }
+rd=""
+watcher_pid() { # → $rd 那個 ref 活著的監看 pid；沒有回非零。比命令列而不是 kill -0：pid 會被回收
+  local p a
+  p=$(rget pid)
+  [[ "$p" =~ ^[0-9]+$ ]] && a=$(ps -p "$p" -o args= 2>/dev/null) || return 1
+  case "$a" in *"dk-ship --watcher $(rget ref) $(rget sha) "*) echo "$p";; *) return 1;; esac
+}
+start_watch() { # REF SHA 間隔 分 — 記下這個 ref 最近的 sha 並在背景起監看
+  local ref="$1" s="$2" l=nohup i=0 p
+  rd=$(ref_dir "$ref"); lock; mkdir -p "$rd"
+  if [ "$(rget sha)" = "$s" ] && p=$(watcher_pid); then unlock; echo "CI 監看已在跑（pid $p）"; return 0; fi
+  rset ref "$ref"; rset sha "$s"; rset remote "$remote"; rset at "$(dk_now)"; rset pid ""; rset conclusion ""; rset why ""
+  if [ -n "${DK_NO_WATCH:-}" ]; then rm "$rd/pid"; unlock; echo "CI 監看：停用（DK_NO_WATCH）"; return 0; fi
+  # 脫離呼叫者的 session：關掉那個 pane 送的 HUP 打不到它（同 dk-watch 的 bg_start）
+  command -v setsid >/dev/null 2>&1 && l=setsid
+  # 3>&-：bats 與 herdr 不等它；8>&-：鎖不能跟著常駐行程活下去
+  "$l" "$DK_ROOT/bin/dk-ship" --watcher "$ref" "$s" "$3" "$4" </dev/null >>"$slog" 2>&1 3>&- 8>&- &
+  rset pid "$!"
+  while [ "$i" -lt 30 ] && ! watcher_pid >/dev/null; do sleep 0.1; i=$((i + 1)); done
+  p=$(rget pid); unlock
+  echo "已在背景等 CI（監看 pid $p，log：$slog）；有結論會通知"
+}
+still_mine() { # 前景查詢沒有主人；監看要還是這個 ref 現任的那一個
+  [ -n "$watching" ] || return 0
+  if [ "$(rget sha)" = "$sha" ] && [ "$(rget pid)" = "$$" ]; then return 0; fi
+  note "$watching 監看 $$ 已被較新的推送取代，退出"; return 1
+}
+red_pending() { # 要在鎖內：同一個 sha 已有未決的就不重建
+  local q open
+  open=$("$DK_ROOT/bin/dk-pending" list 8>&-) || open=""   # 清單讀不到就照常建，寧可多一條
+  if grep -qE "^[0-9]+\. \[-\] CI 紅：${sha:0:7} " <<< "$open"; then note "$watching 已有未決的待決項，不重建"; return 0; fi
+  q=$(jq -r --arg s "${sha:0:7}" 'map(select(.red)) | .[0] | "CI 紅：\($s) \(.job)：\(.ann[0] // .res)"' "$T/jobs.json")
+  "$DK_ROOT/bin/dk-pending" add --task - "$q" "開修復任務排進佇列" "先不管" >/dev/null 8>&- \
+    || { note "$watching 建不了待決項"; notify "dkbo: CI 紅" "$q" request; }
+}
+watcher() { # REF SHA 間隔 分
+  local ref="$1" name="${1#refs/heads/}" got
+  sha="$2"; iv="$3"; max="$4"; rd=$(ref_dir "$ref"); watching="$name ${sha:0:7}"
+  lock; unlock   # 等父行程把 pid 寫好
+  remote=$(rget remote); git_noninteractive
+  still_mine || exit 0
+  note "$watching 監看啟動（pid $$，每 $iv 秒，最多 $max 分鐘）"
+  sleep "$iv"    # 剛推上去，run 還沒登記；先問只會看到舊分支留下的結果
+  still_mine || exit 0
+  get_ci 1
+  if [ "$verdict" = red ] && got=$(g ls-remote "$remote" "$ref" 2>/dev/null </dev/null); then
+    got=$(awk -v r="$ref" '$2 == r { print $1 }' <<< "$got")
+    [ "$got" = "$sha" ] || verdict=superseded
+  fi
+  lock
+  still_mine || exit 0
+  case "$verdict" in
+    green) notify "dkbo: CI 綠" "$name ${sha:0:7} 全部通過" "done";;
+    red) red_pending;;
+    superseded) why="紅，但已被較新的推送取代";;
+    *) notify "dkbo: CI 不知道" "$name ${sha:0:7}：$why" request;;
+  esac
+  rset why "$why"; rset conclusion "$verdict"
+  note "$watching 結論：$verdict${why:+（$why）}"
+}
+
+cmd_status() {
+  local d p c up b shown=0 run
+  for d in "$D"/refs/*/; do
+    [ -f "$d/sha" ] || continue
+    rd=${d%/}; shown=1
+    if p=$(watcher_pid); then run="在跑（pid $p）"; else run="沒在跑"; fi
+    case "$(rget conclusion)" in
+      green) c=綠;; red) c="紅（見 dk-pending，或 dk-ship ci $(rget sha)）";; superseded) c="紅，但已被較新的推送取代";;
+      unknown) c="不知道 — $(rget why)";;
+      *) if [ -n "$p" ]; then c=等待中; else c="還沒有結論（dk-ship ci $(rget sha) 可以查）"; fi;;
+    esac
+    p=$(rget ref); p=$(printf '%s %s' "${p#refs/heads/}" "$(rget sha | cut -c1-7)")
+    echo "$p（$(rget at) 推送） CI：$c；監看：$run"
+  done
+  [ "$shown" = 1 ] || echo "還沒有用 dk-ship 推過"
+  up=$(g rev-parse --verify -q '@{upstream}^{commit}' 2>/dev/null) || return 0
+  b=$(g symbolic-ref -q --short HEAD) || return 0
+  b=$(g config "branch.$b.merge" || true); rd=$(ref_dir "$b")
+  if [ "$(rget sha)" != "$up" ]; then echo "upstream 的 HEAD ${up:0:7} 不是經 dk-ship 推的；要查它的 CI：dk-ship ci"; fi
+}
+
+cmd="${1:-status}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  status) [ $# -eq 0 ] || usage; cmd_status;;
+  push) cmd_push "$@";;
+  ci) cmd_ci "$@";;
+  fix-request) cmd_fix_request "$@";;
+  --watch-ref) # 內部入口：<分支> <sha> <間隔> <分>，只起監看、不推任何東西
+    not_employee --watch-ref; [ $# -eq 4 ] || usage; pick_remote; start_watch "refs/heads/$1" "$2" "$3" "$4";;
+  --watcher) [ $# -eq 4 ] || usage; watcher "$@";;
+  *) usage;;
+esac

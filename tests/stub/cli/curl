@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# 假 curl：不連網，只替 api.github.com 回 $FAKE_GITHUB 底下預先擺好的檔案；沒設就當作沒有網路（exit 7）。
+# 一個請求對應一個名字：runs（列 workflow run）、jobs-<run id>、ann-<job id>。第 N 次問同一個名字就給
+# <名字>.N.json，N 超過最後一份就一直給最後一份。旁邊可放 <名字>.N.code（HTTP 碼，000＝連不上）與
+# <名字>.N.hdr（回應標頭，一行一個）。每個請求的網址記進 $FAKE_GITHUB/requests.log。
+# runs 可以分 sha：有 runs-<sha 前 7 碼>.1.json 就用它，否則用 runs。
+set -uo pipefail
+out=/dev/stdout; hdr=/dev/null; fmt=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2;;
+    -D) hdr="$2"; shift 2;;
+    -w) fmt="$2"; shift 2;;
+    -H|--max-time|--connect-timeout) shift 2;;
+    -*) shift;;
+    *) url="$1"; shift;;
+  esac
+done
+D="${FAKE_GITHUB:-}"
+if [ -z "$D" ] || [ ! -d "$D" ]; then echo "curl: (7) stub: no network" >&2; exit 7; fi
+printf '%s\n' "$url" >> "$D/requests.log"
+name=none
+case "$url" in
+  https://api.github.com/repos/*/actions/runs\?head_sha=*)
+    sha=${url#*head_sha=}; sha=${sha%%&*}; name=runs
+    if [ -f "$D/runs-${sha:0:7}.1.json" ]; then name="runs-${sha:0:7}"; fi;;
+  https://api.github.com/repos/*/actions/runs/*/jobs*) name=${url#*/actions/runs/}; name="jobs-${name%%/*}";;
+  https://api.github.com/repos/*/check-runs/*/annotations*) name=${url#*/check-runs/}; name="ann-${name%%/*}";;
+esac
+n=$(( $(cat "$D/$name.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$name.count"
+while [ "$n" -gt 1 ] && [ ! -f "$D/$name.$n.json" ]; do n=$((n - 1)); done
+code=200; body='{"message":"Not Found"}'
+if [ -f "$D/$name.$n.json" ]; then body=$(cat "$D/$name.$n.json"); else code=404; fi
+if [ -f "$D/$name.$n.code" ]; then code=$(cat "$D/$name.$n.code"); fi
+if [ "$code" = 000 ]; then [ -z "$fmt" ] || printf 000; echo "curl: (6) stub: could not resolve host" >&2; exit 6; fi
+{ printf 'HTTP/2 %s\r\n' "$code"; if [ -f "$D/$name.$n.hdr" ]; then while IFS= read -r l; do printf '%s\r\n' "$l"; done < "$D/$name.$n.hdr"; fi; printf '\r\n'; } > "$hdr"
+printf '%s\n' "$body" > "$out"
+[ -z "$fmt" ] || printf '%s' "$code"
+exit 0

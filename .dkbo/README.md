@@ -96,6 +96,17 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 待決清單：所有要人決定的事集中成一份編號清單。`dk-pending` 列出、`dk-pending answer "1A 3B"` 回選擇題、`dk-pending grant <N> "<人的原話>"` 給授權、`dk-pending drop <N> "<原因>"` 不同意或撤回。授權只認人親口的一句話，agent 之間的訊息不算授權。新增一項時發 herdr 桌面通知，`dk-resume` 開頭也印待決項數。
 - 關卡①自動過（預設關閉）：`settings.env` 的 `DK_GATE1_AUTO`（`"1"` 才開，預設 `"0"`）與 `DK_GATE1_HOLD`（空白分隔的 glob，任務的可改範圍碰到就停下等人；seed 是 `.github/** .dkbo/roles/** .dkbo/PROTOCOL.md .dkbo/LEADER.md`）。只有佇列任務、被 `start` 的原話涵蓋、計畫審過（`skipped` 不算）且必改 0、結案方式是自動合併、只有一波且成員 ≤3、沒碰到 `DK_GATE1_HOLD` 時才放行，其餘進待決清單。可改範圍與 `DK_GATE1_HOLD` 都只認完整路徑與 `目錄/**`：可改範圍是 `**` 或含其他萬用字元、`./`、`..` 之類判不了的寫法，一樣停下（`DK_GATE1_HOLD` 寫了判不了的樣式，每個任務都會停下）。舊專案的 `settings.env` 沒有這兩個鍵：讀不到時視為 `"0"` 與空，要開就兩個一起加。
 
+## 推送與等 CI
+任務合併回主分支之後，推送與看 CI 用 `dk-ship`。推送只認人親口的一句話。員工 pane 不能跑 `push` 與 `fix-request`（exit 2），`ci` 與狀態是唯讀、可以跑。
+- `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream（多 repo 專案不支援）。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
+- `dk-ship ci [<sha>]`：查一次並印每個 job 的結果（省略 sha＝upstream 的 HEAD）；`--watch` 等到有結論，`--interval <秒>`（預設 120）、`--max-min <分>`（預設 60）。只認 `github.com` 的 remote。
+- `dk-ship`（不帶參數）：列出最近推送的 sha、CI 結論與監看在不在跑。
+- 背景監看的結論：綠 → 桌面通知；紅 → 待決清單多一項（開修復任務排進佇列，或先不管；那個 sha 已被較新的推送取代就不建）；看不出來 → 只通知、寫明原因。
+- `dk-ship fix-request [<sha>]`：把紅的 job、GitHub 的註記與那次推送的 commit 寫成一份需求檔，給 `dk-queue add --from` 用。
+- 退出碼：0 成功／全綠；1 執行失敗（例：fetch 或推送失敗）；2 用法、權限或前置不過；3 CI 紅或條件不成立（例：遠端比本機新）；4 不知道。exit 4 不代表綠、也不代表紅。
+- `gh` 與 `curl` 都是選用。有 `gh` 且已登入就用它查 CI；沒有 `gh` 一樣能推送，公開倉改用 `curl` 查 CI。私有倉沒有登入好的 `gh` 就查不到（exit 4）；兩個都沒有也是 exit 4。
+- 限流：GitHub 對未登入的查詢每小時只給 60 次（同一個對外 IP 共用）。預設 120 秒查一次、一輪只查一次，被限流（403／429）就退避，不當成 CI 紅。
+
 ## 給 dashboard 讀的 JSON
 `dk-status` 把 `.dkbo/tasks/` 的任務記憶（INDEX、`.task.env`、brief、process、messages、state、`.panes`、`.repos`）與專案層 kinds-down 轉成 JSON，給另一個 repo 的 dashboard 讀，dashboard 不必自己解析 markdown。兩種用法：
 
