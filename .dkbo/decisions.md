@@ -29,3 +29,4 @@
 - 2026-12-20 計畫審查收斂迴圈：`dk-brief-review --recheck` 在已收斂後也放行——收斂後動到必改等級的內容要再審一輪（brloop 波 1 整枝評議 Important 1；brief AC4(b) 原寫已收斂即擋，與 plan SKILL 第 6 步矛盾）
 - 2026-12-20 dk-metrics：dk-metrics --all 總表的波審查輪／Important 只算逐波、不含整枝評議（人在關卡③定）
 - 2026-12-22 合併佇列：接入主分支後沒有測試結果（測試被中斷）的組合不得合併，重跑結案先補跑測試，`--no-sync` 也不能繞過；主樹 detached HEAD 不准結案（parallel 波 1 整枝評議 Important 1、2；brief AC3／AC4 補上這兩個狀態）
+- 2026-12-24 dk-ship 的 CI 監看以「ref＋sha」去重、待決項以 sha 去重：兩個 ref 指到同一個 commit 時各留一個監看，否則其中一個變紅會漏報（shipci AC3，brief 已同步）

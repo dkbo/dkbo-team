@@ -1,0 +1,12 @@
+main	.dkbo/LEADER.md	27981716813248
+main	.dkbo/README.md	80708365713795
+main	.dkbo/bin/dk-ship	259223463745098
+main	.dkbo/skills/auto/SKILL.md	17012445742817
+main	.dkbo/skills/run/SKILL.md	239204962014701
+main	README.en.md	20536436157669
+main	README.md	3490706876693
+main	changes/2026-12-24-shipci.md	9244060661755
+main	tests/stub/cli/curl	18257064812408
+main	tests/stub/cli/gh	13766029673722
+main	tests/unit/25_docs_shipci.bats	22132916614154
+main	tests/unit/45_ship.bats	262931689946761

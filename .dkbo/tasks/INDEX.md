@@ -21,3 +21,4 @@
 | 2026-12-23 | BACKLOG 小修第三批 | task | done | merged f9685fd |
 | 2026-12-23 | 自動佇列與待決清單 | task | done | merged d5a768c |
 | 2026-12-23 | CI 在 Ubuntu 26 修綠 | task | done | merged 9ff3298 |
+| 2026-12-24 | PR 與 CI 後段 | task | running | — |

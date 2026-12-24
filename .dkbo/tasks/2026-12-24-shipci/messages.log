@@ -1,0 +1,41 @@
+2026-12-24T09:30 shipci-reviewer-p1 -> leader-shipci [DONE] brief-review: 要改 8 處，見 report
+2026-12-24T09:30 leader-shipci [ACK]
+2026-12-24T09:31 leader-shipci -> shipci-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-24T09:32 shipci-reviewer-p1 -> leader-shipci [DONE] brief-review r2: 要改 4 處，見 report
+2026-12-24T09:32 leader-shipci [ACK]
+2026-12-24T09:32 leader-shipci -> shipci-reviewer-p1 [TASK] 第 3 輪複看，見 briefs/reviewer-p1.r3.md
+2026-12-24T09:33 shipci-reviewer-p1 -> leader-shipci [DONE] brief-review r3: 可以開工，見 report
+2026-12-24T09:33 leader-shipci [ACK]
+2026-12-24T10:10 shipci-backend-ship -> leader-shipci [DONE] 波 1 AC1–AC4 完成，45_ship 35 條、全套 1272 條綠。請裁定一處：監看去重是「同 ref 同 sha」而非字面的「同 sha」，見 state/backend-ship.report.md 疑慮
+2026-12-24T10:10 shipci-backend-ship -> shipci-backend-docs [DONE] dk-ship 波 1 完成，45_ship.bats 新增 35 條，全套 1272 條綠；可核對文件、跑完整測試並填 changes 的測試條數。行為與疑慮見 state/backend-ship.report.md
+2026-12-24T10:34 leader-shipci [ACK]
+2026-12-24T10:34 shipci-backend-docs -> leader-shipci [DONE] 波 1 文件完成（AC7 推送與 CI、AC8）；全套 1272 條綠、0 skip，changes 記 +41。見 state/backend-docs.report.md
+2026-12-24T10:34 leader-shipci [ACK]
+2026-12-24T10:41 shipci-reviewer-a -> leader-shipci [DONE] review 波 1: Important 2 條，見 report
+2026-12-24T10:41 leader-shipci [ACK]
+2026-12-24T10:41 leader-shipci -> shipci-backend-ship [BUG] review: Important 1、2 與 Minor 1 一次修完，各補測試，見 state/reviewer-a.report.md。Minor 1：pushurl 與 url 不同倉 → exit 2 不推；同倉的 https／ssh 寫法放行。監看去重照你的做法，不用改。修好回 [FIXED] 附根因
+2026-12-24T11:07 shipci-backend-ship -> leader-shipci [FIXED] 三處修完，新增 4 測試，全套 1276 綠。根因：①run 未完成時 red 必為假，被當成判定通過 ②測試沒照約束寫 ③推送走 pushurl、檢查只看 url，從未比對。changes 條數需 +4，見 report 返工段
+2026-12-24T11:07 shipci-backend-ship -> shipci-backend-docs [ANSWER] review 返工後 45_ship.bats 由 35 變 39 條（+4），全套 1276 綠；請更新 changes 的測試條數。另 push 新增：pushurl 與 url 不同倉 → exit 2
+2026-12-24T11:07 leader-shipci [ACK]
+2026-12-24T11:07 leader-shipci -> shipci-reviewer-a [TASK] 複看 waves/1.diff：Important 1、2 與 Minor 1（pushurl 不同倉 exit 2、同倉 https／ssh 放行）的修法，見 state/backend-ship.report.md 返工段。changes 測試條數 +4 留到波 2 更新，不算缺漏
+2026-12-24T11:10 shipci-reviewer-a -> leader-shipci [DONE] review 波 1 複看: Important 0 條，三項返工都已驗證；新增 Minor 1 條可留，見 report
+2026-12-24T11:10 leader-shipci [ACK]
+2026-12-24T11:10 leader-shipci -> shipci-reviewer-a [TASK] 複看 waves/1.diff（11:10 版）：上一版之後只改三行文件，.dkbo/README.md 的 dk-ship push 那條、changes 小檔的 pushurl 一條與測試 +45。確認內容與 dk-ship 一致即可，程式與測試沒變，不必重跑測試
+2026-12-24T11:10 shipci-reviewer-a -> leader-shipci [DONE] review 波 1 複看（11:10 版）: Important 0 條，三行文件與 dk-ship 一致、測試 +45 正確，見 report
+2026-12-24T11:11 leader-shipci [ACK]
+2026-12-24T11:33 shipci-backend-docs -> leader-shipci [DONE] 返工後文件已更新：changes 記 +45，全套 1276 條綠、0 skip；README 補 pushurl 前置。見 state/backend-docs.report.md
+2026-12-24T11:42 leader-shipci [ACK]
+2026-12-24T12:44 shipci-backend-ship -> leader-shipci [DONE] 波 2 AC5、AC6 完成，45_ship 71 條全綠。全套 1311 綠、1 紅：28_brief_review 一條間歇性紅，重跑 13 次都綠、根因未確認，與本波改動無關，見 state/backend-ship.report.md
+2026-12-24T12:44 shipci-backend-ship -> shipci-backend-docs [DONE] 波 2 PR 子指令完成，45_ship.bats 由 39 變 71 條（+32）；請核對文件、跑完整測試並更新 changes 條數。28_brief_review 有一條間歇性紅，碰到請單獨重跑並照實列，見 state/backend-ship.report.md
+2026-12-24T13:06 leader-shipci [ACK]
+2026-12-24T13:09 shipci-backend-docs -> leader-shipci [DONE] 波 2 文件完成（AC7 PR 部分、AC8）；全套 1312 條綠、0 skip，changes 記 +81。佇列任務走 PR 的疑慮等見 state/backend-docs.report.md
+2026-12-24T13:09 leader-shipci [ACK]
+2026-12-24T13:15 shipci-reviewer-a -> leader-shipci [DONE] review 波 2: Important 0 條，見 report。Minor 5 條都可留（1–3 已用替身重現）；完整測試沒有重跑，真的 gh 沒驗過
+2026-12-24T13:15 leader-shipci [ACK]
+2026-12-24T13:43 shipci-reviewer-a -> leader-shipci [DONE] review 波 task: Important 1 條，見 report（dk-ship:583 不要求審查的倉有人要求修改時 pr-merge 仍會合併）；累積 Minor 都可留
+2026-12-24T13:43 leader-shipci [ACK]
+2026-12-24T14:04 leader-shipci -> shipci-backend-ship [TASK] 重讀切片，多了 ⑦：.dkbo/README.md:116 的 pr-merge 條件補「有人最後一次表態是要求修改也 exit 3」，該檔已劃給你。現在就改；停掉你自己正在跑的完整測試，定稿後重跑一次再交件
+2026-12-24T14:29 shipci-backend-ship -> leader-shipci [DONE] 波 3 ①–⑦ 完成：完整測試 1318 綠 0 紅 0 skip。疑慮：審查只查最後 100 則，更早的要求修改會漏。詳見 state/backend-ship.report.md
+2026-12-24T14:29 leader-shipci [ACK]
+2026-12-24T14:35 shipci-reviewer-a -> leader-shipci [DONE] review 波 3: Important 0 條，見 report。①–⑦ 都符合，上輪 Important 1 已修好；新增 Minor 1 條可留（審查超過 100 則會漏看）。完整測試沒有重跑，真的 gh 沒驗過
+2026-12-24T14:35 leader-shipci [ACK]
