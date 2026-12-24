@@ -22,4 +22,4 @@
 | 2026-12-23 | 自動佇列與待決清單 | task | done | merged d5a768c |
 | 2026-12-23 | CI 在 Ubuntu 26 修綠 | task | done | merged 9ff3298 |
 | 2026-12-24 | PR 與 CI 後段 | task | done | merged 36a150f |
-| 2026-12-24 | 自動取名與遠端控制 | task | running | — |
+| 2026-12-24 | 自動取名與遠端控制 | task | done | merged 6bd870f |
