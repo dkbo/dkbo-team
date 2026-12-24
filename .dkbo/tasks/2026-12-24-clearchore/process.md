@@ -90,3 +90,5 @@
 2026-12-24T20:31 tab 2 wC:tB closed
 2026-12-24T20:31 commit 862e697 wave 1
 2026-12-24T20:32 review task skipped: 單波，波 1 審查即整枝評議
+2026-12-24T20:32 task-close merged ff9bd2b
+2026-12-24T20:32 task tab close scheduled wC:tA
