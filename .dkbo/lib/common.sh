@@ -129,6 +129,7 @@ dk_settings() { # load .dkbo/settings.env over the defaults; warn once per proce
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
   DK_LAYOUT="grid"
   DK_REPOS=""; DK_SETUP_CMD=""
+  DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
   if [ -f "$DK_ROOT/settings.env" ]; then
     # shellcheck disable=SC1091
@@ -137,7 +138,7 @@ dk_settings() { # load .dkbo/settings.env over the defaults; warn once per proce
     echo "dk: $DK_ROOT/settings.env missing; using defaults (run /dkbo-init)" >&2; DK_SETTINGS_WARNED=1
   fi
   export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
-  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD
+  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
   local v

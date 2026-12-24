@@ -5,7 +5,7 @@ teardown() { teardown_project; }
 @test "dk-leader opens a named leader pane" {
   run dk-leader pay "金流"; [ "$status" -eq 0 ]; [ "$output" = "leader-pay wC:p2" ]
   grep -q -- "--current --direction right --cwd $PROJECT --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1" "$HERDR_STUB_LOG"
-  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name dk/pay$' "$HERDR_STUB_LOG"
+  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
   grep -q 'dk-task-new pay "金流"' "$HERDR_STUB_LOG"
 }
 @test "dk-leader validates short name" { run dk-leader Pay x; [ "$status" -eq 1 ]; }
@@ -48,8 +48,8 @@ mk() { # 一個過了關卡①、還沒實體化的任務
   # worktree 與分支（原本在 05_task_new，0.10.0 起是 --run 的事）
   git -C "$PROJECT" worktree list --porcelain | grep -qx "worktree $WORKTREE_PATH"
   [ "$(git -C "$WORKTREE_PATH" rev-parse --abbrev-ref HEAD)" = dk/login ]
-  # 任務根 tab：開在人當下所在的 workspace（HERDR_WORKSPACE_ID，這裡與 DK_WORKSPACE 同為 wB），label 是分支名
-  grep -q "^tab create --workspace wB --cwd $PROJECT --label dk/login --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
+  # 任務根 tab：開在人當下所在的 workspace（HERDR_WORKSPACE_ID，這裡與 DK_WORKSPACE 同為 wB），label 是 tab 標題
+  grep -q "^tab create --workspace wB --cwd $PROJECT --label $(basename "$PROJECT")・使用者登入・準備中 --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
   refute_grep '^workspace create' "$HERDR_STUB_LOG"
   refute_grep '^workspace get' "$HERDR_STUB_LOG"
   refute_grep '^tab rename' "$HERDR_STUB_LOG"
@@ -62,7 +62,7 @@ mk() { # 一個過了關卡①、還沒實體化的任務
   grep -q "^DK_BASE=\"$base\"$" "$d/.task.env"
   # 交棒
   grep -q '^agent rename wB:p1 --clear$' "$HERDR_STUB_LOG"
-  grep -q "^agent start leader-login --kind claude --pane wB:p10 -- --model opus --effort medium --permission-mode auto --add-dir $PROJECT --name dk/login\$" "$HERDR_STUB_LOG"
+  grep -q "^agent start leader-login --kind claude --pane wB:p10 -- --model opus --effort medium --permission-mode auto --add-dir $PROJECT --name $(basename "$PROJECT")・使用者登入 --remote-control $(basename "$PROJECT")・使用者登入\$" "$HERDR_STUB_LOG"
   grep -q '^agent prompt leader-login .*--wait --until working' "$HERDR_STUB_LOG"
   [ "$(cat "$DK_ROOT/.sessions/wB:p10")" = "$(basename "$d")" ]
   [ ! -f "$DK_ROOT/.sessions/wB:p1" ]
@@ -112,7 +112,7 @@ mk() { # 一個過了關卡①、還沒實體化的任務
   mk
   run dk-leader login --run --kind codex; [ "$status" -eq 0 ]
   grep -q '^agent start leader-login --kind codex --pane wB:p10 -- ' "$HERDR_STUB_LOG"
-  refute_grep -- '--name dk/login' "$HERDR_STUB_LOG"
+  refute_grep -- '--name ' "$HERDR_STUB_LOG"
 }
 
 @test "--run 主 repo的 .dkbo/tasks/INDEX.md 已追蹤且已修改時仍要過（Important 1 回歸：本倉這種 .dkbo/ 進版控的專案）" {
@@ -379,11 +379,11 @@ S
   refute_grep -F '（--run 開在當下所在的 workspace）' "$d/process.md"
   refute_grep -qF '→' <<< "$output"
 }
-@test "DK_LAYOUT=tabs: the planning leader opens a plan/<short> tab instead of splitting" {
+@test "DK_LAYOUT=tabs: the planning leader opens a titled planning tab instead of splitting" {
   echo 'DK_LAYOUT="tabs"' >> "$DK_ROOT/settings.env"
   run dk-leader pay "金流"; [ "$status" -eq 0 ]; [ "$output" = "leader-pay wB:p10" ]
   refute_grep -q '^pane split' "$HERDR_STUB_LOG"
-  grep -q "^tab create --workspace wB --cwd $PROJECT --label plan/pay --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
+  grep -q "^tab create --workspace wB --cwd $PROJECT --label $(basename "$PROJECT")・金流・計畫中 --no-focus --env DK_ROOT=$DK_ROOT --env HERDR_ENV=1\$" "$HERDR_STUB_LOG"
 }
 
 @test "--run 不洗掉 --gate1 凍結的 DK_FINISH" {

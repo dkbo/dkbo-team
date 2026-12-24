@@ -72,12 +72,26 @@ fi
 if [ "$cmd" = pane ] && [ "$sub" = process-info ] && [ -f "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json" ]; then
   cat "${HERDR_STUB_RESPONSES:?}/pane_process-info.${4:-}.json"; exit 0
 fi
+# agent start 的參數逐個記下（一行一個）：主 log 用 $* 併成一行，看不出含空白的名字有沒有被拆開。
+if [ "$cmd" = agent ] && [ "$sub" = start ]; then printf '%s\n' "$@" > "${HERDR_STUB_RESPONSES:?}/.argv.agent_start"; fi
+# tab 的 label 逐 tab 記住：create 的 --label 與 rename 寫進去，get 讀出來。沒記過的 tab 照舊讀 tab_get.json。
+# 測試要演「人改了 tab 名」就直接寫 $HERDR_STUB_RESPONSES/.tab_label.<id>。
+stub_tab_label() { printf '%s' "$2" > "${HERDR_STUB_RESPONSES:?}/.tab_label.$1"; }
+stub_create_label() { local a prev=""; for a in "$@"; do if [ "$prev" = --label ]; then printf '%s' "$a"; return 0; fi; prev="$a"; done; }
+if [ "$cmd" = tab ] && [ "$sub" = rename ]; then stub_tab_label "${3:-}" "${*:4}"; fi
+if [ "$cmd" = tab ] && [ "$sub" = get ] && [ -f "${HERDR_STUB_RESPONSES:?}/.tab_label.${3:-}" ]; then
+  jq -nc --arg id "${3:-}" --rawfile l "${HERDR_STUB_RESPONSES:?}/.tab_label.$3" '{id:"cli:tab:get",result:{tab:{tab_id:$id,label:$l}}}'; exit 0
+fi
 # HERDR_STUB_TAB_SEQ=1：每次 tab create 回不同的 tab 與 pane（wB:t101／wB:p101 起跳）。預設每次都回
 # 同一組，佇列測試就分不出「關的是規劃 tab 還是任務 tab」。
 if [ "$cmd" = tab ] && [ "$sub" = create ] && [ -n "${HERDR_STUB_TAB_SEQ:-}" ]; then
   _s="${HERDR_STUB_RESPONSES:?}/.tab_seq"; echo x >> "$_s"; _i=$((100 + $(grep -c x "$_s")))
+  stub_tab_label "wB:t$_i" "$(stub_create_label "$@")"
   printf '{"id":"cli:tab:create","result":{"tab":{"tab_id":"wB:t%s"},"root_pane":{"pane_id":"wB:p%s","tab_id":"wB:t%s"}}}\n' "$_i" "$_i" "$_i"
   exit 0
 fi
 f="${HERDR_STUB_RESPONSES:?}/${key}.json"
+if [ "$cmd" = tab ] && [ "$sub" = create ] && [ -f "$f" ]; then
+  _t=$(jq -r '.result.tab.tab_id // empty' "$f" 2>/dev/null); [ -z "$_t" ] || stub_tab_label "$_t" "$(stub_create_label "$@")"
+fi
 if [ -f "$f" ]; then cat "$f"; else echo "{\"id\":\"cli:$cmd:$sub\",\"result\":{}}"; fi

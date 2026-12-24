@@ -5,7 +5,7 @@
 # dk-leader <short> "<display>" --queue <需求檔>  — dk-queue 的執行器用：一律開新 tab 起規劃領導。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-. "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"
+. "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
 dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
@@ -28,10 +28,21 @@ ltier=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= '$1=="L"{print $2}') 
 [ -n "$model" ]  || model="${ltier%%/*}"
 [ -n "$effort" ] || effort="${ltier##*/}"
 args=$(dk_kind_args "$kind" "$model/$effort")
-# CLI 那側的 session 顯示名，人在 session picker 與終端標題上看到的就是 dk/<short>（與 herdr 的
-# workspace／tab 無關，是 CLI 自己的命名，見下）。
-# claude 有 --name，codex 與 agy 沒有對應旗標，回空字串（契約：kinds/<kind>.sh 的 kind_session_args）。
-sess=$(kind_session_args "dk/$short")
+# CLI 參數用陣列組：標題含空白也只能是一個參數。kind_args 的輸出本來就是空白分隔的旗標字串，拆開即可。
+# session 標題是人在 session picker、終端標題與手機上看到的「產品・任務」，與 herdr 註冊名 leader-<短名>
+# 無關。claude 才有旗標，codex 與 agy 回空（契約：kinds/<kind>.sh 的 kind_session_args、kind_rc_args）。
+argv=(); read -r -a argv <<< "$args"
+kind_session_argv() { # NAME → kind_session_args 的旗標與整個名字，一行一個參數
+  local a; a=$(kind_session_args "$1")
+  [ -z "$a" ] || printf '%s\n' "${a%% *}" "$1"
+}
+add_args() { # FN NAME — FN 一行印一個參數，逐行接到 argv；kind 檔沒有這支（自訂的舊 kind）就不接
+  local a
+  declare -F "$1" >/dev/null || return 0
+  while IFS= read -r a; do argv+=("$a"); done < <("$1" "$2")
+}
+rc_on=0   # 這次的 CLI 有沒有真的帶 RC 旗標
+rc_hint() { [ "$rc_on" = 0 ] || echo "dk-leader: $1" >&2; }
 
 # --run 的 rollback、依賴鉤子與它們的狀態。定義在 if 外面：函式體在呼叫時才展開，而寫在
 # if 裡面會被 shellcheck 判成 unreachable（SC2317 —— 它看不出它會被叫到）。
@@ -164,17 +175,22 @@ if [ "$run" = 1 ]; then
       rname=$(dk_repos_names "$dir" | head -1)
       wt_path=$(dk_repo_field "$dir" "$rname" wt); base_sha=$(dk_repo_field "$dir" "$rname" base)
     fi
-    # 任務根 tab 只是一個「cwd 指向主樹、label 是分支名」的容器：領導必須站在主樹（.dkbo/ 在
+    # 任務根 tab 只是一個「cwd 指向主樹、label 是給人看的標題」的容器：領導必須站在主樹（.dkbo/ 在
     # 主樹，跑的也是主樹的腳本），員工 pane 照舊各自 --cwd。所以不用 herdr worktree create
     # （plan.md 決策①）。開在人當下所在的 workspace（上面選好的 ws：HERDR_WORKSPACE_ID，
     # 空才退回 DK_WORKSPACE）底下，不再開一個任務專屬 workspace（plan.md tasktab 決策）。
-    out=$(herdr tab create --workspace "$ws" --cwd "$DK_PROJECT_ROOT" --label "dk/$short" --no-focus \
+    label=$(dk_title_make "$dir" tab 準備中)   # handoff 行還沒寫，狀態直接給
+    out=$(herdr tab create --workspace "$ws" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
             --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
     new_tab=$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)
     root_pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
     [ -n "$new_tab" ] && [ -n "$root_pane" ] \
       || rb_die "herdr tab create 沒有回 tab_id／root_pane（herdr 版本不符？）：$out"
 
+    # 先記「這個 label 是 dkbo 設的」再寫 DK_TASK_TAB：守望一看到 tab id 就會來比對，順序反了會判成人改過
+    # 守望可能正在寫規劃 tab 那一列，要在鎖內寫；等不到鎖也得寫，沒有這一列才是真的會判錯
+    dk_title_locked "$(basename "$dir")" dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" \
+      || dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" || true
     env_written=1
     dk_env_set DK_TASK_TAB "$new_tab"; dk_env_set DK_ROOT_PANE "$root_pane"; dk_env_set DK_LEADER_PANE "$root_pane"
     dk_env_set DK_WORKTREE "$wt_path"; dk_env_set DK_BASE "$base_sha"
@@ -190,34 +206,43 @@ if [ "$run" = 1 ]; then
       || rb_die "herdr agent rename $caller --clear 失敗：leader-$short 這個名字還被佔著，執行領導起不來"
   fi
   # agent start 之後不再 rollback：pane 留著、印診斷（同現行 dk-leader 的失敗路徑）
-  # shellcheck disable=SC2086
-  herdr agent start "leader-$short" --kind "$kind" --pane "$DK_ROOT_PANE" -- $args $sess >/dev/null \
-    || dk_die "herdr agent start leader-$short 失敗（根 pane $DK_ROOT_PANE）"
+  title=$(dk_title_make "$dir" session); add_args kind_session_argv "$title"
+  if [ "$DK_RC" = 1 ]; then n=${#argv[@]}; add_args kind_rc_args "$title"; [ "${#argv[@]}" -eq "$n" ] || rc_on=1; fi
+  if ! herdr agent start "leader-$short" --kind "$kind" --pane "$DK_ROOT_PANE" -- "${argv[@]}" >/dev/null; then
+# herdr 要 agent 就緒才算成功，停在 RC 確認也會從這裡失敗；而 agent start 只能對 shell 提示字元下，
+    # 所以按過確認之後要先離開那個 claude 再重跑，不能直接重跑
+    rc_hint "這次開了 Remote Control，先看 pane ${DK_ROOT_PANE}：停在 RC 確認就在那裡按過，再離開 claude（/exit）回到 shell 提示字元，然後重跑 dk-leader $short --run（claude 還開著時不要重跑）；CLI 已經退出、或不支援 --remote-control，才把 $DK_ROOT/settings.env 改成 DK_RC=\"0\" 再重跑"
+    dk_die "herdr agent start leader-$short 失敗（根 pane $DK_ROOT_PANE）"
+  fi
   mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$DK_ROOT_PANE"
   if [ -n "$caller" ] && [ "$caller" != "$DK_ROOT_PANE" ]; then rm -f "$DK_ROOT/.sessions/$caller"; fi
   dk_process "handoff run-leader pane $DK_ROOT_PANE"
   if ! herdr agent prompt "leader-$short" "讀 .dkbo/LEADER.md 與 .dkbo/skills/run/SKILL.md，然後執行 dk-resume $(basename "$dir") 並開始跑波。" --wait --until working --timeout 15000 >/dev/null; then
     echo "dk-leader: first prompt to leader-$short failed or timed out; pane $DK_ROOT_PANE 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
+    rc_hint "這次開了 Remote Control，先看那個 pane：停在 RC 確認就在那裡按過，再重送提示；CLI 已經退出才把 $DK_ROOT/settings.env 改成 DK_RC=\"0\" 再重跑（pane 還活著時重跑 --run 會判成已交棒，不會用新設定重啟）"
     echo "leader-$short $DK_ROOT_PANE"; exit 1
   fi
   echo "leader-$short $DK_ROOT_PANE"; close_plan_tab; exit 0
 fi
 
+# 任務資料夾還沒建，標題直接用產品與顯示名組
+product=$(dk_title_product); label=$(dk_title_compose "$product" "$display" 計畫中)
+add_args kind_session_argv "$(dk_title_compose "$product" "$display")"
 if [ -n "$queue" ]; then   # 呼叫者是背景行程，沒有 pane 可以切
-  out=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "plan/$short" --no-focus \
+  out=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
           --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
   pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
+  dk_queue_set "$short" tablabel "$label"   # 守望第一次更新時當作上次設的值；先寫它再寫 tab id
   dk_queue_set "$short" tab "$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)"
   dk_queue_set "$short" pane "$pane"
 elif dk_tabs_mode; then
-  pane=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "plan/$short" --no-focus \
+  pane=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
            --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" | dk_json '.result.root_pane.pane_id // empty' || echo "")
 else
   pane=$(herdr pane split --current --direction right --cwd "$DK_PROJECT_ROOT" --no-focus --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" | dk_json '.result.pane.pane_id' || echo "")
 fi
 [ -n "$pane" ] || dk_die "pane split returned no pane_id"
-# shellcheck disable=SC2086
-herdr agent start "leader-$short" --kind "$kind" --pane "$pane" -- $args $sess >/dev/null
+herdr agent start "leader-$short" --kind "$kind" --pane "$pane" -- "${argv[@]}" >/dev/null
 prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" 並開始寫 brief。"
 [ -z "$queue" ] || prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" --from \"$queue\" 並開始寫 brief。這是佇列任務：照 plan 篇的「佇列任務」段一路做到交棒，不要停下來等人說開始。"
 # --until working：見 dk-spawn 的同一段註解。預設的 --wait 等的是「這一輪結束」，
