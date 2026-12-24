@@ -401,13 +401,14 @@ auto_declined() { # REASON —— 什麼都沒合、worktree 與分支都在、�
   refute_grep -q 'task-close in-tree' "$d/process.md"
   sed -n 2p "$d/report.md" | grep -q '^⚠ 未自動合併：in-tree 任務不支援自動合併'
 }
-@test "autofinish 退回②: 多 repo 任務，不再往下判" {
+@test "autofinish ②: 多 repo 任務不再因為多 repo 退回，其餘條件照判（wsrepo AC2 改寫）" {
   remk_multirepo; seed_branch_commits
   auto_fixture ""
   run dk-task-close --auto; [ "$status" -eq 6 ]
-  [[ "$output" == *"多 repo 任務暫不支援自動合併"* ]]
-  [[ "$output" != *"審查不是全 ok"* ]]; [[ "$output" != *"最後一次結波"* ]]
-  [ ! -e "$PROJECT/f.txt" ]
+  [[ "$output" != *"多 repo 任務暫不支援自動合併"* ]]
+  [[ "$output" == *"結案方式是等人"* ]]; [[ "$output" == *"shared: 沒有測試"* ]]
+  [[ "$output" == *"api: 最後一次結波之後還有 commit"* ]]   # 夾具只有主 repo 的結波行
+  [ ! -e "$PROJECT/f.txt" ]; [ ! -e "$REPO_API/f.txt" ]
 }
 @test "autofinish 退回③: 沒有 verdict" {
   auto_fixture; sed -i '/review 1 verdict/d' "$d/process.md"

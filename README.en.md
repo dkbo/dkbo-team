@@ -75,6 +75,17 @@ Role files live in `.dkbo/roles/<role>.md`. The frontmatter declares the kind an
 
 A kind maps an AI CLI to its flags, in `.dkbo/kinds/`: `claude` (opus / sonnet), `codex` (gpt-5.5), `agy` (gemini). Reviewers can be given a different kind from the implementers to get a genuine second opinion.
 
+## Product folders (one product, several repos)
+
+`dk-ws` keeps every product in a fixed place (root `DK_WS`, default `$HOME/ws`):
+
+```
+~/ws/<product>/          main repo (a small git repo): .dkbo/, README.md, .gitignore
+~/ws/<product>/<repo>/   independent repos (front end, back end, related services), ignored by the main repo
+```
+
+`dk-ws init shop` creates the product and `dk-ws add shop <source> --name web` puts a repo into it. A task spanning repos can use auto-merge too: everything is merged together only after every pre-check passes and every test is green (main repo last); a failure part-way stops and asks you, with no automatic rollback. Moving an existing folder, upgrading dkbo and creating the remote record repo each need your own sentence, and `dk-ws` never deletes your files. Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+
 ## Auto queue
 
 Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
@@ -116,6 +127,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; `remove`, `resume`, `stop` |
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
 | `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background; `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes |
+| `dk-ws` | Product folders `~/ws/<product>/<repo>`: `init` creates a product, `add <product> <source>` puts a repo in it, no argument lists them all, `check` reports problems, `upgrade "<your words>"` updates dkbo, `remote <product> "<your words>"` creates a private record repo (needs `gh`) |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
 | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side; the task watcher also refreshes the tab title on each pass |
 | `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |

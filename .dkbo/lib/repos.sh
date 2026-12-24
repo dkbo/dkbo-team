@@ -127,3 +127,24 @@ dk_repo_setup_cmd() { # NAME → 該 repo 的依賴鉤子：主 repo 讀 DK_SETU
   v="DK_SETUP_CMD_$n"
   printf '%s\n' "${!v:-}"
 }
+
+dk_repo_test_key() { # NAME → 該 repo 的測試指令鍵名：主 repo 是 DK_TEST_CMD，其餘 DK_TEST_CMD_<名>；名字不合法印空
+  local n="$1" main
+  main=$(dk_repos_parse | awk 'NR==1{print $1}')
+  if [ "$n" = "$main" ]; then echo DK_TEST_CMD; return 0; fi
+  [[ "$n" =~ $DK_REPO_NAME_RE ]] || return 0
+  echo "DK_TEST_CMD_$n"
+}
+dk_repo_test_cmd() { # NAME → 該 repo 自己的測試指令；沒設回空（不退回主 repo 的那一條）
+  local k; k=$(dk_repo_test_key "$1")
+  [ -n "$k" ] || return 0
+  printf '%s\n' "${!k:-}"
+}
+dk_repo_merge_sha() { # ROOT BRANCH → 把 BRANCH 合進 ROOT 目前分支的那個 merge commit（短 sha）；從 git 歷史查
+  # 找不到（人用快轉合的）就印分支 HEAD：它就是進了主分支的那個 commit。
+  local tip m
+  tip=$(git -C "$1" rev-parse "$2" 2>/dev/null) || return 1
+  m=$(git -C "$1" rev-list --first-parent --merges --parents HEAD 2>/dev/null \
+      | awk -v b="$tip" '!m { for (i = 3; i <= NF; i++) if ($i == b) m = $1 } END { print m }') || return 1
+  git -C "$1" rev-parse --short "${m:-$tip}"
+}

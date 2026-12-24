@@ -5,6 +5,8 @@
 #   `pr merge` 之後改報 MERGED。`pr create` 把標題與內文存成 pr-title、pr-body，PR 固定是 #7；有
 #   create.fail／merge.fail 就失敗，有 merge.queued 就收下但不合併。`pr merge` 真的在 $FAKE_REMOTE
 #   （bare repo）做一個 merge commit，--match-head-commit 對不上就拒絕，跟 GitHub 一樣。
+# 建倉：`repo create` 在 $FAKE_GITHUB/repos/<擁有者>/<名稱>.git 開一個 bare 倉；`repo view` 回 JSON，
+#   能見度是 $FAKE_GH_VISIBILITY（預設 PRIVATE）。`api user` 回 $FAKE_GH_LOGIN（預設 acme）。
 set -uo pipefail
 opt() { # 名字 參數… → 那個選項的值
   local want="$1"; shift
@@ -38,6 +40,15 @@ case "${1:-} ${2:-}" in
       && git -C "$t/c" -c user.name=gh -c user.email=gh@gh merge -q --no-ff -m "Merge pull request #7" "origin/$ref" \
       && git -C "$t/c" push -q origin HEAD:main; } >/dev/null 2>&1 || exit 1
     git -C "$t/c" rev-parse HEAD > "$D/merged";;
+  "api user") echo "${FAKE_GH_LOGIN:-acme}";;
+  "config get") echo "${FAKE_GH_PROTO:-https}";;
+  "repo create")
+    if [ -d "$D/repos/$3.git" ]; then echo "GraphQL: Name already exists on this account" >&2; exit 1; fi
+    git init -q --bare "$D/repos/$3.git"; echo "https://github.com/$3";;
+  "repo view")
+    if [ ! -d "$D/repos/$3.git" ]; then echo "GraphQL: Could not resolve to a Repository" >&2; exit 1; fi
+    e=true; [ -z "$(git --git-dir="$D/repos/$3.git" for-each-ref)" ] || e=false
+    printf '{"visibility":"%s","isEmpty":%s,"url":"https://github.com/%s","sshUrl":"git@github.com:%s.git"}\n' "${FAKE_GH_VISIBILITY:-PRIVATE}" "$e" "$3" "$3";;
   "api "*)
     shift; path=""; inc=0
     while [ $# -gt 0 ]; do

@@ -198,3 +198,19 @@ P
   grep -q 'DK_TEST_CMD_' "$f"
   grep -q 'pnpm install --frozen-lockfile --prefer-offline' "$f"
 }
+
+# ── 逐 repo 的測試指令與合併 sha（wsrepo AC1、AC3）──────────────────────────────
+@test "dk_repo_test_key／cmd: 主 repo 讀 DK_TEST_CMD，其餘讀自己的鍵，沒設回空、不退回主 repo 的" {
+  setup_multirepo; echo 'DK_TEST_CMD="make main"' >> "$DK_ROOT/settings.env"; dk_settings
+  [ "$(dk_repo_test_key main)" = DK_TEST_CMD ]; [ "$(dk_repo_test_cmd main)" = "make main" ]
+  [ "$(dk_repo_test_key api)" = DK_TEST_CMD_api ]; [ "$(dk_repo_test_cmd api)" = true ]
+  [ "$(dk_repo_test_key shared)" = DK_TEST_CMD_shared ]; [ -z "$(dk_repo_test_cmd shared)" ]
+  [ -z "$(dk_repo_test_key 'x/../y')" ]; [ -z "$(dk_repo_test_cmd 'x/../y')" ]
+}
+@test "dk_repo_merge_sha: 從歷史找出合進來的那個 merge commit，之後又有 commit 也找得到；快轉合的印分支 HEAD" {
+  git checkout -q -b side; git commit -q --allow-empty -m s; git checkout -q main
+  git merge -q --no-ff -m m side; want=$(git rev-parse --short HEAD); git commit -q --allow-empty -m later
+  [ "$(dk_repo_merge_sha "$PROJECT" side)" = "$want" ]
+  git checkout -q -b ff; git commit -q --allow-empty -m ff; git checkout -q main; git merge -q --ff-only ff
+  [ "$(dk_repo_merge_sha "$PROJECT" ff)" = "$(git rev-parse --short ff)" ]
+}
