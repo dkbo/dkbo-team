@@ -29,3 +29,5 @@
 | 2026-12-24 | clearchore reviewer-a Minor 14 | `dk-chore-close` 最後的真合併失敗但沒有衝突檔時（主樹的 `commit-msg` 鉤子拒絕 `chore: …`）仍報成 `merge conflict`、exit 3、叫員工解衝突，鉤子的錯誤訊息沒印出來；沒有合併、什麼都留著（實測，舊版就有） | 比照 `sync_main`：衝突檔清單是空的就印 git 原訊息、exit 1 |
 | 2026-12-24 | clearchore reviewer-a Minor 6 | 恢復 hook 的看板測試都把上限放寬到 20 秒，守望已死、`dk-resume` 要重新叫回守望時的耗時沒有測；超過 1.5 秒只是走退路（只印身分與規範） | 補一條守望已死時的耗時測試；常超時就讓看板先印、守望丟背景叫回 |
 | 2026-12-24 | clearchore 波 1 | 退回訊息排隊，在員工寫好 `state: done` 之後才送達時，`dk-watch` 把那個 done 當成上一輪的，不推「全員完成」、還誤報閒置（實際發生：state 19:41:41、送達 19:41:49）；可能與 shipci 波 1 那條同源（推測） | 送達時若 state 在訊息排隊之後已改寫成 `done`，就用排隊當下的 cksum 當基準，不用送達當下的 |
+| 2026-12-24 | wsrepo 波 1 | 同上一條的成因也發生在 reviewer：state 22:34:28 寫 `done`、排隊的 `[TASK]` 22:34:35 送達，20 分鐘後誤報 `[TIMEOUT]` 並把 claude 熔斷（只有任務層；實際發生） | 與 clearchore 波 1 那條一起修；reviewer 這邊還要避免誤熔斷 kind |
+| 2026-12-25 | wsrepo 整枝評議 Minor 1 | `.dkbo/README.md` 的 `dk-task-close` exit 3 那一列寫「一個 repo 都還沒合併」；多 repo 上次 exit 4 已合一部分、重跑又撞衝突時不成立（讀碼確認，程式訊息是對的） | 補半句「先前已合的會另外列出」 |
