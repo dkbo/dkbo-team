@@ -24,4 +24,4 @@
 | 2026-12-24 | PR 與 CI 後段 | task | done | merged 36a150f |
 | 2026-12-24 | 自動取名與遠端控制 | task | done | merged 6bd870f |
 | 2026-12-24 | 清對話自動恢復與雜務測試關卡 | task | done | merged ff9bd2b |
-| 2026-12-24 | 產品資料夾與多倉自動合併 | task | running | — |
+| 2026-12-24 | 產品資料夾與多倉自動合併 | task | done | merged dfa1bcb |

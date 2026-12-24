@@ -141,3 +141,5 @@
 2026-12-25T03:52 wave 2 耗時 203m（dev 170m、審查 143m）
 2026-12-25T03:52 tab 2 wC:tD closed
 2026-12-25T03:52 commit 76fd6d7 wave 2
+2026-12-25T03:52 task-close merged dfa1bcb
+2026-12-25T03:52 task tab close scheduled wC:tC
