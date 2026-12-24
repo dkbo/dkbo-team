@@ -1,0 +1,810 @@
+#!/usr/bin/env bash
+# dk-boss start｜resume [--interval <秒>] [--grant-min <分>] [--queue-interval <秒>]   ｜ stop
+# dk-boss status [--json]   ｜ pending
+# dk-boss answer "<產品>-<N><代號> …"  ｜ grant <產品>-<N> "<人的原話>"  ｜ drop <產品>-<N> "<原因>"
+# dk-boss order "<人的原話>"            ｜ add <單> <產品> <短名> "<顯示名>" --from <需求檔>  ｜ go <單>
+# dk-boss next <題> "<人的原話>"        ｜ remove <題>
+# dk-boss enroll <產品> "<人的原話>"    ｜ unenroll <產品>
+# dk-boss run <產品> <dk-指令> [參數…]  ｜ upgrade "<人的原話>"
+# BOSS 層：看 $DK_WS（預設 ~/ws）底下所有產品，照人的順序派題，全機同時只跑 BOSS_MAX 個任務。
+# 退出碼：0 成功／1 執行失敗／2 用法或驗證不過（run、upgrade 照傳）。
+#
+# 狀態全在 $DK_WS/.boss/state/（只有這支腳本寫）：boss.json（單、題、入列、還沒送出的叫醒）、requests/（需求檔）、
+# source（BOSS 用的 dkbo）、sched.pid／sched.stop／sched.opts／sched.beat／sched.log、boss.lock、wake.lock。
+# 題：draft → queued → running ⇄ held（→ granted → running）→ merged｜stopped｜dropped。
+# 進度、待決、佇列一律問產品自己的 .dkbo/bin/*；「在跑的任務」沒有現成指令，讀各產品的 process.md 與佇列狀態檔。
+# 人的原話與產品印的字都是任意字串：只經 jq --arg 與引號內的參數傳，不 eval、不 source。
+# shellcheck disable=SC2016,SC2030,SC2031  # 單引號裡的 $x 是 jq 變數；DK_AGENT 只在子 shell 裡設是刻意的
+set -euo pipefail
+# 一律用自己所在的那份 .dkbo/，不用繼承來的 DK_ROOT（同 dk-ws）
+SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+export DK_ROOT="$SRC"; unset DK_PROJECT_ROOT DK_TASK_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+. "$SRC/lib/common.sh"
+
+PRODUCT_RE='^[a-z][a-z0-9-]{0,30}$'; SHORT_RE='^[a-z][a-z0-9-]{0,11}$'; ITEM_RE='^[0-9]{1,6}\.[0-9]{1,6}$'
+bad() { echo "dk-boss: $*" >&2; exit 2; }
+fail() { echo "dk-boss: $*" >&2; exit 1; }
+usage() { sed -n '2,8s/^# //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+
+WS="${DK_WS:-$HOME/ws}"; WS="${WS%/}"
+case "$WS" in /*) ;; *) WS="$PWD/$WS";; esac
+if [ -d "$WS" ]; then WS=$(cd "$WS" && pwd -P); fi
+case "$WS" in *[[:space:]]*) bad "ws 根 $WS 含空白";; esac
+export DK_WS="$WS"
+H="$WS/.boss"; ST="$H/state"; DB="$ST/boss.json"; slog="$ST/sched.log"
+pidf="$ST/sched.pid"; stopf="$ST/sched.stop"; optf="$ST/sched.opts"
+
+# ── 產品 ──────────────────────────────────────────────────────────────────────
+products() { local d; for d in "$WS"/*/.dkbo; do [ -d "$d" ] || continue; d="${d%/.dkbo}"; d="${d##*/}"; if [[ "$d" =~ $PRODUCT_RE ]]; then echo "$d"; fi; done; }
+is_product() { [[ "$1" =~ $PRODUCT_RE ]] && [ -d "$WS/$1/.dkbo" ]; }
+need_product() { is_product "$1" || bad "沒有產品「$1」（$WS 底下；dk-ws list 看有哪些）"; }
+clean() ( # 目錄 DK_AGENT值 指令… — 乾淨環境：繼承的 DK_* 全清掉。只讀的呼叫帶 boss-view，產品的佇列才不會順便對帳寫檔
+  d="$1"; a="$2"; shift 2
+  for v in ${!DK_@}; do unset "$v"; done
+  if [ -n "$a" ]; then export DK_AGENT="$a"; fi
+  # 鎖與 bats 的 fd 不能跟著產品的背景行程活下去
+  cd "$d" && exec "$@" 3>&- 7>&- 8>&- 9>&-
+)
+pbin() { # 產品 DK_AGENT值 dk-指令 參數…
+  local p="$1" a="$2" c="$3"; shift 3
+  [ -x "$WS/$p/.dkbo/bin/$c" ] || { echo "$p 的 dkbo 沒有 $c" >&2; return 1; }
+  clean "$WS/$p" "$a" "$WS/$p/.dkbo/bin/$c" "$@"
+}
+setting() ( # 產品 鍵 → 值；在乾淨的子 shell 讀，它印什麼也不管
+  f="$WS/$1/.dkbo/settings.env"; k="$2"
+  for v in ${!DK_@}; do unset "$v"; done
+  set +eu; set -f
+  # shellcheck disable=SC1090
+  if [ -f "$f" ]; then . "$f" >/dev/null 2>&1 </dev/null; fi
+  printf '%s' "${!k:-}"
+)
+task_dir() { compgen -G "$WS/$1/.dkbo/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$2" | tail -1 || true; }   # 產品 短名
+qfile() { cat "$WS/$1/.dkbo/.sessions/queue/$2/$3" 2>/dev/null || true; }   # 產品 短名 鍵 — 只讀
+
+queue_json() { # 產品 DK_AGENT值 → {alive, items:[{short, display, state, why}]}；讀不到或看不懂回非零
+  local out
+  out=$(pbin "$1" "$2" dk-queue list 2>/dev/null </dev/null) || return 1
+  jq -Rnc '[inputs] | if (.[0] // "" | startswith("執行器：")) then . else error("shape") end
+    | {alive: (.[0] | startswith("執行器：在跑")), n: (.[1:] | map(select(. != "佇列是空的")) | length),
+       items: [.[1:][] | capture("^[0-9]+\\. (?<short>[a-z][a-z0-9-]*)「(?<display>.*?)」 (?<state>queued|running|held|merged|stopped) — (?<why>.*)$")]}
+    | if .n == (.items | length) then del(.n) else error("shape") end' 2>/dev/null <<< "$out"
+}
+pend_json() { # 產品 → [{n, kind, opts, lines}]，照它 dk-pending 的輸出；讀不到或看不懂回非零
+  local out
+  out=$(pbin "$1" boss-view dk-pending list 2>/dev/null </dev/null) || return 1
+  jq -Rnc 'reduce (inputs | select(. != "沒有待決事項")) as $l ([];
+      if ($l | test("^[0-9]+\\. \\[")) then . + [{n: ($l | split(".")[0] | tonumber), kind: "choice", opts: [], lines: [$l]}]
+      elif length == 0 or ($l | startswith("   ") | not) then error("shape")
+      else .[-1].lines += [$l]
+        | if $l == "   需要授權：請用一句話講明同意什麼" then .[-1].kind = "auth"
+          elif ($l | test("^   [A-E](（建議）| )")) then .[-1].opts += [$l[3:4]] else . end end)' 2>/dev/null <<< "$out"
+}
+facts() { # 產品 → 每個任務一行「短名 種類」，照資料夾日期。只比對欄位，自由文字行（ruling 之類）提到同樣的字不算
+  local f; local -a fs=()
+  for f in "$WS/$1"/.dkbo/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*/process.md; do if [ -f "$f" ]; then fs+=("$f"); fi; done
+  [ "${#fs[@]}" -gt 0 ] || return 0
+  awk '
+    function out() { if (s != "") print s, (fin != "" ? fin : (dec ? "declined" : (run ? "active" : (k == "" ? "planning" : k)))) }
+    FNR == 1 { out(); s = FILENAME; sub(/\/process\.md$/, "", s); sub(/^.*\//, "", s); s = substr(s, 12); fin = ""; dec = 0; run = 0; k = "" }
+    $2 == "task-close" && ($3 == "merged" || $3 == "in-tree") { fin = "merged"; next }
+    $2 == "task-close" && $3 == "abandoned:" { if (fin == "") fin = "abandoned"; next }
+    $2 == "auto-declined:" || $2 == "merge-conflict" || ($2 == "task-close" && $3 ~ /^(merge-failed|local-changes)/) { dec = 1; next }
+    $2 == "wave-open" && $3 ~ /^[0-9]+$/ { run = 1; dec = 0; next }
+    $2 == "handoff" && $3 == "run-leader" { run = 1; next }
+    $2 == "gate1-held:" { k = "held"; next }
+    $2 == "gate1" && $3 == "approved" && NF == 3 { k = "approved" }
+    END { out() }' "${fs[@]}"
+}
+leader_gone() { # 產品 短名 — 0＝確定不在：註冊名與 pane 都明確回 agent_not_found（查的順序同 dk-queue）。查詢失敗、查不清楚都當作還在
+  local d t out
+  d=$(task_dir "$1" "$2"); t=$(sed -n 's/^DK_LEADER_PANE="\(.*\)"$/\1/p' "$d/.task.env" 2>/dev/null | tail -n 1) || t=""
+  [ -n "$t" ] || t=$(qfile "$1" "$2" pane)
+  [ -n "$t" ] || return 1
+  for t in "leader-$2" "$t"; do
+    if out=$(herdr agent get "$t" 2>&1 </dev/null 3>&- 7>&- 8>&-); then return 1; fi
+    case "$out" in *agent_not_found*) ;; *) return 1;; esac
+  done
+}
+busy_tasks() { # → 占名額的任務「產品/短名」，一行一個。BOSS 派的題停住或撤掉之後，領導確定不在才放掉名額；每次都重查
+  local k over
+  over=$(jqdb -r '[.items[] | select(.accepted)] | group_by([.product, .short])[]
+    | select(all(.[]; .state == "stopped" or .state == "dropped")) | "\(.[0].product)/\(.[0].short)"')
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    case $'\n'"$over"$'\n' in *$'\n'"$k"$'\n'*) if leader_gone "${k%%/*}" "${k#*/}"; then continue; fi;; esac
+    echo "$k"
+  done <<< "$(active_tasks)"
+}
+HOLDING="領導還在跑、占著名額，要到該產品結案、放棄或領導退出才會放掉"
+is_holding() { # 題 — 這一題（已停住或撤掉）的任務還占著名額
+  local k busy; k="$(iget "$1" product)/$(iget "$1" short)"
+  [ "$(iget "$1" accepted)" = true ] || return 1
+  busy=$(busy_tasks); case $'\n'"$busy"$'\n' in *$'\n'"$k"$'\n'*) return 0;; esac
+  return 1
+}
+active_tasks() { # → 只看檔案的「在跑」：已交棒未結案的、佇列在跑的、已派或已放行的題。退回等人的不算
+  local p f s
+  { for p in $(products); do
+      facts "$p" | awk -v p="$p" '{ print "T", p, $1, $2 }'
+      for f in "$WS/$p"/.dkbo/.sessions/queue/*/state; do
+        if [ -f "$f" ]; then s="${f%/state}"; echo "Q $p ${s##*/} $(cat "$f" 2>/dev/null || true)"; fi
+      done
+    done
+    jqdb -r '.items[] | select(.state == "running") | "B \(.product) \(.short)"'
+  } | awk '
+    { k = $2 "/" $3 }
+    $1 == "T" { last[k] = $4; if ($4 == "active") on[k] = 1 }
+    $1 == "Q" && $4 == "running" && last[k] !~ /^(merged|abandoned|declined|held)$/ { on[k] = 1 }
+    $1 == "Q" && $4 == "held" && last[k] == "approved" { on[k] = 1 }
+    $1 == "B" { on[k] = 1 }
+    END { for (k in on) print k }' | LC_ALL=C sort
+}
+after_grant() { # 產品 短名 N → 「granted|dropped|- 放行之後的新行數」。送不到、守望、待決自己的行不算有人接手
+  local d; d=$(task_dir "$1" "$2")
+  [ -n "$d" ] && [ -f "$d/process.md" ] || { echo "- 0"; return 0; }
+  awk -v n="$3:" '
+    $2 == "pending-grant" && $3 == n { r = "granted"; c = 0; next }
+    $2 == "pending-drop" && $3 == n { r = "dropped"; next }
+    $2 ~ /^(undelivered|watch|events|pending-.*)$/ { next }
+    r == "granted" { c++ }
+    END { print (r == "" ? "-" : r), c + 0 }' "$d/process.md"
+}
+
+# ── 狀態檔 ─────────────────────────────────────────────────────────────────────
+EMPTY='{"orders":[],"items":[],"products":{},"told":[],"outbox":[],"prio":0,"done_told":false}'
+OKEY='def okey: [-(.prio // 0), .order, .seq]; '   # 執行順序：next 過的在前（最後 next 的最前），其餘照單與加入先後
+db() { if [ -s "$DB" ]; then cat "$DB"; else echo "$EMPTY"; fi; }
+jqdb() { db | jq "$@"; }
+upd() { # [jq 參數…] FILTER — 要在鎖內；寫旁邊再改名，讀的人不用拿鎖
+  local t="$DB.tmp.$$"
+  db | jq -c "$@" > "$t" && [ -s "$t" ] && mv "$t" "$DB"
+}
+iget() { jqdb -r --arg i "$1" --arg k "$2" '.items[] | select(.id == $i) | .[$k] // ""'; }   # 題 鍵
+iset() { # 題 JQ物件 [jq 參數…]
+  local i="$1" o="$2"; shift 2
+  upd --arg i "$i" "$@" "(.items[] | select(.id == \$i)) |= (. + $o)"
+}
+note() { echo "$(dk_now) $*" >> "$slog"; }
+lock() { # 整個行程（或子 shell）結束才放。等不到鎖就 exit 1，不照舊往下走：兩邊一起派會超過名額。
+  # 沒有 flock 的機器（例如 macOS 預設）完全不上鎖：指令與排程器同時改 boss.json 可能互相蓋掉
+  mkdir -p "$ST/requests"; exec 8>"$ST/boss.lock"
+  command -v flock >/dev/null 2>&1 || return 0
+  flock -w 120 8 || fail "等不到 $ST/boss.lock（別的 dk-boss 還在做事），稍後再試"
+}
+one_line() { printf '%s' "$1" | tr '\r\n\t' '   '; }
+printable() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }   # 產品的字可能夾終端機控制碼
+
+check_words() { # 人的原話，規則同 dk-pending grant
+  local text len bare
+  [ -n "${1//[[:space:]]/}" ] || bad "要帶人的原話，不得為空"
+  case "$1" in *$'\n'*|*$'\r'*) bad "原話不得含換行";; --*) bad "原話不得以 -- 開頭（dk-queue start 會當成旗標）";; esac
+  text=$(jq -rn --arg s "$1" '$s | sub("^[\\s　]+"; "") | sub("[\\s　]+$"; "")')
+  len=$(jq -rn --arg s "$text" '$s | length')   # 數字元不數位元組
+  [ "$len" -ge 4 ] || bad "要一句講明同意什麼的話（至少 4 個字）"
+  bare="${text//[[:space:]]/}"; bare="${bare//,/}"; bare="${bare//，/}"; bare="${bare//、/}"
+  [[ ! "$bare" =~ ^([0-9]+[A-Za-z])+$ ]] || bad "授權不收代號，要人親口的一句話"
+}
+boss_max() { # boss.env 的 BOSS_MAX，只當資料讀；讀不到或不是正整數就是 1
+  local v=""
+  if [ -f "$H/boss.env" ]; then v=$(sed -n 's/^BOSS_MAX="\{0,1\}\([^"#[:space:]]*\).*/\1/p' "$H/boss.env" | tail -n 1); fi
+  if [[ "$v" =~ ^[1-9][0-9]?$ ]]; then echo "$v"; else echo 1; fi
+}
+
+# ── 要告訴 BOSS 的事：先進 outbox，送到才拿掉 ──────────────────────────────────────────
+push() { upd --arg k "$1" --arg v "$2" '.outbox |= (if any(.[]; .k == $k and .v == $v) then . else . + [{k: $k, v: $v}] end)'; }   # 種類 內容
+tell_pend() { # 產品 N — 每個待決項只說一次
+  upd --arg x "$1-$2" 'if (.told | index($x)) then . else .told += [$x] | .outbox += [{k: "pend", v: $x}] end'
+}
+trouble() { upd --arg x "err:$1" 'if (.told | index($x)) then . else .told += [$x] | .outbox += [{k: "err", v: $x[4:]}] end'; }   # 「產品 的 指令」：兩個指令分開記，一個好了不會把另一個的記號清掉
+trouble_over() { upd --arg x "err:$1" 'if (.told | index($x)) then .told -= [$x] else . end'; }
+COMPOSE='def cut: if length > 8 then (.[:8] | join("、")) + "…共 \(length) 件" else join("、") end;
+  def ids($k): [.[] | select(.k == $k) | .v];
+  [ (ids("pend") | select(length > 0) | "新待決 " + cut), (ids("held") | select(length > 0) | "停在關卡① " + cut),
+    (ids("stop") | select(length > 0) | "停住 " + cut), (ids("err") | select(length > 0) | "讀不到 " + cut),
+    (ids("done") | select(length > 0) | "全部有結果：" + .[-1]) ] | join("；")'
+
+# ── 題的狀態跟著產品走 ───────────────────────────────────────────────────────────────
+to_state() { # 題 狀態 原因 — 清掉暫時的欄位
+  iset "$1" '{state: $s, reason: $r, phase: null, miss: 0, sent_n: null, sent_at: null, grant: null}' --arg s "$2" --arg r "$(one_line "$3")"
+  note "$2 $1：$(one_line "$3")"
+}
+to_stopped() { # 題 原因
+  local n
+  to_state "$1" stopped "$2"; push stop "$1"
+  # 產品替停住的項目建的待決項跟這件事是同一件：一起說，不要下一輪再叫一次
+  if [ "$(iget "$1" accepted)" = true ]; then
+    n=$(qfile "$(iget "$1" product)" "$(iget "$1" short)" pend)
+    if [[ "$n" =~ ^[0-9]+$ ]]; then tell_pend "$(iget "$1" product)" "$n"; fi
+    # 這句不存進 reason：領導之後會退出，看板每次重查再補上
+    if is_holding "$1"; then note "stopped $1：$HOLDING"; fi
+  fi
+}
+released() { # 題 N — 放行已經到產品那邊：從這一刻起占名額
+  iset "$1" '{state: "running", reason: "放行已送出，等它接手", grant: null, miss: 0, sent_n: $n, sent_at: $t}' --argjson n "$2" --argjson t "$(date +%s)"
+  note "running $1：放行已送出（待決 $2）"
+}
+send_start() { # 題 — 已經排進產品的佇列：叫它開始。只帶這張單的原話
+  local id="$1" p short words out; local -a flags=()
+  p=$(iget "$id" product); short=$(iget "$id" short)
+  words=$(jqdb -r --arg i "$id" '(.items[] | select(.id == $i) | .order) as $o | .orders[] | select(.n == $o) | .words')
+  [ -z "$qiv" ] || flags=(--interval "$qiv")
+  if out=$(pbin "$p" "" dk-queue start "$words" ${flags[@]+"${flags[@]}"} 2>&1 </dev/null); then
+    iset "$id" '{phase: null, miss: 0, reason: "規劃或執行中"}'; note "running $id：派給 $p/$short"; return 0
+  fi
+  # 沒開始：把剛排進去的收回來，免得以後被別的 start 一起涵蓋
+  if pbin "$p" "" dk-queue remove "$short" >/dev/null 2>&1 </dev/null; then iset "$id" '{accepted: false}'; fi
+  to_stopped "$id" "派工失敗：$out"
+}
+send_item() { # 題 — 只送這一題
+  local id="$1" p short qj others out
+  p=$(iget "$id" product); short=$(iget "$id" short)
+  if ! qj=$(queue_json "$p" ""); then to_stopped "$id" "派工失敗：讀不到 $p 的 dk-queue"; return 0; fi
+  others=$(jq -r '[.items[] | select(.state == "queued" and .why != "等前面的做完") | .short] | join("、")' <<< "$qj")
+  if [ -n "$others" ]; then to_stopped "$id" "沒有送：$p 的佇列有別的還沒說開始的項目（$others），一送會連它一起開始"; return 0; fi
+  # 先記下再動手：死在半路，下一個排程器看 phase 接著做，不會重派
+  iset "$id" '{state: "running", accepted: true, phase: "sending", reason: "派工中"}'
+  if ! out=$(pbin "$p" "" dk-queue add "$short" "$(iget "$id" display)" --from "$ST/requests/$id.md" 2>&1 </dev/null); then
+    iset "$id" '{accepted: false}'; to_stopped "$id" "派工失敗：$out"; return 0
+  fi
+  send_start "$id"
+}
+send_grant() { # 題 N 原話 — 回傳產品的退出碼；不成就退回原本的狀態。呼叫端要接住非零
+  local id="$1" rc=0 was
+  was=$(jqdb -c --arg i "$id" '.items[] | select(.id == $i) | {state, reason, grant}')
+  released "$id" "$2"   # 先占名額再送：死在中間會變成「沒有人接手」，不會多派一個
+  pbin "$(iget "$id" product)" "" dk-pending grant "$2" "$3" </dev/null || rc=$?
+  if [ "$rc" != 0 ]; then iset "$id" '($w + {sent_n: null, sent_at: null})' --argjson w "$was"; note "放行沒有送成：$id（rc $rc）"; fi
+  return "$rc"
+}
+sync_held() { # 題 狀態 產品 短名 — 產品的佇列說它停在關卡①
+  local id="$1" st="$2" p="$3" short="$4" hp r c sn sat
+  [ "$st" != stopped ] || return 0
+  hp=$(qfile "$p" "$short" hpend); [[ "$hp" =~ ^[0-9]+$ ]] || hp=""
+  sn=$(iget "$id" sent_n); r=-; c=0
+  if [ -n "$hp" ]; then read -r r c <<< "$(after_grant "$p" "$short" "$hp")"; fi
+  if [ "$r" = dropped ]; then to_state "$id" dropped "在 $p 撤回了（待決 $hp）"; return 0; fi
+  if [ "$r" = granted ] || { [ -n "$hp" ] && [ "$sn" = "$hp" ]; }; then
+    # 人直接在產品放行也走這裡：存著還沒送的那句丟掉
+    if [ "$st" != running ] || [ "$sn" != "$hp" ]; then released "$id" "$hp"; return 0; fi
+    sat=$(iget "$id" sent_at)
+    if [ "$c" = 0 ] && [ $(($(date +%s) - ${sat:-0})) -ge "$gsec" ]; then to_stopped "$id" "放行已送出但沒有人接手（待決 $hp）"; fi
+    return 0
+  fi
+  [ "$st" = running ] || return 0
+  to_state "$id" held "$(jq -r --arg s "$short" '.items[] | select(.short == $s) | .why' <<< "$qj")"
+  if [ -n "$hp" ]; then tell_pend "$p" "$hp"; else push held "$id"; fi
+}
+sync_item() { # 題 — 用 $qj（產品的佇列）與 $fx（facts）
+  local id="$1" p short st phase qs why kind miss
+  p=$(iget "$id" product); short=$(iget "$id" short); st=$(iget "$id" state); phase=$(iget "$id" phase)
+  qs=$(jq -r --arg s "$short" '.items[] | select(.short == $s) | .state' <<< "$qj")
+  why=$(jq -r --arg s "$short" '.items[] | select(.short == $s) | .why' <<< "$qj")
+  kind=$(awk -v s="$short" '$1 == s { k = $2 } END { print k }' <<< "$fx")
+  if [ "$phase" = sending ]; then   # 上一個排程器死在派工途中
+    if [ -z "$qs" ]; then iset "$id" '{state: "queued", accepted: false, phase: null, reason: ""}'; note "派到一半，重來：$id"; return 0; fi
+    if [ "$qs" = queued ] && [ "$why" != "等前面的做完" ]; then send_start "$id"; return 0; fi
+    iset "$id" '{phase: null}'
+  fi
+  if [ "$qs" = merged ] || [ "$kind" = merged ]; then to_state "$id" merged "${why:-合併了}"; return 0; fi
+  case "$qs" in
+    "") [ "$st" = stopped ] || to_state "$id" dropped "$([ "$kind" = abandoned ] && echo "任務在 $p 放棄了" || echo "在 $p 的佇列被移除了")";;
+    stopped) [ "$st" = stopped ] || to_stopped "$id" "$why";;
+    held) sync_held "$id" "$st" "$p" "$short";;
+    running) if [ "$st" != running ] || [ -n "$(iget "$id" sent_n)" ]; then to_state "$id" running "$why"; fi
+      [ "$(jq .alive <<< "$qj")" = true ] || wake_runner "$p" >/dev/null;;
+    queued) # 派了但它的執行器還沒取：執行器死了就叫它接著跑
+      if [ "$(jq .alive <<< "$qj")" = true ]; then iset "$id" '{miss: 0}'; return 0; fi
+      why=$(wake_runner "$p"); miss=$(iget "$id" miss); miss=$((${miss:-0} + 1)); iset "$id" '{miss: $m}' --argjson m "$miss"
+      if [ "$miss" -ge 3 ]; then to_stopped "$id" "$p 的佇列沒有接著跑：$why"; fi;;
+  esac
+}
+wake_runner() { local -a flags=(); [ -z "$qiv" ] || flags=(--interval "$qiv"); pbin "$1" "" dk-queue resume ${flags[@]+"${flags[@]}"} 2>&1 </dev/null || true; }   # 產品
+sync_product() { # 產品 — 讓它的佇列對帳一次，再把題的狀態跟上；讀不到就記一筆，下一輪再說
+  local id ids qj fx
+  ids=$(jqdb -r --arg p "$1" '.items[] | select(.product == $p and .accepted and (.state == "running" or .state == "held" or .state == "granted" or .state == "stopped")) | .id')
+  [ -n "$ids" ] || return 0
+  if ! qj=$(queue_json "$1" ""); then trouble "$1 的 dk-queue"; return 0; fi
+  trouble_over "$1 的 dk-queue"
+  fx=$(facts "$1")
+  for id in $ids; do sync_item "$id"; done
+}
+
+# ── 排程器的一輪（整輪在鎖內，每件事的結果都先落檔）────────────────────────────────────────
+scan_pending() { # 產品 — 新的未決項記進 outbox；已經決定、還沒送出去的拿掉
+  local pj
+  [ -x "$WS/$1/.dkbo/bin/dk-pending" ] || return 0   # 太舊沒有這個指令：status 會寫，不算排程器出錯
+  if ! pj=$(pend_json "$1"); then trouble "$1 的 dk-pending"; return 0; fi
+  trouble_over "$1 的 dk-pending"
+  upd --arg p "$1" --argjson ns "$(jq -c '[.[].n]' <<< "$pj")" '
+    ($ns | map("\($p)-\(.)")) as $open
+    | .outbox |= map(select(.k != "pend" or ((.v | sub("-[0-9]+$"; "")) != $p) or (.v as $v | $open | index($v))))
+    | ($open - .told) as $new | .told += $new | .outbox += ($new | map({k: "pend", v: .}))'
+}
+dispatch() { # 有空位就送一件；送了（不論成敗）把 did 設成 1
+  local id n words miss
+  [ "$(busy_tasks | grep -c . || true)" -lt "$(boss_max)" ] || return 0
+  id=$(jqdb -r "$OKEY"'[.items[] | select(.state == "granted")] | sort_by(okey) | .[0].id // empty')
+  if [ -n "$id" ]; then
+    n=$(jqdb -r --arg i "$id" '.items[] | select(.id == $i) | .grant.n'); words=$(jqdb -r --arg i "$id" '.items[] | select(.id == $i) | .grant.words')
+    miss=$(iget "$id" miss); miss=$((${miss:-0} + 1))
+    if send_grant "$id" "$n" "$words" >/dev/null 2>>"$slog"; then did=1; return 0; fi
+    iset "$id" '{miss: $m}' --argjson m "$miss"
+    if [ "$miss" -ge 3 ]; then to_stopped "$id" "放行送不進產品（待決 $n），看 $slog"; fi
+    return 0
+  fi
+  # 同產品有停住的題就等它；同產品已有題在跑也不送：它自己的佇列一次只跑一項，送了只是占名額
+  id=$(jqdb -r "$OKEY"'.products as $en | [.items[] | select(.state == "stopped" or .state == "running") | .product] as $no
+    | [.items[] | select(.state == "queued" and ($en[.product].on // false) and (.product as $p | $no | index($p) | not))] | sort_by(okey) | .[0].id // empty')
+  [ -n "$id" ] || return 0
+  send_item "$id"; did=1
+}
+tick() {
+  local p did=1 res new
+  for p in $(products); do scan_pending "$p"; done   # 先看待決再對帳：停住的題與它的待決項才會在同一輪
+  for p in $(products); do sync_product "$p"; done
+  while [ "$did" = 1 ]; do did=0; dispatch; done
+  # go 過的題全部有結果才說一次；又有題動起來就重新算
+  res=$(jqdb -r '[.items[] | select(.went)] | if length == 0 or any(.[]; .state != "merged" and .state != "stopped" and .state != "dropped") then ""
+    else "合併 \(map(select(.state == "merged")) | length)、停住 \(map(select(.state == "stopped")) | length)、撤掉 \(map(select(.state == "dropped")) | length)" end')
+  if [ -z "$res" ]; then upd '.done_told = false | .outbox |= map(select(.k != "done"))'
+  elif [ "$(jqdb .done_told)" != true ]; then push "done" "$res"; upd '.done_told = true'; note "全部有結果：$res"; fi
+  new=$(jqdb -r '[.outbox[] | select(.nt | not)] | if length == 0 then "" else '"$COMPOSE"' end')
+  if [ -n "$new" ]; then
+    upd '.outbox |= map(.nt = true)'
+    herdr notification show "dkbo BOSS" --body "$new" --sound request >/dev/null 2>&1 </dev/null 3>&- 8>&- || true
+  fi
+}
+
+# ── 排程器：背景行程，零 token ───────────────────────────────────────────────────────
+iv=""; gmin=""; qiv=""; gsec=900
+parse_opts() {
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    [[ "$2" =~ ^[0-9]{1,6}(\.[0-9]{1,3})?$ && "$2" =~ [1-9] ]] || bad "$1 要是大於 0 的數字：$2"
+    case "$1" in --interval) iv="$2";; --grant-min) gmin="$2";; --queue-interval) qiv="$2";; *) usage;; esac
+    shift 2
+  done
+}
+load_opts() { # 沒給的旗標用上次的，再沒有就用預設
+  local a="" b="" c=""
+  if [ -f "$optf" ]; then read -r a b c < "$optf" || true; fi
+  iv="${iv:-${a:-30}}"; gmin="${gmin:-${b:-15}}"; [ -n "$qiv" ] || qiv="${c#-}"
+  gsec=$(awk -v m="$gmin" 'BEGIN { s = int(m * 60); print (s < 1 ? 1 : s) }')
+}
+save_opts() { echo "$iv $gmin ${qiv:--}" > "$optf.tmp.$$" && mv "$optf.tmp.$$" "$optf"; }
+sched_pid() { # → 活著的排程器 pid；沒有回非零。比命令列（含 ws 路徑）而不是 kill -0：pid 會被回收
+  local p a
+  p=$(cat "$pidf" 2>/dev/null) || return 1
+  [[ "$p" =~ ^[0-9]+$ ]] && a=$(ps -ww -p "$p" -o args= 2>/dev/null) || return 1
+  case "$a" in *"dk-boss --scheduler $WS") echo "$p";; *) return 1;; esac
+}
+start_sched() { # DKBO — 脫離呼叫者的 session：關掉那個 pane 送的 HUP 打不到它
+  local l=nohup i=0 p a
+  # 跑的是別份 dkbo 的（剛換來源）：先等它退出，不能當成「已在跑」，也不能刪掉給它的停止旗標
+  if p=$(sched_pid); then
+    a=$(ps -ww -p "$p" -o args= 2>/dev/null || true)
+    case "$a" in *"$1/bin/dk-boss --scheduler $WS") ;; *) stop_sched || fail "舊的排程器（pid $p）還在收尾，稍後再跑一次";; esac
+  fi
+  lock; rm -f "$stopf"
+  if p=$(sched_pid); then load_opts; save_opts; exec 8>&-; echo "排程器已在跑（pid $p）"; return 0; fi
+  load_opts; save_opts
+  if command -v setsid >/dev/null 2>&1; then l=setsid; fi
+  ( for v in ${!DK_@}; do unset "$v"; done; export DK_WS="$WS"; cd "$H"
+    exec "$l" "$1/bin/dk-boss" --scheduler "$WS" </dev/null >>"$slog" 2>&1 3>&- 8>&- ) &
+  p=$!; echo "$p" > "$pidf"
+  while [ "$i" -lt 30 ] && ! sched_pid >/dev/null; do sleep 0.1; i=$((i + 1)); done
+  exec 8>&-
+  sched_pid >/dev/null || fail "排程器沒起來，看 $slog"
+  echo "排程器已在背景啟動（pid $p，log：$slog）"
+}
+stop_sched() { # → 0 停了（或本來就沒跑）、1 還在收尾
+  local i=0
+  if ! sched_pid >/dev/null; then rm -f "$stopf"; return 0; fi
+  : > "$stopf"
+  while [ "$i" -lt "${BOSS_STOP_TRIES:-100}" ]; do if ! sched_pid >/dev/null; then return 0; fi; sleep 0.1; i=$((i + 1)); done
+  return 1
+}
+waker() { # 背景：等 BOSS 閒下來再送一則；同時只有一個，送到才從 outbox 拿掉
+  local out text
+  exec 7>"$ST/wake.lock"
+  if command -v flock >/dev/null 2>&1; then flock -n 7 || return 0; fi
+  out=$(jqdb -c '.outbox | map({k, v})'); [ "$out" != "[]" ] || return 0
+  text="[BOSS] $(jq -r "$COMPOSE" <<< "$out")。跑 dk-boss status 與 dk-boss pending 看內容"
+  boss_wake "$text" || return 0
+  lock; upd --slurpfile s <(printf '%s\n' "$out") '.outbox |= map(select({k, v} as $x | $s[0] | index([$x]) | not))'
+  note "叫醒 BOSS：$text"
+}
+nap() { # SEC — 長間隔切成一秒一段，stop 才不必等滿一輪
+  local i=0
+  if ! [[ "$1" =~ ^[0-9]+$ ]]; then sleep "$1"; return 0; fi
+  while [ "$i" -lt "$1" ] && [ ! -f "$stopf" ]; do sleep 1; i=$((i + 1)); done
+}
+# shellcheck disable=SC2317,SC2329  # 只經 trap EXIT 呼叫
+sched_exit() { # RC — 正常結束時 pid 檔已經拿掉；還在就是中途死的
+  [ "$(cat "$pidf" 2>/dev/null || true)" = "$$" ] || return 0
+  rm -f "$pidf"; note "排程器中斷（rc $1）；dk-boss resume 接著跑"
+  herdr notification show "dkbo BOSS" --body "排程器中斷了，dk-boss resume 接著跑" --sound request >/dev/null 2>&1 </dev/null || true
+}
+scheduler() {
+  local rc wp="" told=0
+  trap 'sched_exit $?' EXIT; trap 'exit 143' TERM; trap 'exit 130' INT
+  ( lock )   # 等 start 寫完 pid 檔放鎖
+  [ "$(cat "$pidf" 2>/dev/null || true)" = "$$" ] || { echo "dk-boss: --scheduler 是內部用的，請用 start 或 resume" >&2; exit 2; }
+  note "排程器啟動（pid $$）"
+  while [ -d "$ST" ]; do
+    [ "$(cat "$pidf" 2>/dev/null || true)" = "$$" ] || { note "排程器 $$ 已被取代，退出"; exit 0; }
+    if [ -f "$stopf" ]; then rm -f "$stopf" "$pidf"; note "排程器依 stop 退出"; exit 0; fi
+    iv=""; gmin=""; qiv=""; load_opts
+    # 一輪在子 shell 裡：出錯只賠這一輪。放在 if 或 || 後面會讓裡面的 set -e 失效
+    set +e; ( set -e; lock; tick ); rc=$?; set -e
+    if [ "$rc" = 0 ]; then told=0
+    elif [ "$told" = 0 ]; then
+      note "這一輪出錯（rc $rc）"   # 狀態檔可能就是壞的，不經 outbox
+      herdr notification show "dkbo BOSS" --body "排程器出錯，看 $slog" --sound request >/dev/null 2>&1 </dev/null || true
+      if boss_wake "[BOSS] 排程器出錯（rc $rc），看 $slog 的最後幾行"; then told=1; fi
+    fi
+    if [ "$rc" = 0 ] && [ "$(jqdb '.outbox | length')" != 0 ] && ! { [ -n "$wp" ] && kill -0 "$wp" 2>/dev/null; }; then
+      waker </dev/null >/dev/null 2>>"$slog" 3>&- & wp=$!
+    fi
+    : > "$ST/sched.beat"   # 心跳：最後一輪什麼時候做完
+    nap "$iv"
+  done
+}
+load_seat() { [ -f "$SRC/lib/boss-seat.sh" ] || fail "這份 dkbo 沒有 lib/boss-seat.sh"; . "$SRC/lib/boss-seat.sh"; }
+need_herdr() { [ "${HERDR_ENV:-}" = 1 ] || bad "要在 herdr 裡執行"; dk_herdr_check; }
+
+cmd_start() {
+  local rec use rc=0
+  parse_opts "$@"; need_herdr
+  [ -d "$WS" ] || bad "沒有 $WS；先用 dk-ws init <產品> 建第一個產品"
+  load_seat; boss_home >/dev/null || exit $?
+  mkdir -p "$ST/requests"
+  rec=$(cat "$ST/source" 2>/dev/null || true); use="$rec"
+  if [ -z "$rec" ]; then use="$SRC"
+  elif [ "$rec" != "$SRC" ]; then
+    if [ ! -x "$rec/bin/dk-boss" ] || ! boss_seat_alive; then use="$SRC"; echo "BOSS 用的 dkbo 換成 $SRC（原本是 $rec）"; fi
+  fi
+  [ "$use" = "$rec" ] || { echo "$use" > "$ST/source.tmp.$$" && mv "$ST/source.tmp.$$" "$ST/source"; }
+  boss_seat_start "$use" || rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  start_sched "$use"
+}
+cmd_resume() {
+  local use
+  parse_opts "$@"; need_herdr
+  use=$(cat "$ST/source" 2>/dev/null || true)
+  [ -n "$use" ] || bad "BOSS 還沒開過；先跑 dk-boss start"
+  [ -x "$use/bin/dk-boss" ] || bad "BOSS 用的 dkbo 不見了（$use）；從現在這份跑 dk-boss start"
+  start_sched "$use"
+}
+cmd_stop() {
+  [ $# -eq 0 ] || usage
+  if ! sched_pid >/dev/null; then rm -f "$stopf"; echo "排程器沒在跑"; return 0; fi
+  if stop_sched; then echo "排程器停了；BOSS 的 tab 與正在跑的任務都不動。dk-boss resume 接著派"
+  else echo "已請排程器停下，它做完手上這一輪就退出"; fi
+}
+
+# ── 看板 ───────────────────────────────────────────────────────────────────────
+problem_count() { # 產品 → dk-ws check 的問題數；讀不到回非零
+  local out rc=0
+  out=$(clean "$WS" "" env DK_WS="$WS" "$SRC/bin/dk-ws" check "$1" 2>/dev/null </dev/null) || rc=$?
+  case "$rc" in 0) echo 0;; 3) grep -c . <<< "$out";; *) return 1;; esac
+}
+# 會隨任務與題數變大的 JSON 一律走 stdin 或 --slurpfile：Linux 單一命令列參數上限是 128KB
+product_json() { # 產品 → 一行 JSON；讀不到的欄位是 null，原因在 errors
+  local p="$1" s="" q="" n="" c="" t short w titles='{}'; local -a err=()
+  if s=$(pbin "$p" boss-view dk-status --json 2>/dev/null </dev/null) && s=$(jq -ce 'if (.tasks | type) == "array"
+      and all(.tasks[]; has("short") and has("display") and has("status") and has("closed_at") and has("close_result")) then .tasks else error("shape") end' 2>/dev/null <<< "$s"); then
+    while IFS= read -r short; do
+      [ -n "$short" ] || continue
+      if t=$(pbin "$p" boss-view dk-title "$short" 2>/dev/null </dev/null) && [[ "$t" == "tab："*"・"* ]]; then t="${t%%$'\n'*}"; w="${t##*・}"
+      else w="狀態讀不到"; fi
+      titles=$(jq -c --arg k "$short" --arg v "$w" '.[$k] = $v' <<< "$titles")
+    done <<< "$(jq -r '.[] | select(.closed_at == null and (.status == "planning" or .status == "running")) | .short' <<< "$s")"
+  else s=null; err+=("進度（dk-status）"); fi
+  q=$(queue_json "$p" boss-view) || { q=null; err+=("佇列（dk-queue）"); }
+  n=$(pend_json "$p") && n=$(jq length <<< "$n") || { n=null; err+=("待決（dk-pending）"); }
+  c=$(problem_count "$p") || { c=null; err+=("檢查（dk-ws check）"); }
+  jq -nc --arg p "$p" --arg d "$(setting "$p" DK_PRODUCT)" --argjson n "$n" --argjson c "$c" --argjson t "$titles" \
+    --argjson en "$(jqdb -c --arg p "$p" '.products[$p].on // false')" \
+    'input as $s | input as $q | {product: $p, display: (if $d == "" then $p else $d end), enrolled: $en,
+      tasks: (if $s == null then null else [$s[] | select(.closed_at == null and (.status == "planning" or .status == "running")) | {short, display: (.display // .short), status: $t[.short]}] end),
+      queued: (if $q == null then null else [$q.items[] | select(.state == "queued") | {short, display, why}] end),
+      recent: (if $s == null then null else ([$s[] | select(.closed_at != null)] | sort_by(.closed_at) | reverse | .[:3] | map({short, display: (.display // .short), closed_at, result: .close_result})) end),
+      pending: $n, problems: $c, errors: $ARGS.positional}' --args ${err[@]+"${err[@]}"} <<< "$s"$'\n'"$q"
+}
+board() { # → 一行 JSON
+  local p pid=null
+  if pid=$(sched_pid); then :; else pid=null; fi
+  for p in $(products); do product_json "$p"; done | jq -sc --arg ws "$WS" --arg hold "$HOLDING" --slurpfile dbs <(db) --argjson pid "$pid" --argjson max "$(boss_max)" --arg busy "$(busy_tasks)" "$OKEY"'
+    $dbs[0] as $db | ($busy | split("\n") | map(select(. != ""))) as $on
+    | def holding: .accepted and (.state == "stopped" or .state == "dropped") and ("\(.product)/\(.short)" as $k | $on | index($k));
+    # 還有題沒結果的單，加上最近兩張
+    ([$db.items[] | select(.state != "merged" and .state != "dropped") | .order] + [$db.orders[-2:][].n] | unique) as $show
+    | {ws: $ws, products: ., orders: [$db.orders[] | select(.n as $n | $show | index($n))],
+       items: ([$db.items[] | select(.order as $o | $show | index($o))] | sort_by(okey) | map(if holding then .reason = "\(.reason // "")；\($hold)" else . end | {id, order, product, short, display, state, reason})),
+       scheduler: {running: ($pid != null), pid: $pid, max: $max, busy: $on, holding: [$db.items[] | select(holding) | {id, state, task: "\(.product)/\(.short)"}], unsent: ($db.outbox | length)}}'
+}
+cmd_status() {
+  local j
+  case "$#:${1:-}" in 0:|1:--json) ;; *) usage;; esac
+  j=$(board)
+  if [ $# -eq 1 ]; then printf '%s\n' "$j"; return 0; fi
+  jq -r '
+    (if (.products | length) == 0 then "沒有產品（\(.ws)）" else .products[] |
+      "【\(.product)】\(.display)\(if .enrolled then "" else "（沒入列，不派工）" end)　待決 \(.pending // "？")、check \(.problems // "？") 個問題",
+      ((.tasks // [])[] | "  任務 \(.short)「\(.display)」 \(.status)"),
+      ((.queued // [])[] | "  排隊 \(.short)「\(.display)」 \(.why)"),
+      ((.recent // [])[] | "  結案 \(.short)「\(.display)」 \(.closed_at) \(.result)"),
+      (if (.errors | length) > 0 then "  讀不到：\(.errors | join("、"))——dkbo 太舊或指令壞了" else empty end) end),
+    "【單】",
+    (.items as $i | if (.orders | length) == 0 then "  還沒有單" else .orders[] | "  單 \(.n)「\(.words)」\(if .go then "" else "（還沒 go）" end)" end),
+    (if (.items | length) > 0 then "題（照執行順序）：" else empty end),
+    (.items[] | "  \(.id) \(.product)/\(.short)「\(.display)」 \(.state)\(if (.reason // "") == "" then "" else " — \(.reason)" end)"),
+    (.scheduler | "排程器：\(if .running then "在跑（pid \(.pid)）" else "沒在跑（dk-boss resume）" end)；在跑的任務 \(.busy | length)/\(.max)\(if (.busy | length) > 0 then "：" + (.busy | join("、")) else "" end)\(.holding | map("；\(.task)（題 \(.id) 已 \(.state)）的'"$HOLDING"'") | join(""))\(if .unsent > 0 then "；\(.unsent) 件事還沒告訴 BOSS" else "" end)")' <<< "$j" | printable
+}
+cmd_pending() {
+  local p pj d out
+  [ $# -eq 0 ] || usage
+  out=$(for p in $(products); do
+    if ! pj=$(pend_json "$p"); then echo "【$p】讀不到待決（dk-pending）——dkbo 太舊或指令壞了"; continue; fi
+    [ "$pj" != "[]" ] || continue
+    d=$(setting "$p" DK_PRODUCT); echo "【$p】$(one_line "${d:-$p}")"
+    jq -r --arg p "$p" --argjson g "$(jqdb -c --arg p "$p" '[.items[] | select(.product == $p and .state == "granted") | .grant.n]')" '
+      .[] | "\($p)-\(.lines[0])", .lines[1:][], (if (.n as $n | $g | index($n)) then "   → 放行已記下，有空位就送出" else empty end)' <<< "$pj"
+  done)
+  printf '%s\n' "${out:-沒有待決事項}" | printable
+}
+
+# ── 決定 ───────────────────────────────────────────────────────────────────────
+cmd_answer() {
+  local input tok p code n why pj ps=" " seen=" " errs="" picks="" sent="" unsent="" list out; local -a toks=()
+  input="$*"; input="${input//,/ }"; input="${input//，/ }"; input="${input//、/ }"; input="${input//$'\n'/ }"
+  read -r -a toks <<< "$input" || true
+  [ "${#toks[@]}" -gt 0 ] || usage
+  for tok in "${toks[@]}"; do
+    # 貪婪比對：用最後一個 - 切，產品名自己可以有 - 與數字
+    if ! [[ "$tok" =~ ^(.+)-([0-9]{1,9})([A-Za-z])$ ]]; then errs="$errs看不懂「$tok」（要像 shop-1A）"$'\n'; continue; fi
+    p="${BASH_REMATCH[1]}"; n=$((10#${BASH_REMATCH[2]})); code=$(printf '%s' "${BASH_REMATCH[3]}" | tr '[:lower:]' '[:upper:]')
+    if ! is_product "$p"; then errs="$errs$tok：沒有產品「$p」"$'\n'; continue; fi
+    case "$seen" in *" $p-$n "*) errs="$errs$p-$n 在同一批出現兩次"$'\n'; continue;; esac
+    seen="$seen$p-$n "
+    if ! pj=$(pend_json "$p"); then errs="$errs$tok：讀不到 $p 的待決"$'\n'; continue; fi
+    why=$(jq -r --argjson n "$n" --arg c "$code" '(map(select(.n == $n)) | .[0]) as $i | if $i == null then "missing"
+      elif $i.kind == "auth" then "auth" elif ($i.opts | index($c)) then "ok" else "nooption" end' <<< "$pj")
+    case "$why" in
+      missing) errs="$errs$p-$n 不存在或已經決定過"$'\n';;
+      auth) errs="$errs$p-$n 是授權項，不收代號：dk-boss grant $p-$n \"<人的原話>\""$'\n';;
+      nooption) errs="$errs$p-$n 沒有選項 $code"$'\n';;
+      *) picks="$picks$p $n$code"$'\n'; case "$ps" in *" $p "*) ;; *) ps="$ps$p ";; esac;;
+    esac
+  done
+  if [ -n "$errs" ]; then printf '%s' "$errs" >&2; bad "整批沒有送"; fi
+  for p in $ps; do
+    list=$(awk -v p="$p" '$1 == p { printf "%s%s", s, $2; s = " " }' <<< "$picks")
+    if out=$(pbin "$p" "" dk-pending answer "$list" 2>&1 </dev/null); then sent="$sent $p-${list// / $p-}"
+    else unsent="$unsent $p-${list// / $p-}"; fi
+    printf '%s\n' "$out" | sed "s/^/$p：/" | printable
+  done
+  [ -z "$sent" ] || echo "已送：${sent# }"
+  [ -z "$unsent" ] || { echo "沒送：${unsent# }"; exit 1; }
+}
+parse_ref() { # <產品>-<N> → p、n
+  [[ "$1" =~ ^(.+)-([0-9]{1,9})$ ]] || bad "看不懂「$1」（要像 shop-1）"
+  p="${BASH_REMATCH[1]}"; n=$((10#${BASH_REMATCH[2]})); need_product "$p"
+}
+item_waiting() { # 產品 N 狀態 → 停在這條關卡①待決項的題
+  local id
+  for id in $(jqdb -r --arg p "$1" --arg s "$3" '.items[] | select(.product == $p and .state == $s) | .id'); do
+    if [ "$(qfile "$1" "$(iget "$id" short)" hpend)" = "$2" ]; then echo "$id"; return 0; fi
+  done
+}
+pass_rc() { [ "$1" = 0 ] || { [ "$1" = 2 ] && exit 2; exit 1; }; }   # 產品說驗證不過就照傳，其他都是執行失敗
+cmd_grant() {
+  local p n pj kind id rc=0
+  [ $# -eq 2 ] || usage
+  parse_ref "$1"; check_words "$2"
+  lock; load_opts; sync_product "$p"
+  if [ -n "$(jqdb -r --arg p "$p" --argjson n "$n" '.items[] | select(.product == $p and .state == "granted" and .grant.n == $n) | .id')" ]; then bad "$1 已經記下放行了，等空位就送；要收回用 dk-boss drop $1 \"<原因>\""; fi
+  pj=$(pend_json "$p") || fail "讀不到 $p 的待決"
+  kind=$(jq -r --argjson n "$n" '.[] | select(.n == $n) | .kind' <<< "$pj")
+  case "$kind" in "") bad "$1 不存在或已經決定過";; auth) ;; *) bad "$1 不是授權項，用 dk-boss answer";; esac
+  id=$(item_waiting "$p" "$n" held)
+  if [ -z "$id" ]; then pbin "$p" "" dk-pending grant "$n" "$2" </dev/null || rc=$?; pass_rc "$rc"; return 0; fi
+  if [ "$(busy_tasks | grep -c . || true)" -ge "$(boss_max)" ]; then
+    iset "$id" '{state: "granted", miss: 0, reason: "人已放行，等空位", grant: {n: $n, words: $w}}' --argjson n "$n" --arg w "$2"
+    note "granted $id（待決 $n）"
+    echo "已記下，等目前的做完就開始（$id）"
+    sched_pid >/dev/null || echo "排程器沒在跑：dk-boss resume 之後才會送"
+    return 0
+  fi
+  send_grant "$id" "$n" "$2" || rc=$?
+  pass_rc "$rc"
+}
+cmd_drop() {
+  local p n id rc=0
+  [ $# -eq 2 ] || usage
+  parse_ref "$1"; [ -n "${2//[[:space:]]/}" ] || bad "要帶原因"
+  lock; load_opts; sync_product "$p"
+  id=$(jqdb -r --arg p "$p" --argjson n "$n" '.items[] | select(.product == $p and .state == "granted" and .grant.n == $n) | .id')
+  if [ -n "$id" ]; then
+    to_state "$id" held "放行收回了：$2"
+    echo "已收回 $1 的放行，產品沒有收到（$id 回到 held）；整題不做就再 drop 一次"; return 0
+  fi
+  id=$(item_waiting "$p" "$n" held)
+  pbin "$p" "" dk-pending drop "$n" "$2" </dev/null || rc=$?
+  pass_rc "$rc"
+  [ -z "$id" ] || to_state "$id" dropped "人撤掉了：$2"
+}
+
+# ── 單與題 ─────────────────────────────────────────────────────────────────────
+need_item() { [[ "$1" =~ $ITEM_RE ]] && [ -n "$(iget "$1" id)" ] || bad "沒有這一題：「$1」（要像 3.2，dk-boss status 看清單）"; }
+need_order() { [[ "$1" =~ ^[1-9][0-9]{0,5}$ ]] && [ "$(jqdb --argjson n "$1" 'any(.orders[]; .n == $n)')" = true ] || bad "沒有這張單：「$1」"; }
+cmd_order() {
+  local n
+  [ $# -eq 1 ] || usage
+  check_words "$1"; [ -d "$WS" ] || bad "沒有 $WS；先用 dk-ws init <產品> 建第一個產品"
+  lock; n=$(jqdb '(.orders | map(.n) | max // 0) + 1')
+  upd --argjson n "$n" --arg w "$1" --arg at "$(dk_now)" '.orders += [{n: $n, words: $w, at: $at, go: null}]'
+  note "order $n：$1"; echo "$n"
+}
+cmd_add() {
+  local o="${1:-}" p="${2:-}" short="${3:-}" display="${4:-}" seq id
+  [ $# -eq 6 ] && [ "$5" = --from ] || usage
+  need_product "$p"
+  [[ "$short" =~ $SHORT_RE ]] || bad "短名要是小寫英文開頭、≤12 字的 a-z 0-9 -：'$short'"
+  [ -n "${display//[[:space:]]/}" ] || bad "顯示名不得為空"
+  [[ "$display" != *[\"\$\`\\]* && "$display" != *$'\n'* && "$display" != *$'\r'* ]] || bad "顯示名不得含 \" \$ \` 反斜線或換行"
+  [ -f "$6" ] && [ -r "$6" ] && [ -s "$6" ] || bad "讀不到需求檔或它是空的：$6"
+  lock; need_order "$o"
+  [ "$(jqdb --arg p "$p" '.products[$p].on // false')" = true ] || bad "$p 還沒入列，不能派工：人同意後 dk-boss enroll $p \"<人的原話>\""
+  [ -x "$WS/$p/.dkbo/bin/dk-queue" ] || bad "$p 的 dkbo 沒有 dk-queue，先更新（dk-boss upgrade）"
+  [ -z "$(jqdb -r --arg p "$p" --arg s "$short" '.items[] | select(.product == $p and .short == $s and .state != "merged" and .state != "dropped") | .id')" ] || bad "$p 已經有一題叫 $short"
+  [ ! -d "$WS/$p/.dkbo/.sessions/queue/$short" ] || bad "$short 已在 $p 的佇列裡"
+  [ -z "$(task_dir "$p" "$short")" ] || bad "短名 $short 在 $p 已有任務，換一個"
+  seq=$(jqdb --argjson o "$o" '([.items[] | select(.order == $o) | .seq] | max // 0) + 1'); id="$o.$seq"
+  cp "$6" "$ST/requests/$id.md" || fail "存不了需求檔"
+  upd --arg id "$id" --argjson o "$o" --argjson s "$seq" --arg p "$p" --arg sh "$short" --arg d "$display" --arg at "$(dk_now)" \
+    '.items += [{id: $id, order: $o, seq: $s, product: $p, short: $sh, display: $d, state: "draft", reason: "還沒 go", at: $at, accepted: false}]'
+  note "draft $id：$p/$short"; echo "$id"
+  [ "$(jqdb --argjson o "$o" '.orders[] | select(.n == $o) | .go')" = null ] || echo "單 $o 已經 go 過，這一題不會被派；要做就另開一張單"
+}
+cmd_go() {
+  local n
+  [ $# -eq 1 ] || usage
+  lock; need_order "$1"
+  [ "$(jqdb --argjson o "$1" '.orders[] | select(.n == $o) | .go')" = null ] || bad "單 $1 已經 go 過；之後加的題要另開一張單"
+  n=$(jqdb --argjson o "$1" '[.items[] | select(.order == $o and .state == "draft")] | length')
+  [ "$n" -gt 0 ] || bad "單 $1 還沒有題（dk-boss add）"
+  upd --argjson o "$1" --arg at "$(dk_now)" '(.orders[] | select(.n == $o)).go = $at
+    | (.items[] | select(.order == $o and .state == "draft")) |= (. + {state: "queued", reason: "", went: true})'
+  note "go $1（$n 題）"; echo "單 $1 開始排：$n 題"
+  sched_pid >/dev/null || echo "排程器沒在跑：dk-boss resume（或 start）之後才會派"
+}
+cmd_next() {
+  local st
+  [ $# -eq 2 ] || usage
+  check_words "$2"; lock; need_item "$1"; st=$(iget "$1" state)
+  [ "$st" = queued ] || bad "$1 是 $st，只有 queued 能排到最前"
+  upd --arg i "$1" --arg w "$2" '(.prio + 1) as $n | .prio = $n | (.items[] | select(.id == $i)) |= (. + {prio: $n, next_words: $w})'
+  note "next $1：$2"; echo "$1 排到最前（不打斷正在跑的）"
+}
+cmd_remove() {
+  local st p out rc=0
+  [ $# -eq 1 ] || usage
+  lock; load_opts; need_item "$1"; p=$(iget "$1" product)
+  if is_product "$p"; then sync_product "$p"; fi
+  st=$(iget "$1" state)
+  case "$st" in draft|queued|held|stopped) ;; *) bad "$1 是 $st，不能移除（只能移除 draft、queued、held、stopped）";; esac
+  # accepted 才動產品的佇列：沒送成的題，產品裡同名的項目是別人的
+  if [ "$(iget "$1" accepted)" = true ] && is_product "$p"; then
+    out=$(pbin "$p" "" dk-queue remove "$(iget "$1" short)" 2>&1 </dev/null) || rc=$?
+    printf '%s\n' "$out" | sed "s/^/$p：/" | printable
+    pass_rc "$rc"
+  fi
+  to_state "$1" dropped "人移除了（原本 $st）"; echo "已移除 $1（原本 $st；任務、分支與 worktree 都沒動）"
+  if is_holding "$1"; then echo "$1 的$HOLDING"; fi
+}
+
+# ── 入列：唯一會改產品檔的地方，只改 settings.env 的兩個鍵 ──────────────────────────────────
+SF=.dkbo/settings.env
+has_key() { grep -Eq "^$2=" "$1"; }   # 檔 鍵
+edit_key() { # 檔 鍵 [值] — 換掉最後一行 KEY="…"（行尾註解留著），沒有就附加；不給值＝刪掉那一行
+  local tmp="$ST/edit.$$" rc=0
+  K="$2" V="${3-}" awk -v del="$([ $# -ge 3 ] && echo 0 || echo 1)" '
+    { l[NR] = $0; if (index($0, ENVIRON["K"] "=") == 1) at = NR }
+    END { k = ENVIRON["K"]; new = k "=\"" ENVIRON["V"] "\""
+      if (del) { for (i = 1; i <= NR; i++) if (i != at) print l[i]; exit }
+      if (at && match(l[at], /[=]"[^"]*"/) == length(k) + 1) l[at] = new substr(l[at], RSTART + RLENGTH)
+      else if (at) l[at] = new
+      else l[++NR] = new
+      for (i = 1; i <= NR; i++) print l[i] }' "$1" > "$tmp" && cat "$tmp" > "$1" || rc=1
+  rm -f "${tmp:?}"; return "$rc"
+}
+settings_ready() { # 產品 — 能不能只 commit settings.env
+  local d="$WS/$1"
+  [ "$(git -C "$d" rev-parse --show-toplevel 2>/dev/null || true)" = "$(cd "$d" && pwd -P)" ] || bad "$d 不是 git 倉的根"
+  [ -n "$(git -C "$d" ls-files -- "$SF")" ] || bad "$1 的 $SF 沒有進版控"
+  [ -z "$(git -C "$d" status --porcelain -- "$SF")" ] || bad "$1 的 $SF 有還沒 commit 的改動，先處理完；沒有動它"
+  git -C "$d" symbolic-ref -q HEAD >/dev/null || bad "$1 的主 repo 是 detached HEAD"
+}
+commit_settings() { # 產品 備份檔 主旨 — 沒變就不 commit；失敗還原、exit 1
+  local d="$WS/$1"
+  if cmp -s "$2" "$d/$SF"; then return 0; fi
+  if git -C "$d" commit -q -m "$3" -- "$SF" </dev/null >&2 8>&-; then return 0; fi
+  cat "$2" > "$d/$SF"; git -C "$d" reset -q -- "$SF" 2>/dev/null || true
+  fail "$1 的主 repo commit 失敗，$SF 已還原"
+}
+cmd_enroll() {
+  local p f bak hold="" line rec
+  [ $# -eq 2 ] || usage
+  p="$1"; need_product "$p"; check_words "$2"; lock
+  if [ "$(jqdb --arg p "$p" '.products[$p].on // false')" = true ]; then echo "$p 已經入列"; return 0; fi
+  settings_ready "$p"; f="$WS/$p/$SF"; bak="$ST/settings.bak.$$"; cp "$f" "$bak"
+  if ! has_key "$f" DK_GATE1_HOLD; then
+    for line in "$WS/$p/.dkbo" "$SRC"; do
+      [ -n "$hold" ] || hold=$(awk '/^DK_GATE1_HOLD="/ { l = $0 } END { print l }' "$line/templates/seed/settings.seed.env" 2>/dev/null) || hold=""
+    done
+    [ -n "$hold" ] || fail "找不到 DK_GATE1_HOLD 的預設值"
+  fi
+  # 原值先落檔再改：改到一半死掉，再跑一次也還記得入列前是什麼（on 還是 false，不會派工）
+  rec=$(jq -nc --arg a "$(setting "$p" DK_GATE1_AUTO)" --argjson had "$(has_key "$f" DK_GATE1_AUTO && echo true || echo false)" --arg h "$hold" '{auto: (if $had then $a else null end), hold: $h}')
+  upd --arg p "$p" --argjson r "$rec" '.products[$p] |= (. // ($r + {on: false}))'
+  edit_key "$f" DK_GATE1_AUTO 1 || { cat "$bak" > "$f"; fail "寫不進 $f"; }
+  [ -z "$hold" ] || printf '%s\n' "$hold" >> "$f"
+  if [ "$(setting "$p" DK_GATE1_AUTO)" != 1 ]; then cat "$bak" > "$f"; fail "改了 DK_GATE1_AUTO 卻沒生效（後面有別的行蓋掉？），已還原"; fi
+  commit_settings "$p" "$bak" "dk-boss enroll: $p"; rm -f "$bak"
+  upd --arg p "$p" --arg w "$2" --arg at "$(dk_now)" '.products[$p] += {on: true, words: $w, at: $at}'
+  note "enroll $p：$2"; echo "$p 入列了：DK_GATE1_AUTO=\"1\"，低風險的佇列任務會自動過關卡①"
+}
+cmd_unenroll() {
+  local p f bak auto hold n
+  [ $# -eq 1 ] || usage
+  p="$1"; need_product "$p"; lock
+  if [ "$(jqdb --arg p "$p" '.products[$p] == null')" = true ]; then echo "$p 沒有入列"; return 0; fi
+  settings_ready "$p"; f="$WS/$p/$SF"; bak="$ST/settings.bak.$$"; cp "$f" "$bak"
+  auto=$(jqdb -c --arg p "$p" '.products[$p].auto'); hold=$(jqdb -r --arg p "$p" '.products[$p].hold // ""')
+  if [ "$auto" = null ]; then edit_key "$f" DK_GATE1_AUTO; else edit_key "$f" DK_GATE1_AUTO "$(jq -r . <<< "$auto")"; fi
+  # HOLD 是我們補的、而且還是當時那一行才拿掉；人改過就留著
+  if [ -n "$hold" ] && grep -Fx -- "$hold" "$f" >/dev/null; then edit_key "$f" DK_GATE1_HOLD; fi
+  commit_settings "$p" "$bak" "dk-boss unenroll: $p"; rm -f "$bak"
+  upd --arg p "$p" 'del(.products[$p])'
+  note "unenroll $p"; echo "$p 不再派工，設定還原成入列前的值"
+  n=$(jqdb --arg p "$p" '[.items[] | select(.product == $p and .state == "queued")] | length')
+  [ "$n" = 0 ] || echo "還有 $n 題排著，不會派；不做就 dk-boss remove <題>"
+  jqdb -r --arg p "$p" '.items[] | select(.product == $p and .state == "granted")
+    | "\(.id) 已放行，有空位時仍會送出；不要就收回：dk-boss drop \($p)-\(.grant.n) \"<原因>\""'
+}
+
+# ── 代跑 ───────────────────────────────────────────────────────────────────────
+cmd_run() {
+  local p="${1:-}" c="${2:-}" a=""
+  [ $# -ge 2 ] || usage
+  need_product "$p"; shift 2
+  case "$c" in
+    dk-ship|dk-resume|dk-title) ;;
+    dk-status|dk-timeline|dk-metrics) a=boss-view;;
+    dk-queue) a=boss-view; case "$*" in ""|list) ;; *) bad "dk-queue 只能 list；派工走 dk-boss order／add／go";; esac;;
+    dk-pending) a=boss-view; case "$*" in ""|list|"list --all") ;; *) bad "dk-pending 只能 list；決定用 dk-boss answer／grant／drop";; esac;;
+    *) bad "不能代跑「$c」（只有 dk-ship、dk-queue list、dk-pending list、dk-status、dk-resume、dk-title、dk-timeline、dk-metrics）";;
+  esac
+  pbin "$p" "$a" "$c" "$@"
+}
+cmd_upgrade() {
+  local use
+  [ $# -eq 1 ] || usage
+  check_words "$1"
+  use=$(cat "$ST/source" 2>/dev/null || true); [ -n "$use" ] || use="$SRC"
+  [ -x "$use/bin/dk-ws" ] || bad "BOSS 用的 dkbo 不見了（$use）；從現在這份跑 dk-boss start"
+  echo "來源：$use（dkbo $(tr -d '[:space:]' < "$use/VERSION" 2>/dev/null || echo 不明)）"
+  clean "$WS" "" env DK_WS="$WS" "$use/bin/dk-ws" upgrade "$1"
+}
+
+cmd="${1:-}"; [ $# -eq 0 ] || shift
+case "$cmd" in status|pending) ;; *) [ -z "${DK_AGENT:-}" ] || bad "員工 pane（$DK_AGENT）只能看 status 與 pending；需要就 dk-msg leader";; esac
+case "$cmd" in
+  start|stop|resume|status|pending|answer|grant|drop|order|add|go|next|remove|enroll|unenroll|run|upgrade) "cmd_$cmd" "$@";;
+  --scheduler) load_seat; scheduler;;
+  --tick) parse_opts "$@"; lock; load_opts; tick;;   # 測試與除錯用：跑一輪，不叫醒 BOSS
+  *) usage;;
+esac

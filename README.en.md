@@ -86,6 +86,26 @@ A kind maps an AI CLI to its flags, in `.dkbo/kinds/`: `claude` (opus / sonnet),
 
 `dk-ws init shop` creates the product and `dk-ws add shop <source> --name web` puts a repo into it. A task spanning repos can use auto-merge too: everything is merged together only after every pre-check passes and every test is green (main repo last); a failure part-way stops and asks you, with no automatic rollback. Moving an existing folder, upgrading dkbo and creating the remote record repo each need your own sentence, and `dk-ws` never deletes your files. Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
 
+## BOSS layer (several products at once)
+
+Say "開 BOSS" (start the BOSS): one long-lived claude session sees every product under `ws`. You only tell it "do X"; it splits the work into items, reports them back, and dispatches them in order to each product, with one task running on the whole machine at a time (`BOSS_MAX`). It pings you only when you have to decide, something stops, or everything is finished.
+
+| Skill | What it is for |
+|---|---|
+| `/dkbo-brain`, `/dkbo-plan`, `/dkbo-run` | One product: advice and chores / planning / execution |
+| `/dkbo-auto` | One product's auto queue |
+| `/dkbo-boss` | The cross-product manager: progress, dispatch, answer all pending items at once |
+| `/dkbo-init`, `/dkbo-add-role` | Initialise a project, add a role |
+
+From zero to the first order (inside herdr, **run from the dkbo source repository** — the BOSS uses that copy, so updating it is how the BOSS gets new versions):
+
+1. `dk-ws init shop`, `dk-ws add shop <git source> --name web`, then run `/dkbo-init` once inside the product.
+2. `dk-boss start`: opens the `BOSS` tab. If the first run stops on a folder-trust or Remote Control confirmation, accept it in that pane and run the command again.
+3. `dk-boss enroll shop "<your own words>"`: nothing is dispatched to a product before this (it turns on that product's automatic gate 1).
+4. Go to the `BOSS` tab and say what you want.
+
+With `BOSS_RC="1"` (default, set in `~/ws/.boss/boss.env`) the BOSS starts Remote Control, so the conversation is stored on Anthropic's servers. It has not been run on a real herdr yet. Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+
 ## Auto queue
 
 Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
@@ -128,6 +148,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
 | `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes |
 | `dk-ws` | Product folders `~/ws/<product>/<repo>`: `init` creates a product, `add <product> <source>` puts a repo in it, no argument lists them all, `check` reports problems, `upgrade "<your words>"` updates dkbo, `remote <product> "<your words>"` creates a private record repo (needs `gh`) |
+| `dk-boss` | BOSS layer: `start` / `stop` / `resume`, `status`, `pending`, `answer`, `grant`, `drop`, `order` + `add` + `go`, `next`, `remove`, `enroll` / `unenroll`, `run`, `upgrade` (see "BOSS layer") |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
 | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side; the task watcher also refreshes the tab title on each pass |
 | `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |
@@ -139,7 +160,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 .dkbo/
   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
-  skills/             init, add-role, auto (the auto queue), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+  skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
   settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC, DK_CTX_WARN
@@ -173,5 +194,5 @@ The unit tests and shellcheck run on every push and pull request via [`.github/w
 ## Documents
 
 - [.dkbo/README.md](.dkbo/README.md): install, verify, daily use, upgrade, troubleshooting (Traditional Chinese)
-- [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run,auto}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
+- [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
 - Design documents are not version-controlled (`docs/` is gitignored): settled conclusions go into `.dkbo/decisions.md`, and work still to be done becomes a task's `plan.md`.

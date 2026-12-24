@@ -212,3 +212,49 @@ len() { printf '%s' "$1" | LC_ALL=C.UTF-8 wc -m; }
   setkey DK_CTX_WARN 150000; transcript 160000
   quiet stop '../../evil'; [ ! -e "$DK_ROOT/evil" ]
 }
+
+# --- BOSS（DK_BOSS=1 且從 <DK_WS>/.boss/ 起的 session）-------------------------------
+boss_on() {
+  unset CLAUDE_PROJECT_DIR
+  export DK_BOSS=1 DK_WS="$PROJECT/ws"; B="$DK_WS/.boss"; mkdir -p "$B/state"
+  printf '# 筆記\n記著：shop 先做\n' > "$B/notes.md"
+  printf '#!/usr/bin/env bash\n[ "$*" = status ] || exit 9\necho "## shop"; echo "BOARD-END"\n' > "$DK_ROOT/bin/dk-boss"; chmod +x "$DK_ROOT/bin/dk-boss"
+  cd "$B"
+}
+@test "boss AC2: clear、resume、compact 補身分、boss 篇、notes 與 status；不自動送接著做" {
+  boss_on
+  for s in clear resume compact; do
+    run start "$s" "sid-$s"; [ "$status" -eq 0 ]
+    [[ "${lines[0]}" == *"你是 BOSS"* ]]; [[ "$output" == *"$DK_ROOT/skills/boss/SKILL.md"* ]]
+    [[ "$output" == *"記著：shop 先做"* ]]; [[ "$output" == *"BOARD-END"* ]]
+    [[ "$output" != *領導（leader-* ]]
+  done
+  settle; [ "$(prompts)" -eq 0 ]; quiet start startup
+}
+@test "boss AC2: cwd 不在 .boss/ 或沒有 DK_BOSS 就照原本的任務領導；中途 cd 走了仍認得" {
+  boss_on; cd "$PROJECT"
+  run start resume; [[ "${lines[0]}" == *"規劃領導"* ]]
+  CLAUDE_PROJECT_DIR="$B" run start resume; [[ "${lines[0]}" == *"你是 BOSS"* ]]
+  cd "$B"; DK_BOSS="" run start resume; [[ "${lines[0]}" == *"規劃領導"* ]]
+}
+@test "boss AC2: notes 與看板都很長 → 合計 ≤9000，notes 留尾端、看板留頭尾並寫明怎麼看全文" {
+  boss_on
+  { echo NOTES-HEAD; for i in $(seq 1 600); do echo "第 $i 條很長的筆記很長的筆記"; done; echo NOTES-TAIL; } > "$B/notes.md"
+  { echo 'echo BOARD-HEAD'; echo 'for i in $(seq 1 900); do echo "第 $i 行很長的看板很長的看板"; done; echo BOARD-END'; } > "$DK_ROOT/bin/dk-boss"
+  sed -i '1i #!/usr/bin/env bash' "$DK_ROOT/bin/dk-boss"
+  start resume > "$PROJECT/o"; n=$(LC_ALL=C.UTF-8 wc -m < "$PROJECT/o"); [ "$n" -le 9000 ]; [ "$n" -gt 8000 ]
+  for w in NOTES-TAIL BOARD-HEAD BOARD-END 看全文; do grep -q "$w" "$PROJECT/o" || { echo "少了 $w"; false; }; done
+  refute_grep NOTES-HEAD "$PROJECT/o"
+}
+@test "boss AC2: 看板來不及或失敗 → 叫它自己跑；沒有 notes 也不出錯" {
+  boss_on; rm "$B/notes.md"
+  printf '#!/usr/bin/env bash\necho HALF\nsleep 31.6\n' > "$DK_ROOT/bin/dk-boss"; unset DK_SESSION_BOARD_SEC
+  a=$(date +%s); run start resume; b=$(date +%s); [ $((b - a)) -le 3 ]
+  [[ "$output" == *"自己先跑 $DK_ROOT/bin/dk-boss status"* ]]; [[ "$output" != *HALF* ]]; refute pgrep -f 'sleep 31.6'
+}
+@test "boss AC2: 長度門檻固定 150000（不看 settings），訊息叫它記進 notes" {
+  boss_on; setkey DK_CTX_WARN 0
+  transcript 149999; quiet stop; transcript 163456
+  run stop; [ "$(jq -r .systemMessage <<< "$output")" = "對話已約 163k token。先叫我把重點記進 notes，再打 /clear" ]
+  quiet stop
+}

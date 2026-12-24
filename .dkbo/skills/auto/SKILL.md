@@ -4,7 +4,7 @@ description: 人說「開始自動修 issue」「自動修 issue」「把 BACKLO
 ---
 # dkbo 自動佇列
 
-先讀 `.dkbo/LEADER.md`，再照本篇。你只做收題、篩選、排佇列、轉達答覆、彙報；寫 brief 與跑波是佇列替每一項另開的領導的事。指令都在 `.dkbo/bin/`。
+先讀 `.dkbo/LEADER.md`，再照本篇。你只做收題、篩選、排佇列、轉達答覆、彙報；寫 brief 與跑波是佇列替每一項另開的領導的事。指令都在 `.dkbo/bin/`。BOSS 派來的題與佇列任務相同。
 
 ## ① 收題目
 - 來源：`.dkbo/tasks/BACKLOG.md`、GitHub issue（`gh issue list`、`gh issue view <N>`）、人給的清單。

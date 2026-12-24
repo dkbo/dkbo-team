@@ -34,6 +34,7 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
   echo "$t" | grep -q '^\.dkbo/kinds/.*\.sh$'
   echo "$t" | grep -qx '.dkbo/hooks/dk-guard'
   grep -qx '.dkbo/hooks/dk-session' <<< "$t"
+  grep -qx '.dkbo/lib/boss-seat.sh' <<< "$t"; grep -qx '.dkbo/bin/dk-boss' <<< "$t"
   echo "$t" | grep -qx 'tools/changelog-release'
   echo "$t" | grep -qx 'tests/run.sh'
 }
