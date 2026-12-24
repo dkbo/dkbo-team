@@ -1,10 +1,43 @@
 #!/usr/bin/env bash
 # 假 gh：FAKE_GH_AUTH=1 才算已登入；`gh api -i <路徑>` 的內容與假 curl 同一份（$FAKE_GITHUB）。
 # 每次呼叫的參數記進 $FAKE_GITHUB/gh.log（有設才記）。
+# PR：`gh api graphql` 第 N 次給 pr.N.json（超過最後一份就一直給最後一份；旁邊有 pr.N.fail 就失敗），
+#   `pr merge` 之後改報 MERGED。`pr create` 把標題與內文存成 pr-title、pr-body，PR 固定是 #7；有
+#   create.fail／merge.fail 就失敗，有 merge.queued 就收下但不合併。`pr merge` 真的在 $FAKE_REMOTE
+#   （bare repo）做一個 merge commit，--match-head-commit 對不上就拒絕，跟 GitHub 一樣。
 set -uo pipefail
+opt() { # 名字 參數… → 那個選項的值
+  local want="$1"; shift
+  while [ $# -gt 0 ]; do if [ "$1" = "$want" ]; then echo "${2:-}"; return 0; fi; shift; done
+}
+D="${FAKE_GITHUB:-/nonexistent}"; PR_URL=https://github.com/acme/shop/pull/7
 if [ -n "${FAKE_GITHUB:-}" ]; then printf '%s\n' "$*" >> "$FAKE_GITHUB/gh.log"; fi
 case "${1:-} ${2:-}" in
   "auth status") [ "${FAKE_GH_AUTH:-}" = 1 ] || { echo "You are not logged into any GitHub hosts." >&2; exit 1; };;
+  "api graphql")
+    n=$(( $(cat "$D/pr.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/pr.count"
+    while [ "$n" -gt 1 ] && [ ! -f "$D/pr.$n.json" ]; do n=$((n - 1)); done
+    if [ -f "$D/pr.$n.fail" ] || [ ! -f "$D/pr.$n.json" ]; then echo "gh: stub graphql failure" >&2; exit 1; fi
+    if [ -f "$D/merged" ]; then
+      jq --arg m "$(cat "$D/merged")" '.data.repository.pullRequest |= (.state = "MERGED" | .mergeCommit = {oid: $m})' "$D/pr.$n.json"
+    else cat "$D/pr.$n.json"; fi;;
+  "pr list") if [ -f "$D/open.json" ]; then cat "$D/open.json"; else echo '[]'; fi;;
+  "pr create")
+    if [ -f "$D/create.fail" ]; then echo "pull request create failed: stub" >&2; exit 1; fi
+    opt --title "$@" > "$D/pr-title"; cat "$(opt --body-file "$@")" > "$D/pr-body"
+    echo "[{\"number\":7,\"url\":\"$PR_URL\",\"isCrossRepository\":false}]" > "$D/open.json"
+    echo "$PR_URL";;
+  "pr merge")
+    if [ -f "$D/merge.fail" ]; then echo "GraphQL: Pull request is not mergeable: stub" >&2; exit 1; fi
+    if [ -f "$D/merge.queued" ]; then echo "added to the merge queue"; exit 0; fi
+    want=$(opt --match-head-commit "$@")
+    ref=$(git --git-dir="$FAKE_REMOTE" for-each-ref --format='%(refname:short) %(objectname)' refs/heads/dk | awk -v s="$want" '$2 == s { print $1; exit }')
+    [ -n "$ref" ] || { echo "GraphQL: Head branch was modified: stub" >&2; exit 1; }
+    t=$(mktemp -d); trap 'rm -r "$t"' EXIT
+    { git clone -q -b main "$FAKE_REMOTE" "$t/c" \
+      && git -C "$t/c" -c user.name=gh -c user.email=gh@gh merge -q --no-ff -m "Merge pull request #7" "origin/$ref" \
+      && git -C "$t/c" push -q origin HEAD:main; } >/dev/null 2>&1 || exit 1
+    git -C "$t/c" rev-parse HEAD > "$D/merged";;
   "api "*)
     shift; path=""; inc=0
     while [ $# -gt 0 ]; do

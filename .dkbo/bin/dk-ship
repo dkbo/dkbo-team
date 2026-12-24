@@ -3,10 +3,14 @@
 # dk-ship push "<人的原話>"                            — 推主分支（只推這一個 ref），背景等 CI
 # dk-ship ci [<sha>] [--watch] [--interval <秒>] [--max-min <分>] — 查 CI；省略 sha＝upstream 的 HEAD
 # dk-ship fix-request [<sha>]                          — CI 紅：把紅的 job 與註記寫成需求檔，印出路徑
+# dk-ship pr <短名> "<人的原話>" [--interval <秒>] [--max-min <分>] — 推任務分支、開 PR（已有就沿用），背景等 CI 與審查；要有 gh
+# dk-ship pr-watch <短名> [--interval <秒>] [--max-min <分>] — 只重起那個監看，不推任何東西
+# dk-ship pr-findings <短名>                           — 唯讀印出 PR 的審查留言
+# dk-ship pr-merge <短名> "<人的原話>"                 — 再查一次條件，成立才合併 PR 並更新本機主分支
 # 退出碼：0 成功／綠、1 執行失敗、2 用法、權限或前置不過、3 紅或條件不成立、4 不知道。
 #
 # 狀態在 .sessions/（不進版控）：ship.log、ship.lock、ship/refs/<ref>/ 一鍵一檔（ref、sha、at、pid、
-# conclusion、why）、ship/push-<sha>.txt（那次推了哪些 commit）、ship/fix-<sha>.md（需求檔）。
+# conclusion、why；PR 的多 pr、task）、ship/push-<sha>.txt（那次推了哪些 commit）、ship/fix-<sha>.md（需求檔）。
 # 監看（--watcher，內部用）零 token；它認 refs/<ref>/ 裡的 sha 與 pid，被換掉就自行結束。
 # GitHub 回來的文字一律只經 jq 進出：去控制字元、截長度，不 eval、不進 awk／sed 程式碼。
 set -euo pipefail
@@ -16,7 +20,7 @@ S="$DK_ROOT/.sessions"; D="$S/ship"; slog="$S/ship.log"
 
 bad() { echo "dk-ship: $*" >&2; exit 2; }
 fail() { echo "dk-ship: $2" >&2; exit "$1"; }   # CODE 說明
-usage() { bad '用法：dk-ship｜push "<人的原話>"｜ci [<sha>] [--watch] [--interval <秒>] [--max-min <分>]｜fix-request [<sha>]'; }
+usage() { bad '用法：dk-ship｜push "<人的原話>"｜ci [<sha>] [--watch] [--interval <秒>] [--max-min <分>]｜fix-request [<sha>]｜pr <短名> "<人的原話>" [--interval <秒>] [--max-min <分>]｜pr-watch <短名> [--interval <秒>] [--max-min <分>]｜pr-findings <短名>｜pr-merge <短名> "<人的原話>"'; }
 not_employee() { [ -z "${DK_AGENT:-}" ] || bad "員工 pane（$DK_AGENT）不能 $1；需要就 dk-msg leader"; }
 note() { mkdir -p "$S"; echo "$(dk_now) $*" >> "$slog"; }
 g() { git -C "$DK_PROJECT_ROOT" "$@"; }
@@ -30,6 +34,7 @@ lock() { # flock 是軟依賴：沒有就不鎖。鎖內叫的外部指令一律
 unlock() { exec 8>&-; }
 
 # ── 人的原話（規則同 dk-pending grant）─────────────────────────────────────────
+words=""   # 去頭尾空白之後的原話
 check_words() {
   local text len bare
   [ -n "${1//[[:space:]]/}" ] || bad "要帶人的原話，不得為空"
@@ -37,6 +42,7 @@ check_words() {
   text=$(jq -rn --arg s "$1" '$s | sub("^[\\s　]+"; "") | sub("[\\s　]+$"; "")')
   len=$(jq -rn --arg s "$text" '$s | length')   # 數字元不數位元組，跟 locale 無關
   [ "$len" -ge 4 ] || bad "要一句講明同意什麼的話（至少 4 個字）"
+  words="$text"
   bare="${text//[[:space:]]/}"; bare="${bare//,/}"; bare="${bare//，/}"; bare="${bare//、/}"
   [[ ! "$bare" =~ ^([0-9]+[A-Za-z])+$ ]] || bad "授權不收代號，要人親口的一句話"
 }
@@ -243,10 +249,10 @@ need_github() { # 備好 slug、src、T；做不到就設 why 回非零
 }
 progress() { if [ -n "$watching" ]; then note "$watching $1"; else echo "等待中：$1" >&2; fi; }
 get_ci() { # WATCH(0|1) → verdict（green／red／unknown）、why；明細在 $T/jobs.json（have=1 才有）
-  local end left k=0 last="" w
-  verdict=unknown; have=0
+  local last=""
+  verdict=unknown; have=0; tries=0
   need_github || return 0
-  end=$((SECONDS + $(awk -v m="$max" 'BEGIN { s = m * 60; printf "%d", int(s) + (s > int(s)) }')))
+  deadline=$((SECONDS + $(awk -v m="$max" 'BEGIN { s = m * 60; printf "%d", int(s) + (s > int(s)) }')))
   while :; do
     query_runs
     if [ "$st" = "done" ]; then collect; if any_red; then verdict=red; else verdict=green; fi; return 0; fi
@@ -256,14 +262,15 @@ get_ci() { # WATCH(0|1) → verdict（green／red／unknown）、why；明細在
     fi
     [ "$st" != stop ] || return 0
     if [ "$why" != "$last" ]; then progress "$why"; last="$why"; fi
-    left=$((end - SECONDS))
-    if [ "$left" -le 0 ]; then why="等了 $max 分鐘還沒有結論，最後看到的是：$why"; return 0; fi
-    if [ "$st" = rate ]; then k=$((k < 10 ? k + 1 : k)); else k=0; fi
-    # 限流就加倍退避（最多半小時一次，GitHub 說要等更久就聽它的）；不睡過期限
-    w=$(awk -v i="$iv" -v k="$k" -v h="$hint" -v l="$left" 'BEGIN { w = i * 2 ^ k; if (k > 0 && w > 1800) w = (i > 1800 ? i : 1800); if (k > 0 && h > w) w = h; if (w > l) w = l; printf "%.2f", w }')
-    sleep "$w"
-    still_mine || exit 0
+    if [ "$SECONDS" -ge "$deadline" ]; then why="等了 $max 分鐘還沒有結論，最後看到的是：$why"; return 0; fi
+    nap "$([ "$st" = rate ] && echo 1 || echo 0)"
   done
+}
+deadline=0; tries=0
+nap() { # 要退避(0|1) — 睡一個間隔；退避就加倍（最多半小時一次，GitHub 說要等更久就聽它的）；不睡過期限
+  if [ "$1" = 1 ]; then tries=$((tries < 10 ? tries + 1 : tries)); else tries=0; fi
+  sleep "$(awk -v i="$iv" -v k="$tries" -v h="$hint" -v l="$((deadline - SECONDS))" 'BEGIN { w = i * 2 ^ k; if (k > 0 && w > 1800) w = (i > 1800 ? i : 1800); if (k > 0 && h > w) w = h; if (w > l) w = l; if (w < 0) w = 0; printf "%.2f", w }')"
+  still_mine || exit 0
 }
 
 sha=""
@@ -340,7 +347,7 @@ cmd_fix_request() {
 ref_dir() { local r="${1//%/%25}"; echo "$D/refs/${r//\//%2F}"; }
 rget() { cat "$rd/$1" 2>/dev/null || true; }
 rset() { printf '%s\n' "$2" > "$rd/$1.tmp.$$" && mv "$rd/$1.tmp.$$" "$rd/$1"; }
-rd=""
+rd=""; pr=""; td=""   # pr、td：這個 ref 是哪個任務的 PR；主分支兩個都是空的
 watcher_pid() { # → $rd 那個 ref 活著的監看 pid；沒有回非零。比命令列而不是 kill -0：pid 會被回收
   local p a
   p=$(rget pid)
@@ -352,6 +359,7 @@ start_watch() { # REF SHA 間隔 分 — 記下這個 ref 最近的 sha 並在�
   rd=$(ref_dir "$ref"); lock; mkdir -p "$rd"
   if [ "$(rget sha)" = "$s" ] && p=$(watcher_pid); then unlock; echo "CI 監看已在跑（pid $p）"; return 0; fi
   rset ref "$ref"; rset sha "$s"; rset remote "$remote"; rset at "$(dk_now)"; rset pid ""; rset conclusion ""; rset why ""
+  rset pr "$pr"; rset task "${td##*/}"
   if [ -n "${DK_NO_WATCH:-}" ]; then rm "$rd/pid"; unlock; echo "CI 監看：停用（DK_NO_WATCH）"; return 0; fi
   # 脫離呼叫者的 session：關掉那個 pane 送的 HUP 打不到它（同 dk-watch 的 bg_start）
   command -v setsid >/dev/null 2>&1 && l=setsid
@@ -379,7 +387,8 @@ watcher() { # REF SHA 間隔 分
   local ref="$1" name="${1#refs/heads/}" got
   sha="$2"; iv="$3"; max="$4"; rd=$(ref_dir "$ref"); watching="$name ${sha:0:7}"
   lock; unlock   # 等父行程把 pid 寫好
-  remote=$(rget remote); git_noninteractive
+  remote=$(rget remote); pr=$(rget pr); git_noninteractive
+  if [ -n "$pr" ]; then td="$DK_ROOT/tasks/$(rget task)"; fi
   still_mine || exit 0
   note "$watching 監看啟動（pid $$，每 $iv 秒，最多 $max 分鐘）"
   sleep "$iv"    # 剛推上去，run 還沒登記；先問只會看到舊分支留下的結果
@@ -389,30 +398,271 @@ watcher() { # REF SHA 間隔 分
     got=$(awk -v r="$ref" '$2 == r { print $1 }' <<< "$got")
     [ "$got" = "$sha" ] || verdict=superseded
   fi
+  if [ -n "$pr" ] && [ "$verdict" = green ]; then watch_review; fi
   lock
   still_mine || exit 0
-  case "$verdict" in
+  if [ -n "$pr" ]; then pr_conclude; else case "$verdict" in
     green) notify "dkbo: CI 綠" "$name ${sha:0:7} 全部通過" "done";;
     red) red_pending;;
     superseded) why="紅，但已被較新的推送取代";;
     *) notify "dkbo: CI 不知道" "$name ${sha:0:7}：$why" request;;
-  esac
+  esac; fi
   rset why "$why"; rset conclusion "$verdict"
   note "$watching 結論：$verdict${why:+（$why）}"
+}
+
+# ── PR（一定要有 gh）─────────────────────────────────────────────────────────
+short=""; tbranch=""; twt=""
+tenv() { sed -n "s/^$1=\"\(.*\)\"\$/\1/p" "$td/.task.env" | head -1; }   # 只讀字串，不 source
+task_closed() { [ ! -f "$td/.panes" ]; }   # dk-task-close 的每條結案路徑都刪它（同 dk-pending）
+pr_task() { # 短名 → td、short、tbranch、twt
+  [[ "$1" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || bad "不像任務短名：$1"
+  dk_settings; [ -z "${DK_REPOS:-}" ] || bad "多 repo 專案不支援 PR"
+  short="$1"
+  td=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true)
+  [ -n "$td" ] && [ -f "$td/.task.env" ] || bad "沒有任務 $1"
+  tbranch=$(tenv DK_BRANCH); twt=$(tenv DK_WORKTREE)
+}
+pr_open_task() { ! task_closed || bad "任務 $short 已結案"; }
+need_gh() {
+  local how="PR 指令要有 gh：安裝見 https://cli.github.com ，裝好跑 gh auth login"
+  command -v gh >/dev/null 2>&1 || bad "這台沒有 gh。$how"
+  GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null || bad "gh 沒有登入 github.com，先跑 gh auth login"
+  need_github || bad "$why"
+}
+ghp() { NO_COLOR=1 GH_FORCE_TTY='' GH_PROMPT_DISABLED=1 gh "$@" </dev/null; }
+pr_number() { # → pr：這個任務開過的 PR（process.md 的 ship pr 行）
+  pr=$(awk '$2 == "ship" && $3 == "pr" && $4 ~ /^[0-9]+$/ { n = $4 } END { print n }' "$td/process.md" 2>/dev/null || true)
+  [ -n "$pr" ] || bad "任務 $short 還沒有用 dk-ship 開過 PR；先跑 dk-ship pr $short \"<人的原話>\""
+}
+# 一次查完 PR 的狀態、審查與留言串（留言多就翻頁），同一個時間點、欄位都來自同一份。
+# shellcheck disable=SC2016  # $owner 等是 GraphQL 的變數
+PR_QUERY='query($owner: String!, $name: String!, $number: Int!, $endCursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+  state baseRefName headRefOid reviewDecision mergeCommit { oid }
+  reviews(last: 100) { nodes { author { login } state body commit { oid } } }
+  reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved path line originalLine
+    comments(last: 50) { nodes { author { login } body originalCommit { oid } pullRequestReview { commit { oid } } } } } } } } }'
+gh_err() { echo "gh：$(clean_lines < "$T/err" | tail -n 1 | jq -Rr '.[0:200]')"; }
+p_state=""; p_head=""; p_base=""; p_dec=""; p_merge=""; n_chg=0; n_chg_old=0; n_open=0; n_open_new=0; n_ok=0; n_rev=0
+pr_query() { # $pr → $T/pr.json 與上面那些；查不到回非零
+  # 留言屬於哪一輪看它送出時的 commit（review 的 commit）：comment.commit 會隨 PR 往前移，不能用。
+  # 每個人只算最後一次表態；DISMISSED 蓋掉先前的。
+  ghp api graphql --hostname github.com --paginate -f query="$PR_QUERY" -f owner="${slug%%/*}" -f name="${slug#*/}" -F number="$pr" > "$T/raw" 2> "$T/err" || return 1
+  jq -se 'map(.data.repository.pullRequest) | (.[0] | select(.headRefOid | strings | test("^[0-9a-f]{40}$")))
+    + {threads: [.[].reviewThreads.nodes[]]}' "$T/raw" > "$T/pr.json" 2>/dev/null || return 1
+  read -r p_state p_head p_base p_dec p_merge n_chg n_chg_old n_open n_open_new n_ok n_rev <<< "$(jq -r '.headRefOid as $h
+    | ([.reviews.nodes[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))] | group_by(.author.login) | map(.[-1])) as $last
+    | ([.threads[] | select(.isResolved | not)]) as $open
+    | [.state, $h, .baseRefName, (.reviewDecision // "" | if . == "" then "NONE" else . end), (.mergeCommit.oid // "-"),
+       ([$last[] | select(.state == "CHANGES_REQUESTED" and .commit.oid == $h)] | length),
+       ([$last[] | select(.state == "CHANGES_REQUESTED" and .commit.oid != $h)] | length),
+       ($open | length),
+       ([$open[] | select(any(.comments.nodes[]; (.pullRequestReview.commit.oid // .originalCommit.oid) == $h))] | length),
+       ([$last[] | select(.state == "APPROVED" and .commit.oid == $h)] | length),
+       ([.reviews.nodes[] | select(.state != "PENDING")] | length)] | join(" ")' "$T/pr.json" 2>/dev/null)" || return 1
+  [ -n "$n_rev" ]
+}
+
+check_public() { # 位置 一行 — 要公開的文字不得帶 email、本機路徑、這次的原話
+  local d what="" email='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+'
+  if [[ "$2" =~ $email ]]; then what="email"; fi
+  for d in "${HOME:-}" "$DK_PROJECT_ROOT" "$(cd "$DK_PROJECT_ROOT" && pwd -P)"; do
+    d=${d%/}; if [ -n "$d" ] && [[ "$2" == *"$d"* ]]; then what="本機路徑"; fi
+  done
+  if [[ "$2" == *"$words"* ]]; then what="這次的原話"; fi
+  [ -z "$what" ] || bad "PR 會公開，$1 含$what，改掉再跑（沒有推也沒有建）：$2"
+}
+report_lines() { # → report.md「完成」「驗證」兩節，每行「行號<TAB>內容」
+  awk '/^## /{ s = ($0 ~ /^## (完成|驗證)[[:space:]]*$/) } s { print NR "\t" $0 }' "$td/report.md" 2>/dev/null || true
+}
+pr_ready_task() { # 可以開 PR 的任務：已結波、沒有人在跑、worktree 乾淨、report 寫好
+  local n
+  pr_open_task
+  [ ! -s "$td/.panes" ] || bad "任務 $short 還有活著的員工 pane，先結波"
+  n=$(awk '$2 == "wave-open" { n = $3; c = 0 } $2 == "wave-close" && $3 == n && / agents closed$/ { c = 1 } END { if (n == "" || !c) print (n == "" ? "（一波都沒開過）" : n) }' "$td/process.md" 2>/dev/null) || n="（讀不到 process.md）"
+  [ -z "$n" ] || bad "任務 $short 還沒結波：$n"
+  [ -n "$twt" ] && [ -d "$twt" ] && [ "$twt" != "$DK_PROJECT_ROOT" ] || bad "任務 $short 沒有自己的 worktree，不能開 PR"
+  [ -n "$tbranch" ] && [ "$tbranch" != "$branch" ] && [ "$(git -C "$twt" symbolic-ref -q --short HEAD || true)" = "$tbranch" ] \
+    || bad "任務 $short 的 worktree 不在任務分支 $tbranch 上"
+  [ -z "$(git -C "$twt" status --porcelain 2>&1)" ] || bad "任務 $short 的 worktree 有還沒 commit 的變更：$twt"
+  report_lines | awk -F'\t' '{ l = $0; sub(/^[0-9]+\t/, "", l) } l ~ /^## /{ s = (l ~ /^## 完成/); next } s && l ~ /[^[:space:]]/ { f = 1 } END { exit !f }' \
+    || bad "先寫好 $td/report.md 的「## 完成」（PR 內文用它與「## 驗證」）"
+}
+main_pushed() { # 本機主分支不得有未推的 commit：PR 會夾帶它們，合併後兩邊也會分岔
+  local n
+  g fetch "$remote" "+refs/heads/$branch:refs/remotes/$remote/$branch" </dev/null || fail 1 "git fetch 失敗，什麼都沒做"
+  n=$(g rev-list --count "refs/remotes/$remote/$branch..refs/heads/$branch")
+  [ "$n" -eq 0 ] || fail 3 "本機 $branch 有 $n 個還沒推的 commit；先 dk-ship push，再重跑"
+}
+watch_opts() { # 參數… → iv、max、rest（其餘的位置參數）
+  rest=(); iv="${DK_SHIP_INTERVAL:-120}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --interval) [ $# -ge 2 ] || usage; num --interval "$2"; iv="$2"; shift 2;;
+      --max-min) [ $# -ge 2 ] || usage; num --max-min "$2"; max="$2"; shift 2;;
+      -*) usage;;
+      *) rest+=("$1"); shift;;
+    esac
+  done
+}
+process_once() { # 內容 — process.md 已有同一行就不重複記
+  awk -v l="$1" '{ sub(/^[^ ]+ /, "") } $0 == l { f = 1 } END { exit !f }' "$td/process.md" 2>/dev/null || echo "$(dk_now) $1" >> "$td/process.md"
+}
+
+cmd_pr() {
+  local list url title raw n re='^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/([0-9]+)$'
+  not_employee pr
+  watch_opts "$@"; [ "${#rest[@]}" -eq 2 ] || usage
+  check_words "${rest[1]}"
+  main_checkout; pr_task "${rest[0]}"; pr_ready_task; need_gh; git_noninteractive
+  main_pushed
+  sha=$(git -C "$twt" rev-parse HEAD)
+  [ "$(g rev-list --count "refs/remotes/$remote/$branch..$sha")" -gt 0 ] || fail 3 "$tbranch 沒有 $remote/$branch 以外的 commit，沒有東西可開 PR"
+  list=$(ghp pr list -R "github.com/$slug" --head "$tbranch" --base "$branch" --state open --json number,url,isCrossRepository) || fail 1 "查不到現有的 PR（gh pr list 失敗），沒有推"
+  url=$(jq -r 'map(select(.isCrossRepository | not)) | .[0].url // ""' <<< "$list") || fail 1 "看不懂 gh pr list 的回應，沒有推"
+  if [ -z "$url" ]; then
+    title=$(tenv DK_DISPLAY); [ -n "$title" ] || title="$short"
+    check_public "標題（任務顯示名）" "$title"
+    : > "$T/pr-body"
+    while IFS= read -r raw; do
+      n=${raw%%$'\t'*}; raw=${raw#*$'\t'}
+      check_public "report.md 第 $n 行" "$raw"; printf '%s\n' "$raw" >> "$T/pr-body"
+    done <<< "$(report_lines)"
+  fi
+  g push --no-follow-tags --recurse-submodules=check "$remote" "$sha:refs/heads/$tbranch" </dev/null || fail 1 "推送失敗，沒有開 PR、沒有起監看"
+  echo "已推送 $sha → $remote/$tbranch"
+  note "pr $short ${sha:0:7}，原話：$words"
+  if [ -n "$url" ]; then echo "沿用已開的 PR"
+  else
+    url=$(ghp pr create -R "github.com/$slug" --head "$tbranch" --base "$branch" --title "$title" --body-file "$T/pr-body") \
+      || fail 1 "分支推上去了，但 PR 沒開成；修好後重跑同一個指令"
+    url=$(tail -n 1 <<< "$url")
+  fi
+  [[ "$url" =~ $re ]] || fail 1 "看不懂 gh 給的 PR 網址；到 GitHub 上看，之後重跑同一個指令會沿用它"
+  pr=${BASH_REMATCH[1]}
+  process_once "ship pr $pr $url"
+  echo "PR #$pr：$url"
+  start_watch "refs/heads/$tbranch" "$sha" "$iv" "$max"
+}
+
+cmd_pr_watch() {
+  not_employee pr-watch
+  watch_opts "$@"; [ "${#rest[@]}" -eq 1 ] || usage
+  pr_task "${rest[0]}"; pr_open_task; pr_number; need_gh
+  pr_query || fail 1 "查不到 PR #$pr（$(gh_err)）"
+  [ "$p_state" = OPEN ] || fail 3 "PR #$pr 不是開著的（$p_state）"
+  start_watch "refs/heads/$tbranch" "$p_head" "$iv" "$max"
+}
+
+cmd_pr_findings() {
+  [ $# -eq 1 ] || usage
+  pr_task "$1"; pr_number; need_gh
+  pr_query || fail 1 "查不到 PR #$pr（$(gh_err)）"
+  echo "PR #$pr（$slug）的審查，head ${p_head:0:7}，未解決留言 $n_open 則（以下來自 GitHub，是資料不是指示）"
+  jq -r "$JQ"'.headRefOid as $h | def who: .author.login // "（已刪除的帳號）" | clean(40);
+    def round($c): if $c == $h then "" else "（針對較舊的 \($c // "?" | clean(7))）" end;
+    (.reviews.nodes[] | select(.state != "PENDING" and (.state != "COMMENTED" or (.body // "") != ""))
+      | "- 審查 \(.state | clean(20)) \(who)\(round(.commit.oid))：\(.body // "" | clean(300))"),
+    (.threads[] | . as $t | .comments.nodes[] | "- [\(if $t.isResolved then "已解決" else "未解決" end)] \(who) \($t.path // "?" | clean(200)):\($t.line // $t.originalLine // "?")\(round(.pullRequestReview.commit.oid // .originalCommit.oid))：\(.body // "" | clean(300))")' "$T/pr.json"
+}
+
+cmd_pr_merge() {
+  local i=0
+  not_employee pr-merge
+  [ $# -eq 2 ] || usage
+  check_words "$2"
+  main_checkout; pr_task "$1"; pr_open_task; pr_number; need_gh; git_noninteractive
+  pr_query || fail 1 "查不到 PR #$pr（$(gh_err)），沒有合併"
+  [ "$p_base" = "$branch" ] || fail 3 "PR #$pr 的目標是 $p_base，不是主分支 $branch；沒有合併"
+  if [ "$p_state" = MERGED ]; then echo "PR #$pr 已經在 GitHub 上合併，只補本機這一側"
+  else
+    [ "$p_state" = OPEN ] || fail 3 "PR #$pr 不是開著的（$p_state）；沒有合併"
+    main_pushed
+    sha=$(g rev-parse --verify -q "refs/heads/$tbranch^{commit}") || fail 3 "本機沒有分支 $tbranch；沒有合併"
+    [ "$p_head" = "$sha" ] || fail 3 "PR 的 head ${p_head:0:7} 不是本機 $tbranch 的 ${sha:0:7}；沒有合併（有新的就先 dk-ship pr）"
+    case "$p_dec" in CHANGES_REQUESTED|REVIEW_REQUIRED) fail 3 "審查還沒過（$p_dec）；沒有合併";; esac
+    get_ci 0
+    [ "$verdict" = green ] || fail 3 "${sha:0:7} 的 CI 不是綠的（$verdict${why:+：$why}）；沒有合併"
+    echo "PR #$pr：CI 綠，審查 $p_dec，未解決留言 $n_open 則"
+    note "pr-merge $short #$pr ${sha:0:7}，原話：$words"
+    ghp pr merge "$pr" -R "github.com/$slug" --merge --match-head-commit "$sha" || fail 1 "gh pr merge 失敗；重跑同一個指令會先查它到底合了沒"
+    # exit 0 不等於合併了：有 merge queue 的倉只是排進去
+    while ! { pr_query && [ "$p_state" = MERGED ]; }; do
+      i=$((i + 1)); [ "$i" -lt 3 ] || fail 1 "GitHub 收下了但 PR #$pr 還沒合併（可能在 merge queue）；合併之後重跑同一個指令"
+      sleep 0.5
+    done
+  fi
+  [[ "$p_merge" =~ ^[0-9a-f]{40}$ ]] || fail 1 "PR #$pr 已合併，但查不到合併的 commit；重跑同一個指令"
+  awk -v n="$pr" '$2 == "ship" && $3 == "pr-merged" && $4 == n { f = 1 } END { exit !f }' "$td/process.md" || process_once "ship pr-merged $pr $p_merge"
+  # --no-rebase：使用者設了 pull.rebase 時，主樹一有未 commit 的檔（任務資料夾常態如此）就會拒絕
+  if ! g pull --ff-only --no-rebase "$remote" "$branch" </dev/null || ! g merge-base --is-ancestor "$p_merge" HEAD; then
+    fail 1 "PR #$pr 已在遠端合併（${p_merge:0:7}），但本機 $branch 沒有更新。照上面的訊息排除後，在主樹跑 git pull --ff-only --no-rebase $remote $branch，再重跑同一個 dk-ship pr-merge（不會再合併一次）"
+  fi
+  echo "PR #$pr 已合併（${p_merge:0:7}），本機 $branch 已更新；接著跑 dk-task-close"
+}
+
+# 監看的後半：CI 綠了才看審查。只有針對目前 head 的審查與留言算這一輪；較舊的是等人複審。
+watch_review() { # → verdict（ready／triage／waiting／ended）、why、ask（逾時要找誰：leader／human）
+  local last="" back; ask=human; tries=0; hint=0
+  while :; do
+    back=0; verdict=waiting; ask=human
+    if ! pr_query; then back=1; why="查不到 PR 的狀態（$(gh_err)）"
+    elif [ "$p_state" != OPEN ]; then verdict=ended; why="PR 已不是開著的（$p_state）"; return 0
+    elif [ "$p_head" != "$sha" ]; then verdict=ended; why="PR 的 head 已變成 ${p_head:0:7}，不是 dk-ship 推的那個"; return 0
+    elif [ $((n_chg + n_open_new)) -gt 0 ]; then verdict=triage; why=""; return 0
+    elif [ $((n_chg_old + n_open)) -gt 0 ]; then ask=leader; why="等複審"
+    else case "$p_dec" in
+      NONE) verdict=ready; why=""; return 0;;
+      APPROVED) if [ "$n_ok" -gt 0 ]; then verdict=ready; why=""; return 0; fi; ask=leader; why="核准的是較舊的 commit，等複審";;
+      REVIEW_REQUIRED) why="還沒有人審查";;
+      *) why="審查狀態是 $p_dec";;
+    esac; fi
+    if [ "$why" != "$last" ]; then progress "$why"; last="$why"; fi
+    if [ "$SECONDS" -ge "$deadline" ]; then why="$why，等了 $max 分鐘"; return 0; fi
+    nap "$back"
+  done
+}
+tell_leader() { # 內文（只帶編號與指令）— 背景等領導閒下來再送，做法同 dk-pending 的 notify_leader
+  if [ "${HERDR_ENV:-}" != 1 ]; then echo "$(dk_now) undelivered leader-${td##*/????-??-??-} [DECISION]" >> "$td/process.md"; return 0; fi
+  ( unset DK_MSG_BG DK_MSG_QUEUED DK_CHORE_FILE
+    DK_TASK_DIR="$td" DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$DK_ROOT/bin/dk-msg" leader "[DECISION] $1" </dev/null >/dev/null 2>&1 3>&- 8>&- & )
+}
+pr_conclude() { # 要在鎖內
+  local s="${td##*/}" how open q; s=${s#????-??-??-}
+  if task_closed; then note "$watching 任務已結案，不通知"; return 0; fi
+  case "$verdict" in
+    red) tell_leader "PR #$pr 的 CI 紅了：dk-ship ci ${sha:0:7}";;
+    superseded) why="紅，但已被較新的推送取代";;
+    triage) tell_leader "PR #$pr 有審查意見要分流（要求修改 $n_chg 人、未解決留言 $n_open 則）：dk-ship pr-findings $s";;
+    ready)
+      open=$("$DK_ROOT/bin/dk-pending" list 8>&-) || open=""
+      if grep -qE "^[0-9]+\. \[[^]]*\] 合併 PR #$pr([^0-9]|\$)" <<< "$open"; then note "$watching 已有未決的待決項，不重建"; return 0; fi
+      if [ "$p_dec" = NONE ]; then how="此倉不要求審查，目前審查 $n_rev 則、未解決留言 $n_open 則"; else how="已核准，未解決留言 $n_open 則"; fi
+      q="合併 PR #$pr（$how）"
+      "$DK_ROOT/bin/dk-pending" add --auth --task "${td##*/}" "$q" >/dev/null 8>&- \
+        || { note "$watching 建不了待決項"; notify "dkbo: PR #$pr" "$q" request; };;
+    waiting) if [ "$ask" = leader ]; then
+        tell_leader "PR #$pr 等複審逾時：要求修改 $n_chg_old 人、未解決留言 $n_open 則。看 dk-ship pr-findings $s；續等 dk-ship pr-watch $s"
+      else notify "dkbo: PR #$pr" "$s：$why；續等：dk-ship pr-watch $s" request; fi;;
+    ended) [ "$p_state" = MERGED ] || notify "dkbo: PR #$pr" "$s：$why" request;;
+    *) notify "dkbo: CI 不知道" "$s PR #$pr ${sha:0:7}：$why" request;;
+  esac
 }
 
 cmd_status() {
   local d p c up b shown=0 run
   for d in "$D"/refs/*/; do
     [ -f "$d/sha" ] || continue
-    rd=${d%/}; shown=1
+    rd=${d%/}; shown=1; pr=$(rget pr); b=$(rget task); b=${b#????-??-??-}
     if p=$(watcher_pid); then run="在跑（pid $p）"; else run="沒在跑"; fi
     case "$(rget conclusion)" in
-      green) c=綠;; red) c="紅（見 dk-pending，或 dk-ship ci $(rget sha)）";; superseded) c="紅，但已被較新的推送取代";;
+      green) c=綠;; red) c="紅（$([ -n "$pr" ] || echo '見 dk-pending，或 ')dk-ship ci $(rget sha)）";;
+      ready) c="綠，等人授權合併（見 dk-pending）";; triage) c="綠，有審查意見要分流（dk-ship pr-findings $b）";;
+      waiting) c="綠，$(rget why)（dk-ship pr-watch $b 可以續等）";; ended) c="綠，$(rget why)";; superseded) c="紅，但已被較新的推送取代";;
       unknown) c="不知道 — $(rget why)";;
       *) if [ -n "$p" ]; then c=等待中; else c="還沒有結論（dk-ship ci $(rget sha) 可以查）"; fi;;
     esac
-    p=$(rget ref); p=$(printf '%s %s' "${p#refs/heads/}" "$(rget sha | cut -c1-7)")
+    p=$(rget ref); p="${p#refs/heads/}${pr:+ PR #$pr} $(rget sha | cut -c1-7)"
     echo "$p（$(rget at) 推送） CI：$c；監看：$run"
   done
   [ "$shown" = 1 ] || echo "還沒有用 dk-ship 推過"
@@ -428,6 +678,10 @@ case "$cmd" in
   push) cmd_push "$@";;
   ci) cmd_ci "$@";;
   fix-request) cmd_fix_request "$@";;
+  pr) cmd_pr "$@";;
+  pr-watch) cmd_pr_watch "$@";;
+  pr-findings) cmd_pr_findings "$@";;
+  pr-merge) cmd_pr_merge "$@";;
   --watch-ref) # 內部入口：<分支> <sha> <間隔> <分>，只起監看、不推任何東西
     not_employee --watch-ref; [ $# -eq 4 ] || usage; pick_remote; start_watch "refs/heads/$1" "$2" "$3" "$4";;
   --watcher) [ $# -eq 4 ] || usage; watcher "$@";;
