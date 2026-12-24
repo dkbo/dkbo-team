@@ -40,6 +40,9 @@ kind_args() { echo "--model $1 --effort $2 --permission-mode auto$(dk_add_dirs)"
 # CLI 那側的 session 顯示名（session picker 與終端標題）。herdr 的註冊名是另一回事：
 # 它只吃 [a-z][a-z0-9_-]{0,31}，放不進 workspace 名字裡的斜線。
 kind_session_args() { [ -n "${1:-}" ] && echo "--name $1"; return 0; }
+# Remote Control 的旗標，一行一個參數（標題可以含空白，不能用字串接）。只有 dk-leader --run 會用；
+# RC 會把對話上傳，所以規劃領導與員工都不帶。
+kind_rc_args() { [ -z "${1:-}" ] || printf '%s\n' --remote-control "$1"; }
 # 員工專用的 PreToolUse guard（hooks/dk-guard 擋掉已知會跳審批的指令，訊息附替代做法）。
 # 只由 dk-spawn、dk-chore 接在 kind_args 後面；dk-leader 不接，所以不併進 kind_args。
 # --settings 吃檔案路徑，檔內 command 用 "$DK_ROOT" 展開（員工 pane 的環境變數），.dkbo/ 整個搬走也不用改。

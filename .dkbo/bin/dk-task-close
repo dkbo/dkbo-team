@@ -9,7 +9,7 @@
 #   單 repo、有 worktree、非 legacy 的任務，主分支有任務記憶以外的新變動就先 merge 進任務分支
 #   （不 rebase）、重跑 DK_TEST_CMD，綠了才合併。--no-sync（只給人手動用）跳過接主分支。
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
 dk_require_herdr
 # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
 # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
@@ -185,6 +185,7 @@ check_tip() {
 # （dk-timeline 拿 task-close 當結案時間）。
 auto_decline() {
   dk_process "auto-declined: $declines"
+  dk_title_sync "$dir" || true   # 當場更新：人馬上看得到「等你決定」，不等守望下一輪
   set_decline_line "$declines"
   herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
   commit_memory
@@ -364,6 +365,7 @@ if [ "$abandon" = 1 ]; then
   cleanup; del_branches -D
   index_set abandoned "$reason"
   dk_process "task-close abandoned: $reason"
+  dk_title_sync "$dir" || true   # 守望已經停掉，最後一次由這裡更新（下面兩處同理）
   commit_memory
   echo abandoned; finish_note; exit 0
 fi
@@ -455,6 +457,7 @@ if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work al
   sha=$(git -C "$DK_PROJECT_ROOT" rev-parse --short HEAD); cleanup
   index_set "done" "in-tree $sha"
   dk_process "task-close in-tree $sha"
+  dk_title_sync "$dir" || true
   fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
   commit_memory
   echo "closed $sha"; finish_note; exit 0
@@ -529,4 +532,4 @@ if [ "$auto" = 1 ]; then
 fi
 commit_memory
 echo "merged $sha"; finish_note
-[ "$tab_scheduled" = 0 ] || auto_close_tab
+if [ "$tab_scheduled" = 1 ]; then auto_close_tab; else dk_title_sync "$dir" || true; fi

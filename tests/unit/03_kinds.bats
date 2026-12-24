@@ -195,3 +195,7 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
   [ "$( . "$DK_ROOT/kinds/agy.sh"; echo "${KIND_BLOCK_GRACE_SEC:-0}")" = 0 ]
   [ "$(grep -c '^KIND_BLOCK_GRACE_SEC=' "$DK_ROOT/kinds/claude.sh")" -eq 1 ]
 }
+@test "kind_rc_args: claude 一行一個參數（名字含空白也是一行），codex 與 agy 回空，空名字不吐旗標" {
+  dk_kind_load claude; [ "$(kind_rc_args '店・金 流')" = "$(printf '%s\n' --remote-control '店・金 流')" ]; [ -z "$(kind_rc_args '')" ]
+  for k in codex agy; do dk_kind_load "$k"; [ -z "$(kind_rc_args '店・金 流')" ]; done
+}

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# dk-title [<短名>]                 — 印這個任務的 tab 與 session 標題、tab 是否被人改過
+# dk-title set [<短名>] "<新名>"    — 改給人看的任務名並立刻更新 tab（人改過的也重新接手）
+# dk-title auto [<短名>]            — 清掉自訂名，恢復自動
+# 省略短名＝目前綁定的任務。退出碼：0 成功／2 用法或名字不合法／1 其他。
+# 自訂名放 .sessions/title/，不改 .task.env、INDEX、brief，也不動 herdr 註冊名與分支名。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/title.sh"
+bad() { echo "dk-title: $*" >&2; exit 2; }
+usage() { bad '用法：dk-title [<短名>]｜dk-title set [<短名>] "<新名>"｜dk-title auto [<短名>]'; }
+resolve() { # [SHORT] → dir
+  if [ $# -eq 0 ]; then dir=$(dk_task_dir) || exit 1
+  else
+    [[ "$1" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || bad "短名不合法：'$1'"
+    dir=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true)
+  fi
+  [ -n "$dir" ] && [ -f "$dir/.task.env" ] || dk_die "沒有這個任務：${1:-$dir}"
+  name=$(basename "$dir")
+}
+show() {
+  local tab cur how title
+  tab=$(dk_title_tab "$dir"); title=$(dk_title_make "$dir" tab)
+  echo "tab：$title"
+  echo "session：$(dk_title_make "$dir" session)"
+  if [ -z "$tab" ]; then how="沒有可更新的 tab"
+  else
+    cur=$(dk_title_live "$tab") || cur=""; how="自動更新"
+    if dk_title_touched "$dir" "$tab" "$cur" "$title"; then
+      how="人改過${cur:+（現在是「$cur」）}，不再自動更新（dk-title set 或 auto 會重新接手）"
+    fi
+  fi
+  echo "tab 名：$how"
+}
+apply() { # 名字已經存好：立刻更新 tab，再說明哪些不會跟著變
+  local tab row
+  dk_title_sync "$dir" force; show
+  tab=$(dk_title_tab "$dir"); row=$(dk_title_row "$name" "$tab")
+  if [ -n "$tab" ] && [ "$row" != "auto"$'\t'"$(dk_title_make "$dir" tab)"$'\t' ]; then
+    echo "dk-title: tab $tab 這次沒改成功，守望下一輪會再試" >&2
+  fi
+  echo "已在跑的 lead 的 session 與 RC 標題不會跟著變；要一起改，請在該 session 打：/rename $(dk_title_make "$dir" session)"
+}
+
+case "${1:-}" in
+  set)
+    shift
+    case $# in 1) new="$1"; resolve;; 2) new="$2"; resolve "$1";; *) usage;; esac
+    [ -n "${new//[[:space:]]/}" ] || bad "新名不得為空"
+    [[ "$new" != *[\"\$\`\\]* && "$new" != *$'\n'* && "$new" != *$'\r'* ]] || bad "新名不得含 \" \$ \` 反斜線或換行"
+    mkdir -p "$DK_ROOT/.sessions/title"; f="$(dk_title_file "$name").name"
+    printf '%s\n' "$new" > "$f.tmp.$$"; mv "$f.tmp.$$" "$f"
+    apply;;
+  auto)
+    shift; [ $# -le 1 ] || usage
+    resolve "$@"; rm -f "$(dk_title_file "$name").name"; apply;;
+  -*) usage;;
+  *) [ $# -le 1 ] || usage; resolve "$@"; show;;
+esac

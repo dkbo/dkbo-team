@@ -20,6 +20,8 @@ KIND_QUOTA_RE="You've hit your usage limit|usage limit|Upgrade to Plus"
 kind_args() { echo "-m $1 -c model_reasoning_effort=$2 -a never -s workspace-write$(dk_add_dirs)"; }
 # codex 沒有設 session 顯示名的旗標（`codex --help` 只有 --name 之外的東西），回空字串。
 kind_session_args() { return 0; }
+# codex 沒有 Remote Control，回空。
+kind_rc_args() { return 0; }
 # guard 只掛 claude 員工的 PreToolUse hook，codex 沒有對應機制，回空字串（契約同 kind_session_args）。
 kind_guard_args() { return 0; }
 kind_mcp_list() { codex mcp list 2>/dev/null | awk 'NR>1{print $1}'; }

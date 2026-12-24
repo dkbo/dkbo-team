@@ -187,10 +187,11 @@ launched() { grep -q "^agent prompt leader-$1 " "$HERDR_STUB_LOG"; }
 }
 
 # --- AC6：規劃領導 -----------------------------------------------------------------
-@test "AC6: dk-leader --queue 一律開 plan/<短名> tab、提示指向需求檔與佇列任務段、id 記進佇列項" {
+@test "AC6: dk-leader --queue 一律開新 tab（label 是標題）、提示指向需求檔與佇列任務段、id 記進佇列項" {
   add pay 金流
   HERDR_WORKSPACE_ID=wZ run dk-leader pay 金流 --queue "$Q/pay/request.md"; [ "$status" -eq 0 ]
-  grep -q '^tab create --workspace wZ .*--label plan/pay --no-focus' "$HERDR_STUB_LOG"
+  grep -q "^tab create --workspace wZ .*--label $(basename "$PROJECT")・金流・計畫中 --no-focus" "$HERDR_STUB_LOG"
+  [ "$(cat "$Q/pay/tablabel")" = "$(basename "$PROJECT")・金流・計畫中" ]
   refute_grep '^pane split' "$HERDR_STUB_LOG"
   p=$(grep '^agent prompt leader-pay ' "$HERDR_STUB_LOG")
   [[ "$p" == *"LEADER.md"* && "$p" == *"skills/plan/SKILL.md"* && "$p" == *"佇列任務"* ]]

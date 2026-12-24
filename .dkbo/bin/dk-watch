@@ -4,7 +4,7 @@
 # dk-watch --chores [--once] [--interval SEC] [--ensure]  — blocked watcher for the running chores (no task binding)
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/kinds.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/title.sh"
 once=0; interval=""; ensure=0; chores=0; events=0
 while [ $# -gt 0 ]; do case "$1" in
   --once) once=1; shift;; --interval) interval="$2"; shift 2;;
@@ -379,6 +379,7 @@ idle_check() { # NOW LIST
 
 tick() {
   [ -f "$dir/.panes" ] || exit 0
+  dk_title_sync "$dir" || true   # 放在 agent list 之前：那一步失敗會直接結束這一輪
   local now list; now=$(date +%s); list=$(dk_h_soft agent list) || return 0
   mkdir -p "$dir/.blocked"
   while read -r agent _pane; do
