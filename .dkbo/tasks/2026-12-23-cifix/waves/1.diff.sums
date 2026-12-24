@@ -1,0 +1,4 @@
+main	.dkbo/hooks/dk-guard	31104965191099
+main	.github/workflows/ci.yml	33621543981436
+main	changes/2026-12-23-cifix.md	542150995543
+main	tests/unit/37_shellcheck.bats	2259580503330

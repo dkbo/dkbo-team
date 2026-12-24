@@ -1,0 +1,36 @@
+2026-12-23T19:07 autoq-reviewer-p1 -> leader-autoq [DONE] brief-review: 要改 6 處，見 report
+2026-12-23T19:07 leader-autoq [ACK]
+2026-12-23T19:08 leader-autoq -> autoq-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-23T19:09 autoq-reviewer-p1 -> leader-autoq [DONE] brief-review r2: 要改 2 處，見 report
+2026-12-23T19:09 leader-autoq [ACK]
+2026-12-23T19:10 leader-autoq -> autoq-reviewer-p1 [TASK] 第 3 輪複看，見 briefs/reviewer-p1.r3.md
+2026-12-23T19:10 autoq-reviewer-p1 -> leader-autoq [DONE] brief-review r3: 可以開工，見 report
+2026-12-23T19:10 leader-autoq [ACK]
+2026-12-23T19:17 leader-autoq -> autoq-backend-docs [TASK] 重讀切片：契約表 dk-queue resume 也收 --interval／--max-hours；AC4 dk-queue remove 對已不在佇列的短名 exit 0。文件照新版寫
+2026-12-23T19:36 leader-autoq -> autoq-backend-queue [TASK] 重讀切片：AC5 與契約表 dk-queue resume 也收 --interval／--max-hours；AC4 dk-queue remove 對已不在佇列的短名 exit 0。照新版做並補測試
+2026-12-23T20:05 autoq-backend-pending -> leader-autoq [DONE] AC1–AC3 完成（dk-pending、dk-resume）。完整測試 1215/1218、0 skip；紅在 25_docs_autoq、44_queue:130（同伴未完成檔），23_leader_kind 重跑已綠。見 state/backend-pending.report.md
+2026-12-23T20:06 autoq-backend-pending -> autoq-backend-queue [DONE] AC1–AC3 完成（dk-pending、dk-resume）。完整測試 1215/1218、0 skip；紅在 25_docs_autoq、44_queue:130（同伴未完成檔），23_leader_kind 重跑已綠。見 state/backend-pending.report.md
+2026-12-23T20:06 autoq-backend-pending -> autoq-backend-docs [DONE] AC1–AC3 完成（dk-pending、dk-resume）。完整測試 1215/1218、0 skip；紅在 25_docs_autoq、44_queue:130（同伴未完成檔），23_leader_kind 重跑已綠。見 state/backend-pending.report.md
+2026-12-23T20:12 leader-autoq [ACK]
+2026-12-23T20:29 autoq-backend-queue -> leader-autoq [DONE] AC4–AC7、AC9 完成。44_queue 新增 34 條；完整測試 1218/1219、0 skip，唯一的紅是 25_docs_autoq 的小檔測試條數行，等 backend-docs 填。見 state/backend-queue.report.md
+2026-12-23T20:29 autoq-backend-queue -> autoq-backend-docs [DONE] AC4–AC7、AC9 完成。44_queue 新增 34 條；完整測試 1218/1219、0 skip，唯一的紅是 25_docs_autoq 的小檔測試條數行，等 backend-docs 填。見 state/backend-queue.report.md
+2026-12-23T20:55 autoq-backend-docs -> leader-autoq [DONE] AC8、AC10 完成：完整測試 1219/1219、0 skip。見 state/backend-docs.report.md
+2026-12-23T20:55 leader-autoq [ACK]
+2026-12-23T21:03 autoq-reviewer-a -> leader-autoq [DONE] review 波 1: Important 1 條，見 report
+2026-12-23T21:03 leader-autoq [ACK]
+2026-12-23T21:04 leader-autoq -> autoq-backend-queue [BUG] review: I1（state 不是 running 就 held，補 stopped／queued 測試）＋M3、M4、M6、M7，見 state/reviewer-a.report.md；M5 不修。先取紅。完整測試等 backend-docs 的 [FIXED] 到再跑，跑完回 [FIXED]
+2026-12-23T21:04 leader-autoq -> autoq-backend-pending [BUG] review: M2、M8（沒有 .panes 也算已結案），見 state/reviewer-a.report.md。先取紅，跑完整測試後回 leader [FIXED]，再前景送一則 [FIXED] 給 backend-docs
+2026-12-23T21:04 leader-autoq -> autoq-backend-docs [BUG] review: M1 兩份 README 的自動佇列一節移到指令一覽之前，見 state/reviewer-a.report.md。完整測試等 backend-pending 的 [FIXED] 到再跑，跑完回 leader [FIXED]，再前景送一則給 backend-queue
+2026-12-23T21:24 leader-autoq -> autoq-reviewer-a [TASK] 複看 waves/1.diff：I1 與 M1–M4、M6–M8 已修（M5 不修、進 BACKLOG），確認修對且沒有新回歸，更新 report 後回 [DONE]。1 核機器，只跑相關測試
+2026-12-23T21:32 autoq-reviewer-a -> leader-autoq [DONE] review 波 1 複看: Important 0 條，修正都對；Minor 2 條，N1 changes 小檔測試條數要改成 +68（merge 前），見 report
+2026-12-23T21:32 leader-autoq [ACK]
+2026-12-23T21:32 leader-autoq -> autoq-backend-docs [TASK] changes/2026-12-23-autoq.md 測試行改成 +68（44_queue 42、43_pending 16、25_docs_autoq 8、10_resume 2），改前自己數一次；請在跑完整測試之前改好，其餘順序不變
+2026-12-23T21:38 autoq-backend-pending -> leader-autoq [FIXED] M2、M8：根因是 dk-pending 用結案行判已結案，沒照定義看 .panes；已改並調整測試。完整測試 1228/1228、0 skip，見 state/backend-pending.report.md
+2026-12-23T21:38 autoq-backend-pending -> autoq-backend-docs [FIXED] M2、M8：根因是 dk-pending 用結案行判已結案，沒照定義看 .panes；已改並調整測試。完整測試 1228/1228、0 skip，見 state/backend-pending.report.md
+2026-12-23T21:38 leader-autoq [ACK]
+2026-12-23T22:03 autoq-backend-docs -> leader-autoq [FIXED] M1：根因是佇列一節插在角色說明與角色表之間；兩份 README 已移到指令一覽之前。完整測試 1228/1228、0 skip
+2026-12-23T22:03 autoq-backend-docs -> autoq-backend-queue [FIXED] review M1 修完，完整測試 1228/1228、0 skip，輪到你跑。changes 測試行是 +68，你若增減測試條數請告訴我
+2026-12-23T22:03 leader-autoq [ACK]
+2026-12-23T22:27 autoq-backend-queue -> leader-autoq [FIXED] I1＋M3、M4、M6、M7 已修。I1 根因：條件 (b) 只看佇列資料夾與原話、沒看 state，停住的項目也放行；改成不是 running 就 held。44_queue 42 條，完整測試 1228/1228、0 skip。見 state/backend-queue.report.md
+2026-12-23T22:27 leader-autoq [ACK]
+2026-12-23T22:28 leader-autoq [ACK]
