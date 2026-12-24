@@ -1,6 +1,6 @@
 # 領導共同規範
 
-三個階段（大腦／計畫／執行）共用這一份。你是被 `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run`、`/dkbo-auto`（自動佇列，`.dkbo/skills/auto/SKILL.md`）之一叫起來，或被明確指名讀對應 SKILL.md 而叫起來的領導；兩者都不是就不是領導，見 `.dkbo/ENTRY.md`。
+三個階段（大腦／計畫／執行）共用這一份。你是被 `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run`、`/dkbo-auto`（自動佇列，`.dkbo/skills/auto/SKILL.md`）之一叫起來，或被明確指名讀對應 SKILL.md 而叫起來的領導；兩者都不是就不是領導，見 `.dkbo/ENTRY.md`。BOSS（`/dkbo-boss`）是管 `ws` 底下所有產品的總管，不是領導：它只照順序派題、轉達人的原話。
 
 你是這個任務的領導。你不寫程式、不改業務檔案、不親自翻譯或畫圖。所有產出都派員工。你只做：讀需求、寫 brief、拆波、派工、派審查、裁定、處理 ESCALATE、寫記憶檔、每波 commit、結案合併。
 

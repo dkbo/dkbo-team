@@ -54,6 +54,42 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 - **中途失敗（exit 4）**：不自動退回，列出已合（含合併 sha）、失敗、還沒碰的 repo，worktree 與分支全留。排除原因後重跑 `dk-task-close`，已合的不重合、也不再重測，接著把剩下的合完。想退掉已合的，到那個 repo `git revert -m 1 <sha>`。
 - 不支援：in-tree 任務、多 repo 走 PR、跨 repo 的整合測試。
 
+## BOSS 層
+產品一多，就不用一個一個切過去看。BOSS 是一個常駐的 claude session（herdr 註冊名 `boss`、tab 名 `BOSS`），看得到 `DK_WS`（預設 `$HOME/ws`）底下所有產品：人說「做 X」，它拆成題、回報、照順序派給各產品，全機同時只跑一個任務（`BOSS_MAX` 可調）。它不讀程式、不改產品的檔、不替人授權、不自己改順序。只支援 claude。平常跟它說話就好（`/dkbo-boss`，規範在 `skills/boss/SKILL.md`），下面的指令是它在用的。**尚未在真 herdr 上實跑**：只用假 herdr、假 claude 與暫存的 `DK_WS` 測過。
+
+### 從零到第一張單
+在 herdr 內、從 **dkbo 原始碼倉**執行（BOSS 之後的提示、hook、排程器都用這一份；要更新才會用新版）：
+```bash
+.dkbo/bin/dk-ws init shop                                # 建產品
+.dkbo/bin/dk-ws add shop <git 來源> --name web           # 放 repo
+# 到 ~/ws/shop 跑一次 /dkbo-init 填好測試指令，commit
+.dkbo/bin/dk-boss start                                  # 開 BOSS tab、起排程器
+.dkbo/bin/dk-boss enroll shop "shop 交給 BOSS 派工"       # 你的原話
+```
+然後到 `BOSS` tab 說「shop 加上登入頁」。它拆題、回報、派工；要你決定、停住、全部跑完時才叫醒它並通知你。
+
+- 第一次開：claude 會問是否信任 `.boss/` 這個資料夾，開 Remote Control 也可能要確認，`start` 這時 exit 1 並印出 pane。到那個 pane 按過之後再跑一次 `dk-boss start`，會接回同一個 session。
+- 更新那個 dkbo 原始碼倉之後，`dk-boss stop` 再 `dk-boss resume`，排程器才換成新版。
+
+### 指令
+| 指令 | 做什麼 |
+|---|---|
+| `dk-boss start`、`dk-boss stop`、`dk-boss resume` | `start` 建 `<DK_WS>/.boss/`、開 tab、起 claude 與排程器（已在跑就只印 pane；claude 死了在同一個 pane 重起，那個 pane 沒有 BOSS 的環境變數就改開新 tab）；`stop` 只停排程器，tab 與在跑的任務不動；`resume` 讓排程器接著跑、不重派在跑的題。`start`、`resume` 可帶 `--interval <秒>`（輪詢，預設 30）、`--grant-min <分>`（放行轉出後多久沒人接手就算停住，預設 15）、`--queue-interval <秒>`（傳給產品的 `dk-queue`）；省略沿用上次 |
+| `dk-boss status [--json]` | 每個產品一段（在跑的任務與狀態、排隊中的題、最近結案、待決數、`dk-ws check` 問題數），加跨產品的單與題、排程器狀態。只讀；讀不到的產品寫原因，不影響其他 |
+| `dk-boss pending`、`dk-boss answer "<產品>-<N><代號> …"` | 所有產品的未決項，編號 `<產品>-<N>`；`answer` 整批驗過才轉給各產品的 `dk-pending`，任一個不成立就整批不送（exit 2） |
+| `dk-boss grant <產品>-<N> "<人的原話>"`、`dk-boss drop <產品>-<N> "<原因>"` | 逐字轉給該產品。放行的是 BOSS 派的 `held` 題而名額已滿時，先存下原話（題是 `granted`），有空位才轉出；`drop` 可收回放行 |
+| `dk-boss order "<人的原話>"`、`dk-boss add <單> <產品> <短名> "<顯示名>" --from <檔>`、`dk-boss go <單>` | 開單、加題、開始派。`go` 只涵蓋當下的題，已 `go` 的單再 `go` → exit 2 |
+| `dk-boss next <題> "<人的原話>"`、`dk-boss remove <題>` | 把排隊中的題排到最前（不打斷在跑的）；移除還沒跑或停住的題（任務、分支、worktree 不動） |
+| `dk-boss enroll <產品> "<人的原話>"`、`dk-boss unenroll <產品>` | 入列才會派工：把該產品 `DK_GATE1_AUTO` 設成 `"1"`（沒有 `DK_GATE1_HOLD` 就補預設值）並 commit 它的 `settings.env`；`unenroll` 停止派工、還原原值。兩者遇到該檔有未 commit 的改動都 exit 2、不動它。沒入列的產品 `status`、`pending`、`answer` 照用 |
+| `dk-boss run <產品> <dk-指令> …` | 在該產品根目錄、乾淨環境跑它自己的指令，只准 `dk-ship`、`dk-queue list`、`dk-pending list`、`dk-status`、`dk-resume`、`dk-title`、`dk-timeline`、`dk-metrics`。帶任務名的 `dk-resume` 會寫該產品的綁定，只想看用 `dk-status --json <任務>` |
+| `dk-boss upgrade "<人的原話>"` | 用 BOSS 那份 dkbo 跑 `dk-ws upgrade` |
+
+- 授權只認人的原話，逐字存、逐字傳（以 `--` 開頭的會被擋）。員工 pane 只能跑 `status`、`pending`，其餘 exit 2。
+- 同時只跑一個任務：人直接在產品起的任務也算進去；停在關卡①等放行的不算。排程器零 token、只輪詢檔案與 herdr。
+- 設定在 `<DK_WS>/.boss/boss.env`：`BOSS_MAX`（同時任務數，預設 `"1"`）、`BOSS_RC`（預設 `"1"`，BOSS 開 Remote Control；**開著的期間對話內容會存在 Anthropic 伺服器**，`"0"` 關閉）。同一個資料夾還有 `notes.md`（BOSS 自己的記事）與 `drafts/`（需求檔草稿）。
+- `flock` 是軟依賴：沒有它的機器（例如 macOS 預設）BOSS 層不上鎖，指令與排程器同時改狀態可能互相蓋掉。
+- BOSS 的對話太長會提醒你：先叫它把重點記進 notes，再打 `/clear`，身分、`notes.md` 尾端與看板會自動補回（看板 1.5 秒內取不到就叫它自己跑 `dk-boss status`，產品的舊任務多時常常來不及）；它不會自己接著做，排程器照跑。提醒的門檻固定 150000 token。herdr 重啟後還原的 pane 沒有 `DK_BOSS` 等環境變數，清對話不會補回：關掉那個 tab 再 `dk-boss start`。
+
 ## 給 AI 的一鍵安裝
 把下面整段貼給在 herdr 內、目標專案根目錄開啟的 Claude Code（或任何能跑 bash 的 agent）：
 
@@ -81,7 +117,7 @@ leader
 
 ## 手動安裝（同一件事拆開）
 1. 複製 `.dkbo/` 到專案根目錄，但先拿掉 `tasks/`、`decisions.md`、`PROJECT.md`、`settings.env`、`.sessions/`：那是源碼倉 dkbo 自己的開發紀錄與設定，不是你專案的（與「更新 dkbo」的 rsync 排除同一組）。
-2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto` 六個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
+2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss` 七個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
 3. `git add -A && git commit`。員工在 worktree 工作，只看得到已 commit 的檔案，這步不能省。
 4. 在 herdr 內的 Claude Code 執行 `/dkbo-init`：偵測已裝的 AI CLI、選主模型與第二三意見、改寫角色檔的 model/effort、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
 
@@ -89,7 +125,7 @@ leader
 ```bash
 .dkbo/bin/dk-whoami            # leader
 .dkbo/bin/dk-version           # dkbo 0.21.0
-ls -l .claude/skills .agents/skills | grep dkbo   # 十二個 symlink
+ls -l .claude/skills .agents/skills | grep dkbo   # 十四個 symlink
 tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 ```
 
@@ -119,6 +155,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 給 dashboard 讀：`.dkbo/bin/dk-status --json [<任務>]` 唯讀輸出任務記憶的 JSON，schema 見 `.dkbo/status-schema.md`；細節見下方「給 dashboard 讀的 JSON」。
 - 新角色：`/dkbo-add-role`。
 - 自動修 issue：`/dkbo-auto`，或直接說「開始自動修 issue」，見下方「自動佇列與待決清單」。
+- 多個產品一起管：`/dkbo-boss`（或說「開 BOSS」），見下方「BOSS 層」。
 - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
 - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，檔位依 `DK_REVIEW_TIER`，預設 L）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
 - 波中改 brief：`dk-wave-open <N> --refresh` 依當下 brief 重產第 N 波所有成員的切片並重算整波逾時，不動 base、不重派；改完再 `dk-msg <員工> "[TASK] 重讀切片"`。
@@ -128,9 +165,9 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
 
 ## 清對話自動恢復
-只對 `dk-leader` 起的 claude 領導有效（規劃與執行都算）：`dk-leader` 起它時帶 `--settings <DK_ROOT>/hooks/claude-leader.settings.json`，裡面把 `hooks/dk-session` 掛在 `SessionStart` 與 `Stop`，不改你的 `.claude/settings.json` 與使用者層設定。你自己開的 session、codex、agy 領導沒有這個機制：清掉之後重新叫原本的 skill，想看進度跑 `dk-resume`。升級前就在跑的領導要重新起過才有。
+只對 `dk-leader` 起的 claude 領導有效（規劃與執行都算；BOSS 也掛同一份，行為見「BOSS 層」）：`dk-leader` 起它時帶 `--settings <DK_ROOT>/hooks/claude-leader.settings.json`，裡面把 `hooks/dk-session` 掛在 `SessionStart` 與 `Stop`，不改你的 `.claude/settings.json` 與使用者層設定。你自己開的 session、codex、agy 領導沒有這個機制：清掉之後重新叫原本的 skill，想看進度跑 `dk-resume`。升級前就在跑的領導要重新起過才有。
 
-- 補進度：`/clear`、resume、compact 之後，hook 把你是哪個任務的規劃或執行領導、要讀哪兩份規範、`dk-resume` 的看板補進對話（上限 9000 字元，超過先把 brief 換成路徑；看板 1.5 秒內取不到就改叫它自己跑 `dk-resume`）。任務已結案、沒綁任務時什麼都不補。
+- 補進度：`/clear`、resume、compact 之後，hook 把你是哪個任務的規劃或執行領導、要讀哪兩份規範、`dk-resume` 的看板補進對話（上限 9000 字元，超過先把 brief 換成路徑；看板 1.5 秒內取不到就改叫它自己跑 `dk-resume`；BOSS 則叫它自己跑 `dk-boss status`）。任務已結案、沒綁任務時什麼都不補。
 - 接著做：只有 `/clear` 會在 pane 閒下來後自動送一則提示叫它接著做；resume 與 compact 只補進度。60 秒內送不到就放棄，記在 `.sessions/<任務>.watch.log`，你自己打一句即可。
 - 太長提醒：`settings.env` 的 `DK_CTX_WARN`（單位 token，出廠 `"150000"`）。對話達到這個長度時，領導停下來的那一刻在畫面與桌面通知提醒你，之後每多 100000 token 再提醒一次。`"0"` 關閉；沒有這個鍵或不是數字也視為 `"0"`，升級不會改你的 `settings.env`，要提醒就自己加 `DK_CTX_WARN="150000"`。
 - 清之前先叫領導把還沒寫下的裁定與進度存檔；沒寫進檔案的東西清掉就沒了。`/clear` 要你自己打，dkbo 不會替你清。
@@ -217,7 +254,7 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 |---|---|
 | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
-| `skills/` | `init`、`add-role`、`auto`（自動佇列），與 `brain`／`plan`／`run` 三篇階段規範 |
+| `skills/` | `init`、`add-role`、`auto`（自動佇列）、`boss`（BOSS 層），與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
 | `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串）；`kind_leader_args` 給 `dk-leader` 起的領導用、一行一個參數（claude 回 `--settings` 與 `<DK_ROOT>/hooks/claude-leader.settings.json`，codex、agy 回空；沒有這支的自訂 kind 照常啟動、只是沒有清對話恢復）；claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
 | `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills`；領導的清對話恢復：`dk-session`、`claude-leader.settings.json` |
@@ -245,6 +282,8 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 | 重開機或 herdr 重啟後，員工停住不動、`dk-whoami` 認成 leader | herdr 還原的 pane 沒有 `DK_*` 環境變數，`dk-msg` 送不出、guard 沒掛。`dk-resume` 在「在線員工」段後面逐位印 `⚠ …沒有 DK_AGENT 環境變數` 與重派指令，照做即可。偵測靠 `.panes` 記的 pane id，還原後 id 變了就查不到、不會印。 |
 | `herdr 0.8.x is older than the 0.9.0 dkbo needs` | dkbo 對 herdr 的 JSON 形狀與 `--ratio`／`--amount` 語義是實測 0.9.0 得到的，舊版會讓版面歪掉、watcher 靜靜失效，所以直接拒跑。升級 herdr。 |
 | `herdr X is newer than the 0.9.x series dkbo verified` | 只是提醒，照跑。跑一次 `tests/integration/herdr-real.sh`（零 token）確認形狀沒變，沒問題就把 `.dkbo/lib/common.sh` 的 `DK_HERDR_VERIFIED` 往上調。 |
+| `dk-boss start` 說首段提示沒送到或 `agent start` 失敗 | 多半停在資料夾信任或 RC 確認：到印出的 pane 按過，再跑一次 `dk-boss start`；不想開 RC 就把 `<DK_WS>/.boss/boss.env` 改成 `BOSS_RC="0"`。 |
+| BOSS 不再派工 | `dk-boss status` 最後一行看排程器在不在跑、哪些任務占著名額、哪一題停住；沒在跑用 `dk-boss resume`，紀錄在 `<DK_WS>/.boss/state/sched.log`。BOSS 派的題停住或撤掉後，領導不見就自動放掉名額；領導還活著（逾時）就照占，`dk-boss remove` 只解除同產品的排隊，名額要等該產品結案、放棄或領導退出（herdr 查不到時當作還活著）。人自己起的任務已交棒、沒結案就一直占著（領導不見也一樣），到那個產品結案或放棄它。 |
 | 開了 `DK_RC="1"` 之後 `--run` 失敗，或 lead 停著不動 | 多半是這台機器第一次開 RC 的確認對話框，或這版 CLI 不支援 RC；照上方「取名與遠端控制」的兩種情況處理。 |
 | tab 名字不再跟著進度更新 | 手動改過 tab 名就不再覆蓋：`dk-title <短名>` 看是不是被判為人改過，`dk-title set <短名> "<名>"` 或 `dk-title auto <短名>` 重新接手。非佇列的規劃 tab 本來就不更新。 |
 | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |

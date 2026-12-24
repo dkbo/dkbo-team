@@ -20,5 +20,5 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指�
 關卡①過了、`--gate1` 記完，這個階段就結束。告訴人「brief 已定案，要開始跑波叫 `/dkbo-run`（`.dkbo/skills/run/SKILL.md`）」，然後結束這個 turn。不要自己接著 `dk-wave-open`（唯一例外是下一段的佇列任務：過關直接 `dk-leader <short> --run`）。
 
 ## 佇列任務
-首段提示叫你照本段做的任務（`dk-queue` 開的）沒有人在旁邊：全程不停下來問人，要人決定的用 `dk-pending add`。結案方式填 `自動合併並關 tab`；審查收斂、reviewer 關掉之後跑 `dk-task-new <short> --gate1 --auto`（到審查上限仍有必改也是關掉 reviewer 跑它，不自己停著等）。exit 0：直接 `dk-leader <short> --run` 交棒。exit 6：它已建好待決項，停在原地等答覆。exit 1：既有的閘沒過，照它印的訊息處理。
+首段提示叫你照本段做的任務（`dk-queue` 開的；BOSS 派來的題與佇列任務相同）沒有人在旁邊：全程不停下來問人，要人決定的用 `dk-pending add`。結案方式填 `自動合併並關 tab`；審查收斂、reviewer 關掉之後跑 `dk-task-new <short> --gate1 --auto`（到審查上限仍有必改也是關掉 reviewer 跑它，不自己停著等）。exit 0：直接 `dk-leader <short> --run` 交棒。exit 6：它已建好待決項，停在原地等答覆。exit 1：既有的閘沒過，照它印的訊息處理。
 答覆記進 process.md 後：`pending-grant` → `dk-task-new <short> --gate1`（因審查上限停下的改 `--gate1 --over-cap "<原話>"`；原話含它拒收的字元〔換行、`"`、`$`、反引號、反斜線〕就 `dk-pending add --auth` 再請人換一句，不得自行改寫）→ `dk-queue resume`（叫回執行器看著它）→ `dk-leader <short> --run`。`pending-drop` → `dk-task-close --abandon "<原因>"` 再 `dk-queue remove <short>`。`pending-answer`（佇列停下的選擇題）由轉達答覆的 session 執行（auto 篇 ⑤），你不用動。

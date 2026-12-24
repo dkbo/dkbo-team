@@ -184,6 +184,10 @@ refused() { # 說明關鍵字 來源 — --move 要 exit 2、來源還在、產�
   local a="$output"; ok; [ "$output" = "$a" ]
   DK_AGENT=x ok list
 }
+@test "BOSS 的 .boss/（就算裡面有 .dkbo）不當成產品" {
+  ok init shop; mkdir -p "$DK_WS/.boss/.dkbo/bin"; echo 0.0.1 > "$DK_WS/.boss/.dkbo/VERSION"
+  ok list; [ "$(wc -l <<< "$output")" -eq 2 ]; [[ "$output" != *boss* ]]; run ws check; [[ "$output" != *boss* ]]
+}
 @test "AC6: 佇列執行器活著 → list 印「是」" {
   ok init shop; printf '#!/bin/sh\nsleep 60\n' > "$T/dk-queue"; chmod +x "$T/dk-queue"
   "$T/dk-queue" --runner 3>&- & BG=$!

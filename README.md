@@ -86,6 +86,26 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 `dk-ws init shop` 建產品、`dk-ws add shop <來源> --name web` 放 repo。跨 repo 的任務一樣可以選自動合併：全部預檢過、測試全綠才一起合（主 repo 最後），中途失敗停下問人、不自動退回。搬移既有資料夾、更新 dkbo、建遠端紀錄倉都要你親口一句話，`dk-ws` 不刪你的任何檔案。細節見 [.dkbo/README.md](.dkbo/README.md) 的「產品資料夾與多倉」。
 
+## BOSS 層（一次管多個產品）
+
+說一句「開 BOSS」：一個常駐的 claude session 看得到 `ws` 底下所有產品。你只跟它說「做 X」，它拆題、回報、照順序派給各產品，全機同時只跑一個任務（`BOSS_MAX`）；要你決定、停住、全部跑完時才通知你。
+
+| skill | 做什麼 |
+|---|---|
+| `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run` | 單一產品的諮詢與雜務／計畫／執行 |
+| `/dkbo-auto` | 單一產品的自動佇列 |
+| `/dkbo-boss` | 跨產品的總管：看進度、派工、一次回待決 |
+| `/dkbo-init`、`/dkbo-add-role` | 初始化專案、加角色 |
+
+從零到第一張單（在 herdr 內、**從 dkbo 原始碼倉執行**，BOSS 用的就是這一份，更新才會用新版）：
+
+1. `dk-ws init shop`、`dk-ws add shop <git 來源> --name web`，到產品裡跑一次 `/dkbo-init`。
+2. `dk-boss start`：開 `BOSS` tab。第一次若跳信任或 Remote Control 確認，在那個 pane 按過再跑一次。
+3. `dk-boss enroll shop "<你的原話>"`：同意後才派工（會打開該產品的自動過關卡①）。
+4. 到 `BOSS` tab 說你要做什麼。
+
+`BOSS_RC="1"`（預設，寫在 `~/ws/.boss/boss.env`）時 BOSS 開 Remote Control，對話內容會存在 Anthropic 伺服器。尚未在真 herdr 上實跑。細節見 [.dkbo/README.md](.dkbo/README.md) 的「BOSS 層」。
+
 ## 自動佇列
 
 說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
@@ -128,6 +148,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
 | `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送 |
 | `dk-ws` | 產品資料夾 `~/ws/<產品>/<repo>`：`init` 建產品、`add <產品> <來源>` 放 repo、不帶參數列出全部、`check` 查問題、`upgrade "<人的原話>"` 更新 dkbo、`remote <產品> "<人的原話>"` 建私有紀錄倉（要 `gh`） |
+| `dk-boss` | BOSS 層：`start`／`stop`／`resume`、`status`、`pending`、`answer`、`grant`、`drop`、`order`＋`add`＋`go`、`next`、`remove`、`enroll`／`unenroll`、`run`、`upgrade`（見「BOSS 層」） |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
 | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望；任務守望每一輪順便更新 tab 標題 |
 | `dk-leader` / `dk-version` | 開第二位領導（kind 取 `DK_LEADER_KIND`，檔位取該 kind 的 L）；`--run` 實體化任務（依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab）並交棒給該 tab 根 pane 的執行領導；印版本 |
@@ -139,7 +160,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 .dkbo/
   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
-  skills/             init、add-role、auto（自動佇列），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+  skills/             init、add-role、auto（自動佇列）、boss（BOSS 層），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
   settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC、DK_CTX_WARN
@@ -173,5 +194,5 @@ CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個
 ## 文件
 
 - [.dkbo/README.md](.dkbo/README.md)：安裝、驗證、日常使用、更新、疑難排解
-- [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run,auto}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
+- [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
 - 設計文件不進版控（`docs/` 已 gitignore）：定案的結論寫進 `.dkbo/decisions.md`，待實作的寫成任務的 `plan.md`。
