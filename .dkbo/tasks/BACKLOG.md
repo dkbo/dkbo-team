@@ -20,3 +20,9 @@
 | 2026-12-24 | autoq 複看 N2 | 停住的佇列項被 `grant` 放行後狀態仍是 `stopped`，`dk-queue resume` 不派執行器看著它；再退回或失聯沒人建待決項（reviewer 實測；合併後對帳會轉 `merged`） | 對帳看到停住之後的 `pending-grant` 就轉回 `running`，逾時從放行起算 |
 | 2026-12-24 | autoq backend-queue 自我審查 | `lib/review.sh` 的 `dk_brief_tally` 把空行算成一個有效輪；`dk-task-new --auto` 已自己擋掉，共用函式沒修 | awk 加 `NF` 條件並補一條空輸入測試 |
 | 2026-12-24 | autoq backend-pending 疑慮 | 沒有 `flock` 的機器上並行 `dk-pending add` 可能撞號（推測，未測） | 先實測；成立就比照沒有 flock 時的其他做法用 `mkdir` 當鎖 |
+| 2026-12-24 | shipci Minor 7 | `dk-ship` 監看期間有人直接在 GitHub 合併 PR，領導與人都沒收到通知，任務停在未結案（reviewer 用替身重現） | 監看看到 `MERGED` 時通知領導跑 `dk-ship pr-merge` 補本機這一側 |
+| 2026-12-24 | shipci Minor 9 | 佇列任務走 PR 時，合併前佇列可能等到單項逾時而停下；合併後要不要 `dk-queue resume` 沒寫（推測，未實測） | 先實測；成立就讓佇列認得「等 PR」的狀態，並補 run 篇 |
+| 2026-12-24 | shipci Minor 11 | 匯出很小的 `COLUMNS` 時 `ps` 截斷命令列，背景監看認不出自己；`dk-queue`、`dk-watch` 同樣寫法（reviewer 用 `COLUMNS=40` 重現） | 三支一起改成 `ps -ww` |
+| 2026-12-24 | shipci Minor 12 | `dk-ship` 查 PR 審查只取最後 100 則，更早的要求修改會漏看，`pr-merge` 擋不到（讀碼，未實測） | 翻頁，或超過 100 則時明說看不全並 exit 3 |
+| 2026-12-24 | shipci backend-ship 完整測試 | `28_brief_review` 的「brloop AC4b」並跑負載下紅過一次，停在準備步驟的 `dk-brief-check`，重跑 13 次都綠；根因未確認（推測是管線在 pipefail 下偶發 SIGPIPE） | 先讓測試失敗時印出 `dk-brief-check` 的輸出，再到負載下重現 |
+| 2026-12-24 | shipci 波 1 | dev 自己把 state 改回 `working` 再改成 `done` 並重送 `[DONE]` 後，`dk-watch` 沒有再推「全員完成」，領導等到整波逾時才發現（實際發生一次，原因未查） | 查聚合的 latch：state 離開 `done` 時清掉 `dev-done` |
