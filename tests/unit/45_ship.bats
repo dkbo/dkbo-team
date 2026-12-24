@@ -635,6 +635,45 @@ not_merged() { refute_grep '^pr merge' "$FAKE_GITHUB/gh.log"; refute_grep 'pr-me
   [ ! -d "$WORKTREE_PATH" ]
 }
 
+@test "AC6: 有人最後一次表態是要求修改 → exit 3 不合併、寫明幾人與下一步（reviewDecision 為空，目前或較舊的 commit 都算）" {
+  opened; local sha
+  for sha in "$H" "$OLD"; do
+    REV="bob:CHANGES_REQUESTED:$sha" prj 1 "$H" -
+    run dk-ship pr-merge login "$WORDS"; [ "$status" -eq 3 ] || { echo "$status $output"; false; }
+    [[ "$output" == *"1 人"*"要求修改"* && "$output" == *"複審"* && "$output" == *dismiss* ]] || { echo "$output"; false; }; not_merged
+  done
+  REV="bob:CHANGES_REQUESTED:$OLD"$'\n'"amy:CHANGES_REQUESTED:$H" prj 1 "$H" CHANGES_REQUESTED
+  run dk-ship pr-merge login "$WORDS"; [ "$status" -eq 3 ]; [[ "$output" == *"2 人"* && "$output" == *dismiss* ]] || { echo "$output"; false; }; not_merged
+}
+@test "AC6: 要求修改的人之後改為核准 → 可以合併" {
+  opened; REV="bob:CHANGES_REQUESTED:$OLD"$'\n'"bob:APPROVED:$H" prj 1 "$H" -
+  run dk-ship pr-merge login "$WORDS"; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q ' ship pr-merged 7 ' "$TD/process.md"
+}
+@test "AC5 監看: 等複審逾時那一刻查詢失敗 → 照樣通知領導" {
+  prtask; fast; green; REV="bob:CHANGES_REQUESTED:$OLD" THR="open:$OLD:甲" prj 1 "$H" CHANGES_REQUESTED
+  cp "$FAKE_GITHUB/pr.1.json" "$FAKE_GITHUB/pr.2.json"; : > "$FAKE_GITHUB/pr.2.fail"
+  prwatch 0.05; until_ok ended dk/login; until_ok told_once; [ "$(nnote 'dkbo: PR #7')" -eq 0 ]
+  grep -q '逾時.*未解決留言 1 則.*dk-ship pr-watch login' "$TD/messages.log"; [[ "$(cat "$S/ship/refs/$(key dk/login)/why")" == *"查不到 PR"* ]]
+}
+@test "AC5: 波已結但員工 pane 還開著 → 提示 dk-wave-close --agent，不叫人先結波" {
+  prtask; echo 'login-reviewer-a wB:p9 1 review' > "$TD/.panes"
+  run dk-ship pr login "$WORDS"; [ "$status" -eq 2 ]
+  [[ "$output" == *"dk-wave-close --agent login-reviewer-a"* && "$output" != *先結波* ]] || { echo "$output"; false; }; no_pr
+}
+@test "AC6: 合併之後 dk-ship 不再顯示等人授權合併，還在跑的監看也不蓋回去" {
+  prtask; fast; green; prj 1 "$H" -
+  prwatch; until_ok ended dk/login; run dk-ship; [[ "$output" == *"等人授權合併"* ]]
+  dk-ship pr-merge login "$WORDS"
+  run dk-ship; [[ "$output" == *"dk/login PR #7 ${H:0:7}"*"CI：已合併"* && "$output" != *"等人授權合併"* ]] || { echo "$output"; false; }
+}
+@test "AC6: 監看還在等審查時就合併 → 那個監看停用，結論維持已合併" {
+  prtask; fast; green; THR="open:$OLD:nit" prj 1 "$H" -
+  prwatch; local p; p=$(wpid dk/login); until_ok grep -q '等複審' "$S/ship.log"
+  dk-ship pr-merge login "$WORDS"
+  until_ok gone "$p"; [ "$(concl dk/login)" = merged ]; [ "$(nauth)" -eq 0 ]; [ "$(nnote 'dkbo: PR #7')" -eq 0 ]
+}
+
 @test "全域約束：dk-ship、替身與本檔沒有把管線接到 grep -q" {
   local re='[|][[:space:]]*grep[[:space:]]+-[a-zA-Z]*q'
   cd "$REPO_ROOT"; refute_grep -E "$re" .dkbo/bin/dk-ship tests/stub/cli/gh tests/stub/cli/curl tests/unit/45_ship.bats

@@ -373,7 +373,7 @@ start_watch() { # REF SHA 間隔 分 — 記下這個 ref 最近的 sha 並在�
 still_mine() { # 前景查詢沒有主人；監看要還是這個 ref 現任的那一個
   [ -n "$watching" ] || return 0
   if [ "$(rget sha)" = "$sha" ] && [ "$(rget pid)" = "$$" ]; then return 0; fi
-  note "$watching 監看 $$ 已被較新的推送取代，退出"; return 1
+  note "$watching 監看 $$ 停用（有較新的推送，或 PR 已合併），退出"; return 1
 }
 red_pending() { # 要在鎖內：同一個 sha 已有未決的就不重建
   local q open
@@ -478,8 +478,11 @@ report_lines() { # → report.md「完成」「驗證」兩節，每行「行號
 pr_ready_task() { # 可以開 PR 的任務：已結波、沒有人在跑、worktree 乾淨、report 寫好
   local n
   pr_open_task
-  [ ! -s "$td/.panes" ] || bad "任務 $short 還有活著的員工 pane，先結波"
   n=$(awk '$2 == "wave-open" { n = $3; c = 0 } $2 == "wave-close" && $3 == n && / agents closed$/ { c = 1 } END { if (n == "" || !c) print (n == "" ? "（一波都沒開過）" : n) }' "$td/process.md" 2>/dev/null) || n="（讀不到 process.md）"
+  if [ -s "$td/.panes" ]; then
+    [ -n "$n" ] || bad "任務 $short 的波已結，但員工 pane 還開著；逐一跑 $(awk '{ printf "%sdk-wave-close --agent %s", s, $1; s = "、" }' "$td/.panes")"
+    bad "任務 $short 還有活著的員工 pane，先結波"
+  fi
   [ -z "$n" ] || bad "任務 $short 還沒結波：$n"
   [ -n "$twt" ] && [ -d "$twt" ] && [ "$twt" != "$DK_PROJECT_ROOT" ] || bad "任務 $short 沒有自己的 worktree，不能開 PR"
   [ -n "$tbranch" ] && [ "$tbranch" != "$branch" ] && [ "$(git -C "$twt" symbolic-ref -q --short HEAD || true)" = "$tbranch" ] \
@@ -566,6 +569,12 @@ cmd_pr_findings() {
     (.threads[] | . as $t | .comments.nodes[] | "- [\(if $t.isResolved then "已解決" else "未解決" end)] \(who) \($t.path // "?" | clean(200)):\($t.line // $t.originalLine // "?")\(round(.pullRequestReview.commit.oid // .originalCommit.oid))：\(.body // "" | clean(300))")' "$T/pr.json"
 }
 
+mark_merged() { # 不再是「等人授權」；清掉 pid，還在跑的監看自行結束、不把結論蓋回去
+  rd=$(ref_dir "refs/heads/$tbranch")
+  [ -f "$rd/sha" ] || return 0
+  lock; rset pid ""; rset why ""; rset conclusion merged; unlock
+}
+
 cmd_pr_merge() {
   local i=0
   not_employee pr-merge
@@ -580,6 +589,8 @@ cmd_pr_merge() {
     main_pushed
     sha=$(g rev-parse --verify -q "refs/heads/$tbranch^{commit}") || fail 3 "本機沒有分支 $tbranch；沒有合併"
     [ "$p_head" = "$sha" ] || fail 3 "PR 的 head ${p_head:0:7} 不是本機 $tbranch 的 ${sha:0:7}；沒有合併（有新的就先 dk-ship pr）"
+    # 不要求審查的倉 reviewDecision 是空的，所以另外數人頭：每個人最後一次表態，含針對舊 commit 的
+    [ $((n_chg + n_chg_old)) -eq 0 ] || fail 3 "有 $((n_chg + n_chg_old)) 人最後一次表態是要求修改（其中針對較舊 commit 的 $n_chg_old 人）；沒有合併。請對方複審，或在 GitHub 上 dismiss 那則審查"
     case "$p_dec" in CHANGES_REQUESTED|REVIEW_REQUIRED) fail 3 "審查還沒過（$p_dec）；沒有合併";; esac
     get_ci 0
     [ "$verdict" = green ] || fail 3 "${sha:0:7} 的 CI 不是綠的（$verdict${why:+：$why}）；沒有合併"
@@ -593,6 +604,7 @@ cmd_pr_merge() {
     done
   fi
   [[ "$p_merge" =~ ^[0-9a-f]{40}$ ]] || fail 1 "PR #$pr 已合併，但查不到合併的 commit；重跑同一個指令"
+  mark_merged
   awk -v n="$pr" '$2 == "ship" && $3 == "pr-merged" && $4 == n { f = 1 } END { exit !f }' "$td/process.md" || process_once "ship pr-merged $pr $p_merge"
   # --no-rebase：使用者設了 pull.rebase 時，主樹一有未 commit 的檔（任務資料夾常態如此）就會拒絕
   if ! g pull --ff-only --no-rebase "$remote" "$branch" </dev/null || ! g merge-base --is-ancestor "$p_merge" HEAD; then
@@ -605,13 +617,13 @@ cmd_pr_merge() {
 watch_review() { # → verdict（ready／triage／waiting／ended）、why、ask（逾時要找誰：leader／human）
   local last="" back; ask=human; tries=0; hint=0
   while :; do
-    back=0; verdict=waiting; ask=human
+    back=0; verdict=waiting
     if ! pr_query; then back=1; why="查不到 PR 的狀態（$(gh_err)）"
     elif [ "$p_state" != OPEN ]; then verdict=ended; why="PR 已不是開著的（$p_state）"; return 0
     elif [ "$p_head" != "$sha" ]; then verdict=ended; why="PR 的 head 已變成 ${p_head:0:7}，不是 dk-ship 推的那個"; return 0
     elif [ $((n_chg + n_open_new)) -gt 0 ]; then verdict=triage; why=""; return 0
     elif [ $((n_chg_old + n_open)) -gt 0 ]; then ask=leader; why="等複審"
-    else case "$p_dec" in
+    else ask=human; case "$p_dec" in
       NONE) verdict=ready; why=""; return 0;;
       APPROVED) if [ "$n_ok" -gt 0 ]; then verdict=ready; why=""; return 0; fi; ask=leader; why="核准的是較舊的 commit，等複審";;
       REVIEW_REQUIRED) why="還沒有人審查";;
@@ -659,7 +671,7 @@ cmd_status() {
       green) c=綠;; red) c="紅（$([ -n "$pr" ] || echo '見 dk-pending，或 ')dk-ship ci $(rget sha)）";;
       ready) c="綠，等人授權合併（見 dk-pending）";; triage) c="綠，有審查意見要分流（dk-ship pr-findings $b）";;
       waiting) c="綠，$(rget why)（dk-ship pr-watch $b 可以續等）";; ended) c="綠，$(rget why)";; superseded) c="紅，但已被較新的推送取代";;
-      unknown) c="不知道 — $(rget why)";;
+      unknown) c="不知道 — $(rget why)";; merged) c="已合併";;
       *) if [ -n "$p" ]; then c=等待中; else c="還沒有結論（dk-ship ci $(rget sha) 可以查）"; fi;;
     esac
     p=$(rget ref); p="${p#refs/heads/}${pr:+ PR #$pr} $(rget sha | cut -c1-7)"
