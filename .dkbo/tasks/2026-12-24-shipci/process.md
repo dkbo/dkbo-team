@@ -110,3 +110,5 @@
 2026-12-24T15:00 wave-close 3 tests ok (tests/run.sh) 2 agents closed
 2026-12-24T15:00 wave 3 耗時 77m（dev 46m、審查 6m）
 2026-12-24T15:00 commit 9279a77 wave 3
+2026-12-24T15:00 task-close merged 36a150f
+2026-12-24T15:00 task tab close scheduled wC:t8
