@@ -147,7 +147,8 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
   - 依賴鉤子或測試自己改到已追蹤檔的專案每次都會停在這裡：先還原那些檔，再修鉤子或測試，或用 `--skip-tests`。
 - `DK_TEST_CMD` 是空的：stderr 警告「沒有測試就合併」後照走。
 - `--skip-tests "<原因>"`：不跑依賴鉤子與測試（仍接主分支、查衝突），原因寫進雜務檔的關閉行與 `tasks/INDEX.md` 的結論。原因不得空、不得含換行；只用於程式雜務，不能和 `--abandon` 一起給。
-- 非 `--code` 雜務與 `--abandon` 照舊，不測。多 repo 專案的程式雜務只在主 repo 進行，跑主 repo 的 `DK_TEST_CMD`。
+- 非 `--code` 雜務與 `--abandon` 照舊，不測。
+- 多 repo 專案：`dk-chore <角色> "<交代>" --code --repo <名>` 在那個 repo 開 worktree 與分支（沒給 `--repo` → exit 1），記錄檔多一行 `repo=<名>`；`dk-chore-close` 照記錄在那個 repo 接主分支、跑依賴鉤子（`DK_SETUP_CMD_<名>`）與測試（`DK_TEST_CMD_<名>`，主 repo 用不帶名字的兩鍵）、合併，結果記成 `merged <sha>（repo <名>）`。上面講的主分支、主樹與 `DK_TEST_CMD` 都指那個 repo 的；它沒設測試指令就照樣警告後合併，不借主 repo 的。記錄的 repo 在 `DK_REPOS` 找不到就停下、什麼都不動。非程式雜務與單 repo 專案不變。
 
 ## 取名與遠端控制
 同時開好幾個產品時，靠名字分辨誰是誰。
@@ -174,7 +175,8 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 
 ## 推送與等 CI
 任務合併回主分支之後，推送與看 CI 用 `dk-ship`。推送只認人親口的一句話。員工 pane 不能跑 `push`、`fix-request`、`pr`、`pr-watch`、`pr-merge`（exit 2）；`ci`、`pr-findings` 與狀態是唯讀、可以跑。
-- `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream（多 repo 專案不支援）。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同；`ssh.github.com:443` 與 ssh config 的主機別名會被當成不同倉而不推，要自己 `git push`）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
+- `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同；`ssh.github.com:443` 與 ssh config 的主機別名會被當成不同倉而不推，要自己 `git push`）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
+- 多 repo 專案：`dk-ship push "<人的原話>"` 一次推整個產品。先把每個 repo 查一遍（上一條的前置逐 repo 適用），列出各 repo 要推幾個 commit、推到哪個 remote 與分支，沒有新 commit 或沒有 remote 的寫明略過；任一 repo 前置不過就一個都不推。通過後子 repo 依 `DK_REPOS` 順序、主 repo 最後逐一推，某個推失敗就停下、列出已推與未推，exit 1；排除後重跑同一個指令，已推的會略過。推成功的 `github.com` repo 各自起 CI 監看，紅的待決項題目帶 repo 名（`CI 紅：<名>:<短 sha> …`）。`dk-ship` 逐 repo 列狀態；`ci`、`fix-request` 的 sha 寫 `<名>:<sha>`（只給 sha → exit 2），省略就逐 repo 查：`ci` 有紅 3、否則有不知道 4、全綠 0（remote 不是 `github.com` 的 repo 算不知道，`--watch` 逐個等、`--max-min` 是每個 repo 各自的上限）；`fix-request` 每個紅的 repo 各一份需求檔。PR 子指令不支援多 repo。
 - `dk-ship ci [<sha>]`：查一次並印每個 job 的結果（省略 sha＝upstream 的 HEAD）；`--watch` 等到有結論，`--interval <秒>`（預設 120）、`--max-min <分>`（預設 60）。只認 `github.com` 的 remote。
 - `dk-ship`（不帶參數）：列出最近推送的 sha、CI 結論與監看在不在跑。
 - 背景監看的結論：綠 → 桌面通知；紅 → 待決清單多一項（開修復任務排進佇列，或先不管；那個 sha 已被較新的推送取代就不建）；看不出來 → 只通知、寫明原因。沒有任何 workflow 的倉，每次推送約一小時後會收到一則「不知道」通知。

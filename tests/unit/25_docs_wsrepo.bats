@@ -2,7 +2,7 @@ load ../helpers
 setup() { setup_project; }
 teardown() { teardown_project; }
 
-# 產品資料夾與多倉自動合併的文件斷言（AC11；波 1 是自動合併與 dk-ws 的部分）。
+# 產品資料夾與多倉自動合併的文件斷言（AC11；波 1 是自動合併與 dk-ws，波 2 是推送與雜務）。
 
 has() { # FILE WORD…
   local f="$1" w; shift
@@ -102,6 +102,44 @@ in_section() { # TEXT WORD…
   has "$DK_ROOT/skills/auto/SKILL.md" '多倉' '標明' 'repo'
 }
 
+@test "wsrepo AC11: .dkbo/README.md 的 push 段講多 repo 一次推整個產品、ci 與 fix-request 帶 repo 名" {
+  f="$DK_ROOT/README.md"
+  refute_grep -F '有 upstream（多 repo 專案不支援）' "$f"
+  sec=$(section "$f" "## 推送與等 CI")
+  line=$(grep -F -- '- 多 repo 專案' <<< "$sec")
+  in_section "$line" '整個產品' '一個都不推' '主 repo 最後' 'exit 1' '<名>:<sha>' 'fix-request' 'CI'
+  has "$f" '多 repo 專案與沒有自己 worktree 的任務不支援'
+}
+
+@test "wsrepo AC11: .dkbo/README.md 的雜務段講多 repo 用 --repo、接與測都在那個 repo" {
+  f="$DK_ROOT/README.md"
+  refute_grep -F '多 repo 專案的程式雜務只在主 repo 進行' "$f"
+  sec=$(section "$f" "## 雜務測試關卡")
+  line=$(grep -F -- '- 多 repo 專案' <<< "$sec")
+  in_section "$line" '--repo <名>' 'exit 1' 'repo=<名>' 'DK_TEST_CMD_<名>' 'DK_SETUP_CMD_<名>' '非程式雜務'
+}
+
+@test "wsrepo AC11: brain 篇寫多 repo 的程式雜務要帶 --repo <名>" {
+  has "$DK_ROOT/skills/brain/SKILL.md" '--repo <名>' '多 repo'
+}
+
+@test "wsrepo AC11: 兩份頂層 README 的雜務與推送列講多 repo" {
+  for f in "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
+    row=$(grep -E '^\| `dk-chore`' "$f"); in_section "$row" '--repo'
+    row=$(grep -E '^\| `dk-ship`' "$f"); in_section "$row" ':<sha>'
+  done
+}
+
+@test "wsrepo AC11: README 照實作寫多 repo 的推送與雜務：重跑、ci 與 fix-request 的退出碼、沒有測試指令" {
+  sec=$(section "$DK_ROOT/README.md" "## 推送與等 CI")
+  line=$(grep -F -- '- 多 repo 專案' <<< "$sec")
+  in_section "$line" '重跑' '已推的會略過' '只給 sha' 'exit 2' '有紅 3' '不是 `github.com`' '每個紅的 repo 各一份' 'PR'
+  sec=$(section "$DK_ROOT/README.md" "## 雜務測試關卡")
+  line=$(grep -F -- '- 多 repo 專案' <<< "$sec")
+  in_section "$line" '不借主 repo 的' '（repo <名>）' '什麼都不動'
+  refute_grep -F '那個 repo 的 `DK_TEST_CMD_<名>`' "$DK_ROOT/skills/brain/SKILL.md"
+}
+
 @test "wsrepo AC11: 各篇行數上限" {
   [ "$(wc -l < "$DK_ROOT/LEADER.md")" -le 30 ]
   [ "$(wc -l < "$DK_ROOT/skills/run/SKILL.md")" -le 60 ]
@@ -111,7 +149,7 @@ in_section() { # TEXT WORD…
 
 @test "wsrepo AC11: 本任務條目含升級提醒與尚未實跑" {
   txt=$(changes_text 2026-12-24-wsrepo '升級（產品資料夾與多倉）') || { echo "讀不到本任務條目"; false; }
-  in_section "$txt" '- 升級（產品資料夾與多倉）：' '尚未在真的多倉產品上實跑' 'dk-ws' '--auto'
+  in_section "$txt" '- 升級（產品資料夾與多倉）：' '尚未在真的多倉產品上實跑' 'dk-ws' '--auto' 'dk-ship push' '--repo <名>'
 }
 
 @test "wsrepo AC11: 小檔還在時格式合規，至多一條測試行" {

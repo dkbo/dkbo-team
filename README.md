@@ -92,7 +92,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 推送與 CI
 
-任務合併之後，你說一句要推送，領導跑 `dk-ship push "<你的原話>"`：只推主分支，接著在背景等 GitHub 的 CI（零 token），紅了就在待決清單多一項，問你要不要開修復任務。想自己查結果用 `dk-ship ci [<sha>]`。
+任務合併之後，你說一句要推送，領導跑 `dk-ship push "<你的原話>"`：只推主分支（多 repo 專案一次推整個產品，任一 repo 前置不過就一個都不推），接著在背景等 GitHub 的 CI（零 token），紅了就在待決清單多一項，問你要不要開修復任務。想自己查結果用 `dk-ship ci [<sha>]`。
 
 `gh` 與 `curl` 都是選用：有登入好的 `gh` 就用它查；沒有 `gh` 一樣能推送，公開倉改用 `curl` 查 CI，私有倉則查不到。未登入每小時只能查 60 次，被限流會退避，不當成 CI 紅。退出碼：0 成功／全綠、1 執行失敗、2 用法、權限或前置不過、3 紅或條件不成立、4 不知道（`exit 4` 不代表綠也不代表紅）。細節見 [.dkbo/README.md](.dkbo/README.md) 的「推送與等 CI」。
 
@@ -123,10 +123,10 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-metrics [<任務>]`、`dk-metrics --all [<dkbo 目錄>…]` | 只讀任務統計（零 token）：中斷次數（卡審批、額度、逾時、送不到、guard 擋下…）、計畫審查與波審查的輪數、結案方式與自動合併率、各階段耗時，以及每個席次（波×dev 成員）的模型與首次通過結果；`--all` 印跨任務總表、彙總與各 kind／檔位／模型的首次通過率，可再加別的專案的 `.dkbo/` 目錄 |
 | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
 | `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab；結案是合併佇列：持 `merge.lock`、主分支有新變動就先 merge 接進任務分支並重跑測試，綠了才合併（衝突 exit 3、接入後測試紅 exit 7，`--no-sync` 跳過） |
-| `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過 |
+| `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過；多 repo 專案用 `--repo <名>` 指定 repo |
 | `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
 | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
-| `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送 |
+| `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送 |
 | `dk-ws` | 產品資料夾 `~/ws/<產品>/<repo>`：`init` 建產品、`add <產品> <來源>` 放 repo、不帶參數列出全部、`check` 查問題、`upgrade "<人的原話>"` 更新 dkbo、`remote <產品> "<人的原話>"` 建私有紀錄倉（要 `gh`） |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
 | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望；任務守望每一輪順便更新 tab 標題 |

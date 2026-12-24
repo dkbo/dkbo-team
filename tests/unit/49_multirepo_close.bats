@@ -53,7 +53,7 @@ is_merged() { git -C "$(root_of "$1")" log --format=%s | grep -c '^task login: �
 none_merged() { [ "$(is_merged main)$(is_merged api)$(is_merged shared)" = 000 ]; [ -d "$WT/main" ]; [ -d "$WT/api" ]; }
 auto_declined() { # REASON
   [ "$status" -eq 6 ]; [[ "$output" == *"auto-declined: "*"$1"* ]]; none_merged
-  sed -n 2p "$d/report.md" | grep -qF "$1"
+  grep -qF "$1" <<< "$(sed -n 2p "$d/report.md")"
 }
 block_merge() { # REPO —— 預檢過、真合併炸：只擋合併那一筆 commit
   printf '#!/bin/sh\ngrep -q "^task login" "$1" && exit 1\nexit 0\n' > "$(root_of "$1")/.git/hooks/commit-msg"
@@ -254,8 +254,8 @@ S
   ms=$(git -C "$PROJECT" log --format='%h %s' | awk '/ task login: /{print $1; exit}')
   grep -q " task-close merged $ms\$" "$d/process.md"; grep -q "merged $ms" "$DK_ROOT/tasks/INDEX.md"
   [[ "$output" == *"合併：api $as・shared $ss・main $ms"* ]]
-  sed -n 2p "$d/report.md" | grep -q "^結果：merged $ms "; sed -n 3p "$d/report.md" | grep -q '^摘要：merged '
-  sed -n 4p "$d/report.md" | grep -qxF "合併：api $as・shared $ss・main $ms"
+  grep -q "^結果：merged $ms " <<< "$(sed -n 2p "$d/report.md")"; grep -q '^摘要：merged ' <<< "$(sed -n 3p "$d/report.md")"
+  grep -qxF "合併：api $as・shared $ss・main $ms" <<< "$(sed -n 4p "$d/report.md")"
 }
 @test "AC3: 主 repo 沒變更 → sha 是它當時的 HEAD，不多一個合併 commit" {
   git -C "$WT/main" reset -q --keep "$(dk_base main)"; sed -i '/ repo main$/d' "$d/process.md"
@@ -323,4 +323,102 @@ conflict_then_fixed() {
   PATH="$BATS_TEST_TMPDIR/gitbin:$PATH" run dk-task-close; [ "$status" -eq 3 ]; none_merged
   [[ "$output" != *"都已還原"* ]]; [[ "$output" == *"沒能還原"*"api"*"$a"* ]]
   [ "$(syncs api)" = 0 ]
+}
+@test "審後 --no-sync: 衝突未解時 --no-sync 留下的 tests ok 不算數，修復波結波後全部重測" {
+  commit_in "$PROJECT" f.txt clash
+  run dk-task-close; [ "$status" -eq 3 ]
+  run dk-task-close --no-sync; [ "$status" -eq 3 ]; none_merged; [ "$(ran)" = "api main " ]
+  git -C "$WT/main" -c user.name=t -c user.email=t@t merge -q main >/dev/null 2>&1 || true
+  commit_in "$WT/main" f.txt resolved
+  echo "2026-09-19T12:00 commit $(tip main) wave 2 repo main" >> "$d/process.md"
+  cmd_for api fail; : > "$TL"
+  run dk-task-close; [ "$status" -eq 7 ]; none_merged; [ "$(ran)" = "api main " ]
+  cmd_for api ok; : > "$TL"
+  echo "2026-09-19T13:00 commit $(tip main) wave 3 repo main" >> "$d/process.md"
+  run dk-task-close; [ "$status" -eq 0 ]; [ "$(ran)" = "api main " ]
+}
+
+# ── AC12：用真的 dk-ws 建出產品，任務從開工一路跑到 dk-task-close --auto ────────────
+# 上面的 setup 夾具在這裡只當「發佈來源」（$PROJECT/.dkbo）；之後整個換到產品裡跑產品自己的腳本。
+product_setup() { # 建 shop：web 用 clone（bare 倉）、api 用搬的；開任務 cart 到第 1 波結波完
+  local t; t=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+  export DK_WS="$t/ws" GIT_CONFIG_GLOBAL="$t/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  git config --global user.name t; git config --global user.email t@t; git config --global init.defaultBranch main
+  P="$DK_WS/shop"
+  jq -n --arg c "$t/elsewhere" '{id: "x", result: {agents: [{agent: "claude", name: "someone", agent_status: "idle", pane_id: "wB:p9", cwd: $c}]}}' \
+    > "$HERDR_STUB_RESPONSES/agent_list.json"
+  local n
+  for n in web api; do
+    git init -q "$t/src/$n"; echo "$n" > "$t/src/$n/base.txt"
+    git -C "$t/src/$n" add -A; git -C "$t/src/$n" commit -q -m base
+  done
+  git clone -q --bare "$t/src/web" "$t/web.git"
+  "$DK_ROOT/bin/dk-ws" init shop >/dev/null
+  "$DK_ROOT/bin/dk-ws" add shop "$t/web.git" --name web >/dev/null
+  "$DK_ROOT/bin/dk-ws" add shop "$t/src/api" --move "把 api 搬進 shop" >/dev/null
+
+  local v
+  for v in ${!DK_@}; do case "$v" in DK_WS|DK_ACCOUNT_DIR|DK_NO_WATCH) ;; *) unset "$v";; esac; done
+  export DK_ROOT="$P/.dkbo" PATH="$P/.dkbo/bin:$PATH"
+  cd "$P"
+  # 測試指令：記一行 repo 名；併進 main 的東西和任務的東西湊在一起才會紅
+  RAN="$t/ran.log"; : > "$RAN"
+  for n in web api; do
+    echo "DK_TEST_CMD_$n=\"echo $n >> $RAN; [ ! -f broken.txt ] || [ ! -f feature.txt ]\"" >> "$DK_ROOT/settings.env"
+  done
+  git -C "$P" commit -q -m '測試指令' -- .dkbo/settings.env
+  "$DK_ROOT/bin/dk-ws" check shop >/dev/null   # 建完、補完鍵就該沒有問題
+
+  dk-task-new cart "購物車" >/dev/null
+  d="$DK_ROOT/tasks/$(date +%F)-cart"
+  sed -i 's/^結案方式：等人/結案方式：自動合併/
+    s#^| （範例）backend | src/api.*#| backend | web:**, api:** | | |#
+    s#^| （範例）1 |.*#| 1 | 實作 | backend | 購物車 | M | 測試過 | 預設 |#
+    /^| （範例）login API/d' "$d/brief.md"
+  dk-process "brief-review skipped: 端到端測試"
+  dk-task-new cart --gate1 >/dev/null
+  dk-leader cart --run >/dev/null
+  export HERDR_PANE_ID=wB:p10   # 之後換成執行領導：它住在任務 tab 的根 pane
+  W="$P/.worktrees/cart"
+  dk-wave-open 1 >/dev/null
+  dk-spawn backend >/dev/null
+
+  echo cart > "$W/web/feature.txt"; echo cart > "$W/api/feature.txt"
+  printf 'status: done\nwave: 1\ntouched:\n  - web:feature.txt\n  - api:feature.txt\nreport: state/backend.report.md\n' > "$d/state/backend.md"
+  printf '## 做了什麼\nx\n## 測試\n### 紅\n不適用: 端到端夾具\n### 綠\n不適用: 端到端夾具\n' > "$d/state/backend.report.md"
+  dk-process "review 1 verdict a: ok"
+  dk-wave-close >/dev/null
+  dk-process "review task skipped: 單波，波 1 審查即整枝評議"
+  printf '# 購物車 結案\n結果：merged   分支：dk/cart   波數：1\n摘要：\n' > "$d/report.md"
+  : > "$RAN"
+}
+advance_main() { # REPO FILE — 開工後主分支另有人改了程式
+  echo other > "$P/$1/$2"; git -C "$P/$1" add "$2"; git -C "$P/$1" commit -q -m "other $2"
+}
+task_merged() { git -C "$P/$1" log --format=%s main | grep -c '^task cart: 購物車$' || true; }
+
+@test "AC12: dk-ws 建的產品，同時改 web 與 api 的任務：api 主分支有新變動 → 接入、兩個都重測、--auto 合併" {
+  product_setup
+  advance_main api later.txt
+  run dk-task-close --auto; [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  grep -qE '^[^ ]+ main-sync repo api [0-9a-f]+ [0-9a-f]+ [0-9a-f]+$' "$d/process.md"
+  refute_grep -qE ' main-sync repo web [0-9a-f]+ ' "$d/process.md"
+  [ "$(sort "$RAN" | tr '\n' ' ')" = "api web " ]
+  [ "$(task_merged web)$(task_merged api)" = 11 ]
+  for f in web/feature.txt api/feature.txt api/later.txt; do [ -f "$P/$f" ]; done
+  [ ! -d "$P/.worktrees/cart/web" ]; [ ! -d "$P/.worktrees/cart/api" ]
+  w=$(git -C "$P/web" rev-parse --short HEAD); a=$(git -C "$P/api" rev-parse --short HEAD)
+  [[ "$output" == *"合併：web $w・api $a・hub 沒有變更"* ]]
+  grep -q '| done | merged ' "$DK_ROOT/tasks/INDEX.md"
+  "$DK_ROOT/bin/dk-ws" check shop
+}
+@test "AC12: dk-ws 建的產品，web 接入後測試紅 → --auto 退回，兩個 repo 的主分支都沒動" {
+  product_setup
+  advance_main web broken.txt; advance_main api later.txt
+  w=$(git -C "$P/web" rev-parse HEAD); a=$(git -C "$P/api" rev-parse HEAD)
+  run dk-task-close --auto; [ "$status" -eq 6 ] || { echo "$output"; return 1; }
+  [[ "$output" == *"auto-declined: "*"接主分支後測試紅"*"web"* ]]
+  [ "$(sort "$RAN" | tr '\n' ' ')" = "api web " ]
+  [ "$(git -C "$P/web" rev-parse HEAD)" = "$w" ]; [ "$(git -C "$P/api" rev-parse HEAD)" = "$a" ]
+  [ -d "$P/.worktrees/cart/web" ]; [ -d "$P/.worktrees/cart/api" ]
 }

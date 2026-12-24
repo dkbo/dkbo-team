@@ -375,7 +375,8 @@ ms_check_cmds() { # ⑥ 補：有變更的 repo 要有自己的測試指令；�
 # 起點＝該 repo 最後一次結波的 commit（沒有就是 .repos 的 base）；走到的＝從起點沿它自己的
 # `main-sync repo <名> <前> <主> <後>` 往前走（規則同 check_tip）。沒寫 repo 的 commit 行算主 repo。
 # 狀態：need 是「每個有變更的 repo 都要有比它晚的 tests 行」的那一行 —— 接入行、衝突行（主分支由
-# 修復波接進來，結波只測那一波改到的 repo），或紅了之後的結波行（根因常在另一個 repo，所以全部重測）。failed＝紅了還沒有修復波；
+# 修復波接進來，結波只測那一波改到的 repo），或紅了、衝突之後的第一個結波行（根因常在另一個 repo；
+# 衝突未解時 --no-sync 跑出的 tests 行不算數，所以全部重測）。failed＝紅了還沒有修復波；
 # pending＝有 repo 缺 tests 行；skipped／ok；need 不存在就是 none。
 ms_process() {
   local i row=""
@@ -387,7 +388,7 @@ ms_process() {
       for (i = 1; i <= n; i++) { r = f[3*i-2]; name[i] = r; cur[r] = from[r] = f[3*i-1]; ch[r] = f[3*i]; at[r] = 0 }
     }
     $2 == "commit" && $4 == "wave" && hex($3) {
-      if (red) { need = NR; red = 0 }
+      if (red || clash) { need = NR; red = clash = 0 }
       r = ($6 == "repo") ? $7 : name[1]
       if (r in cur) { cur[r] = from[r] = $3; stop[r] = 0 }
       next
@@ -396,9 +397,9 @@ ms_process() {
       at[$4] = NR; res[$4] = $6; if ($6 == "failed") red = 1
       next
     }
-    $2 == "main-sync" && $3 == "repo" && ($4 in cur) && $5 == "conflict:" { need = NR; next }
+    $2 == "main-sync" && $3 == "repo" && ($4 in cur) && $5 == "conflict:" { need = NR; clash = 1; next }
     $2 == "main-sync" && $3 == "repo" && ($4 in cur) && NF == 7 && hex($5) && hex($6) && hex($7) {
-      need = NR; red = 0; r = $4
+      need = NR; red = clash = 0; r = $4
       if (!stop[r] && (index(cur[r], $5) == 1 || index($5, cur[r]) == 1)) cur[r] = $7; else stop[r] = 1
     }
     END {
