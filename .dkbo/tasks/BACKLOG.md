@@ -31,3 +31,8 @@
 | 2026-12-24 | clearchore 波 1 | 退回訊息排隊，在員工寫好 `state: done` 之後才送達時，`dk-watch` 把那個 done 當成上一輪的，不推「全員完成」、還誤報閒置（實際發生：state 19:41:41、送達 19:41:49）；可能與 shipci 波 1 那條同源（推測） | 送達時若 state 在訊息排隊之後已改寫成 `done`，就用排隊當下的 cksum 當基準，不用送達當下的 |
 | 2026-12-24 | wsrepo 波 1 | 同上一條的成因也發生在 reviewer：state 22:34:28 寫 `done`、排隊的 `[TASK]` 22:34:35 送達，20 分鐘後誤報 `[TIMEOUT]` 並把 claude 熔斷（只有任務層；實際發生） | 與 clearchore 波 1 那條一起修；reviewer 這邊還要避免誤熔斷 kind |
 | 2026-12-25 | wsrepo 整枝評議 Minor 1 | `.dkbo/README.md` 的 `dk-task-close` exit 3 那一列寫「一個 repo 都還沒合併」；多 repo 上次 exit 4 已合一部分、重跑又撞衝突時不成立（讀碼確認，程式訊息是對的） | 補半句「先前已合的會另外列出」 |
+| 2026-12-25 | boss 第 2 輪 Minor 1 | dkbo 就地更新後 `dk-boss stop` 還在收尾（印「做完手上這一輪就退出」）就馬上 `resume`，停止旗標被刪、舊版排程器繼續跑（reviewer 實測） | `resume` 遇到停止旗標還在就等它退出；至少 README 補「等 `status` 顯示沒在跑再 `resume`」 |
+| 2026-12-25 | boss 波 1 Minor 3 | 題停在關卡①而產品當下沒建成待決項時，先以題號叫醒 BOSS 一次，補建後又以待決編號叫醒一次（reviewer 實測） | 記下題與待決編號的對應，補建後不再叫醒 |
+| 2026-12-25 | boss 波 1 Minor 5 | `dk-boss run <產品> dk-resume <任務>` 會寫產品的 `.sessions/<pane>`；守望死了還會重起並寫 `.task.env`、`process.md`（reviewer 實測），目前只靠文件提醒改用 `dk-status --json` | 帶任務名的 `dk-resume` 從 `run` 的白名單拿掉，或給 `dk-resume` 一個唯讀旗標 |
+| 2026-12-25 | boss 波 1 Minor 6 | 產品舊任務多時 `/clear` 後的 BOSS 看板來不及（reviewer 實測單一產品 25 個舊任務 2.03 秒，上限 1.5 秒），退路是叫 BOSS 自己跑 `status` | `dk-status --json` 對已結案的任務走快取或只讀 INDEX |
+| 2026-12-25 | boss 波 1 Minor 7 | 放行後領導寫過一行 process 才不見，`--grant-min` 抓不到、名額一直占著（讀碼推論，未實測） | 排程器對 BOSS 派的 `running` 題也查領導在不在，連續幾輪不在就標 `stopped` |
