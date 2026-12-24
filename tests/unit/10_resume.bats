@@ -217,3 +217,26 @@ stop_procs() { local p; [ ! -f "$PROJECT/procs" ] || while read -r p; do kill "$
   dk-pending add --task - "甲" a b; dk-pending answer 1A >/dev/null
   run dk-resume; [ "$status" -eq 0 ]; [[ "$output" != *"待決："* ]]
 }
+
+# --- clearchore AC1：已結案（沒有 .panes）的任務唯讀 -----------------------------
+
+@test "clearchore AC1: 已結案任務照印看板，不寫任何檔、不改綁定、不叫回守望" {
+  rm -f "$d/.panes"; echo other-task > "$DK_ROOT/.sessions/wB:p1"
+  git -C "$PROJECT" add -A -f .dkbo; git -C "$PROJECT" commit -q -m snap
+  unset DK_NO_WATCH   # 沒有唯讀的話，這裡會真的叫回守望、寫 .task.env 與 process.md
+  run dk-resume login
+  export DK_NO_WATCH=1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"# 使用者登入"* ]]; [[ "$output" == *"[ESCALATE] 修一次未好"* ]]
+  grep -qx 'watch: 已結案' <<< "$output"
+  [[ "$output" != *"No such file"* && "$output" != *"cannot open"* ]]
+  [ "$(cat "$DK_ROOT/.sessions/wB:p1")" = other-task ]
+  [ -z "$(git -C "$PROJECT" status --porcelain -- .dkbo)" ]
+  [ -z "$(git -C "$PROJECT" status --porcelain --ignored -- .dkbo)" ]
+}
+@test "clearchore AC1: 進行中的任務照舊改綁定、叫回守望（DK_NO_WATCH 只印 disabled）" {
+  echo other-task > "$DK_ROOT/.sessions/wB:p1"
+  run dk-resume login; [ "$status" -eq 0 ]
+  [ "$(cat "$DK_ROOT/.sessions/wB:p1")" = "$(basename "$d")" ]
+  grep -qx 'watch: disabled (DK_NO_WATCH)' <<< "$output"
+}

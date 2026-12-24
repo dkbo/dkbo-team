@@ -9,7 +9,7 @@ need_shellcheck() {
 # 檔案集合只寫這一處（同全域約束那一行）。相對 REPO_ROOT 展開；沒命中的 glob 會原樣留下，
 # 由 sc_run 交給 shellcheck 報「不存在」—— 不會靜悄悄少掃一類檔。
 sc_targets() {
-  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh )
+  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh )
 }
 # ②③ 共用的呼叫：零警告回 0，否則回非零並把 shellcheck 原文印出來（bats 失敗時會顯示）。
 sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
@@ -33,6 +33,7 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
   echo "$t" | grep -qx '.dkbo/install.sh'
   echo "$t" | grep -q '^\.dkbo/kinds/.*\.sh$'
   echo "$t" | grep -qx '.dkbo/hooks/dk-guard'
+  grep -qx '.dkbo/hooks/dk-session' <<< "$t"
   echo "$t" | grep -qx 'tools/changelog-release'
   echo "$t" | grep -qx 'tests/run.sh'
 }

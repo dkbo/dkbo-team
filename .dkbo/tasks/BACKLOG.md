@@ -14,7 +14,6 @@
 | 2026-12-23 | minorfix3 整枝評議 Minor 1 | `dk-watch` 輪詢與訂閱都在對方記 `notified` 之前讀過標記時，會各通知一次審批、各記一行 `blocked`（讀碼推論，未實測） | 比照 `task_block_clear` 用 `mv` 認領通知權 |
 | 2026-12-23 | minorfix3 整枝評議 Minor 2 | `dk-spawn` 的 `--report`、`--tier`、`--kind` 放最後又漏了值時 exit 1 而沒有訊息（讀碼推論） | 比照 `--model` 補「要帶值」的錯誤訊息 |
 | 2026-12-23 | minorfix3 計畫審查 r2 Minor 1 | `dk-resume` 提示補派 reviewer 時若沒帶 `--kinds <k>`，會照預設清單派，只壞一位時可能多派人 | 先確認現行提示有沒有帶；沒有就取該 agent 最後一條 `model` 行的 kind 補上 |
-| 2026-12-23 | 自動修 issue 收尾時實測 | 對已結案的任務跑 `dk-resume <任務>` 會重啟守望、改寫已 commit 的 `.task.env`、在 `process.md` 多記四行 `watch …`／`events …`，主樹因此變髒（守望隨後自己退出） | `dk-resume` 叫回守望前先看 `.panes` 在不在（`dk-msg` 的 `wake_watch` 已有同一個判斷） |
 | 2026-12-24 | autoq 整枝評議 Minor（累積） | `dk-wave-open:31` 比對「 wave-open N 」沒錨定行首，待決題目或原話剛好含這串字時會誤判該波已開過（讀碼） | 比對改成錨定時間戳後的第一個 token |
 | 2026-12-24 | autoq 整枝評議 M5 | `dk-queue` 停住的項目後來合併了，舊待決項還留在清單上，多問一題（reviewer 實測，回答無損害） | 對帳轉 `merged` 時一併收掉該項未決的待決項 |
 | 2026-12-24 | autoq 複看 N2 | 停住的佇列項被 `grant` 放行後狀態仍是 `stopped`，`dk-queue resume` 不派執行器看著它；再退回或失聯沒人建待決項（reviewer 實測；合併後對帳會轉 `merged`） | 對帳看到停住之後的 `pending-grant` 就轉回 `running`，逾時從放行起算 |
@@ -27,3 +26,5 @@
 | 2026-12-24 | shipci backend-ship 完整測試 | `28_brief_review` 的「brloop AC4b」並跑負載下紅過一次，停在準備步驟的 `dk-brief-check`，重跑 13 次都綠；根因未確認（推測是管線在 pipefail 下偶發 SIGPIPE） | 先讓測試失敗時印出 `dk-brief-check` 的輸出，再到負載下重現 |
 | 2026-12-24 | shipci 波 1 | dev 自己把 state 改回 `working` 再改成 `done` 並重送 `[DONE]` 後，`dk-watch` 沒有再推「全員完成」，領導等到整波逾時才發現（實際發生一次，原因未查） | 查聚合的 latch：state 離開 `done` 時清掉 `dev-done` |
 | 2026-12-24 | titlerc Minor 4 | `.sessions/title/` 的記錄、自訂名與鎖檔結案後沒有人清，會一直累積（reviewer 讀碼確認，檔案很小） | `dk-task-close` 結案成功後刪該任務的三個檔 |
+| 2026-12-24 | clearchore reviewer-a Minor 14 | `dk-chore-close` 最後的真合併失敗但沒有衝突檔時（主樹的 `commit-msg` 鉤子拒絕 `chore: …`）仍報成 `merge conflict`、exit 3、叫員工解衝突，鉤子的錯誤訊息沒印出來；沒有合併、什麼都留著（實測，舊版就有） | 比照 `sync_main`：衝突檔清單是空的就印 git 原訊息、exit 1 |
+| 2026-12-24 | clearchore reviewer-a Minor 6 | 恢復 hook 的看板測試都把上限放寬到 20 秒，守望已死、`dk-resume` 要重新叫回守望時的耗時沒有測；超過 1.5 秒只是走退路（只印身分與規範） | 補一條守望已死時的耗時測試；常超時就讓看板先印、守望丟背景叫回 |

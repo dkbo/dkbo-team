@@ -46,6 +46,6 @@ seed settings.env settings.seed.env
 mkdir -p .dkbo/tasks/_chores .dkbo/.sessions
 touch .dkbo/tasks/_chores/.gitkeep .dkbo/.sessions/.gitkeep
 chmod +x .dkbo/bin/* .dkbo/install.sh
-[ ! -f .dkbo/hooks/dk-guard ] || chmod +x .dkbo/hooks/dk-guard
+for h in dk-guard dk-session; do [ ! -f ".dkbo/hooks/$h" ] || chmod +x ".dkbo/hooks/$h"; done
 ver=unknown; [ -f .dkbo/VERSION ] && ver=$(tr -d '[:space:]' < .dkbo/VERSION)
 echo "dkbo $ver installed into $target"

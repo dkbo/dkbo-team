@@ -113,3 +113,8 @@ teardown() { teardown_project; }
   run .dkbo/install.sh; [ "$status" -eq 0 ]
   [ -x .dkbo/hooks/dk-guard ]
 }
+@test "clearchore: install.sh 的 chmod 涵蓋 .dkbo/hooks/dk-session" {
+  chmod -x .dkbo/hooks/dk-session .dkbo/hooks/dk-guard
+  run .dkbo/install.sh; [ "$status" -eq 0 ]
+  [ -x .dkbo/hooks/dk-session ]; [ -x .dkbo/hooks/dk-guard ]
+}

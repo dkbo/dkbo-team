@@ -5,11 +5,14 @@ set -euo pipefail
 if [ -n "${1:-}" ]; then
   t="$1"; [ -d "$DK_ROOT/tasks/$t" ] || t=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true); t="${t##*/}"
   [ -n "$t" ] && [ -d "$DK_ROOT/tasks/$t" ] || dk_die "no task '$1'"
-  mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
+  # 已結案（dk-task-close 的每條結案路徑都刪 .panes）只看不寫：綁定、守望、任何檔都不動
+  if [ ! -f "$DK_ROOT/tasks/$t/.panes" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"
+  else mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"; fi
 fi
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 # once, before render: render may run up to four times to fit the 150-line budget
-watch=$("$DK_ROOT/bin/dk-watch" --ensure 2>/dev/null || echo "watch: unknown")
+if [ -f "$dir/.panes" ]; then watch=$("$DK_ROOT/bin/dk-watch" --ensure 2>/dev/null || echo "watch: unknown")
+else watch="watch: 已結案"; fi
 # 時間也只算一次：render 重跑四次的話，每次重算會讓同一份輸出裡的兩段數字對不起來。
 now_min=$(dk_ts_minutes "$(dk_now)"); now_s=$(date +%s); task_min=""; wave_min=""
 ts=$(awk '$2=="task-new"{print $1; exit}' "$dir/process.md")
@@ -86,7 +89,7 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
       printf '專案層熔斷: %s 到 %s%s（來源任務 %s）\n' "$k" "$(dk_epoch_to_local "$e")" "$tag" "$tn"
     done <<< "$proj"
   fi
-  if [ -n "${DK_WAVE:-}" ]; then
+  if [ -n "${DK_WAVE:-}" ] && [ -f "$dir/.panes" ]; then
     awk -v t="$DK_REVIEW_TIMEOUT_MIN" -v now="$(date +%s)" -v pfx="$DK_SHORT-" -v dir="$dir" '
       NF>=6 && $4=="review" && (index($1, "-reviewer-") || $1 ~ /-reviewer$/) {
         sf=dir "/state/" substr($1, length(pfx)+1) ".md"; st="no-state"

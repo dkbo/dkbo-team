@@ -1,0 +1,13 @@
+- feat(session): `dk-leader` 起的 claude 領導打 `/clear` 之後自動補回進度並接著做；resume 與 compact 只補進度。
+- feat(session): 對話長度到 `DK_CTX_WARN`（新鍵，單位 token）時提醒人可以清了。
+- feat(chore): 程式雜務合併前先接主分支、跑完整測試，綠了才合併；紅了 exit 7、衝突 exit 3、主樹有會被覆蓋的未 commit 改動 exit 1，什麼都保留（合併成功才關 pane）；只合併測過的那個 commit：已追蹤檔不乾淨、測試期間分支有新 commit、主樹是 detached HEAD 或有做到一半的 git 操作、找不到雜務分支的 worktree 也是 exit 1；新旗標 `--skip-tests "<原因>"` 略過並留痕。
+- fix(resume): 對已結案的任務跑 `dk-resume` 只印看板，不再叫回守望、不寫任何檔。
+- docs: `.dkbo/README.md` 加「清對話自動恢復」與「雜務測試關卡」兩節，兩份頂層 README、brain 與領導共同規範同步。
+- 升級（清對話與雜務）：
+  - 雜務關閉會變慢：`--code` 雜務的 `dk-chore-close` 要先跑一次 `DK_SETUP_CMD` 與完整測試；`DK_TEST_CMD` 空的只警告照走。
+  - `settings.env` 多 `DK_CTX_WARN` 一個鍵。升級不會改你的 `settings.env`，不補就沒有長度提醒；要提醒就自己加 `DK_CTX_WARN="150000"`。`/clear` 自動恢復不需要任何鍵。
+  - 依賴鉤子或測試會改已追蹤檔的專案關不掉程式雜務，要先修鉤子或測試（或用 `--skip-tests`）。
+  - `dk-chore-close` 不認得的參數改為 exit 1（原本靜默忽略）。
+  - 升級前就在跑的領導沒有掛新 hook，重新起過才有。
+  - 尚未實跑：真的 `/clear` 與真的 hook 觸發沒有驗過，只用假 herdr 測過。
+- 測試：+76（11_chore 38、47_session_hook 22、25_docs_clearchore 10、10_resume 2、23_leader_kind 2、03_kinds 1、14_install 1）

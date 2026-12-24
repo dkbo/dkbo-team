@@ -12,7 +12,7 @@ A multi-model AI development team packaged as one portable directory, `.dkbo/`, 
 
 A single agent working on a medium-sized feature hits three walls: it forgets things once its context fills up, it confirms its own mistakes without a second opinion, and it steps on files that belong to someone else. dkbo answers with three mechanisms:
 
-- **Memory lives on disk.** Everything about a task (brief, process log, each worker's state and report, the message log) is a file. After `/clear`, invoke `/dkbo-run` to carry on (its first step is `dk-resume`). A dead worker is re-spawned with `--resume`.
+- **Memory lives on disk.** Everything about a task (brief, process log, each worker's state and report, the message log) is a file. For a claude leader started by `dk-leader`, just type `/clear`: it restores its own progress and carries on (in any other session, invoke `/dkbo-run` afterwards; its first step is `dk-resume`). Once the conversation reaches `DK_CTX_WARN` tokens (`"0"` or no key means no reminder) you are told it is a good time to clear. A dead worker is re-spawned with `--resume`.
 - **A multi-model review gate on every wave.** When a wave's implementation is done the leader dispatches one to three read-only reviewers, optionally of different kinds. `dk-wave-close` refuses until a verdict is recorded, every dev report has a filled test section, the project's test command passes, and the real diff stays inside the wave's declared ownership.
 - **File ownership.** Each member's writable globs are declared in the brief and may not overlap. `dk-brief-check` blocks overlaps up front; afterwards `dk-wave-close` compares the worktree's **real git diff** (uncommitted and untracked work included) against those globs and refuses to close a wave that changed a file no member of it owns.
 
@@ -39,7 +39,7 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
 6. Once qa is done and the review has a verdict, `dk-wave-close` applies four gates — the verdict line, every dev's `## 測試` section, `DK_TEST_CMD`, and an ownership check against the worktree's real diff — then closes the panes and commits the wave inside the worktree (`-m` sets the message).
 7. After the last wave the leader runs a whole-branch review, then writes `report.md` for you to sign off; its "自主裁定（待你複核）" section lists every decision made on your behalf mid-run, and qa's screenshots cover visual changes. This is **gate 3**. `dk-task-close` merges into the main branch, removes the worktree, and marks the task done in INDEX. At gate 1 you also pick how the task is closed (`等人` = wait for you, the default; `自動合併` = auto-merge; `自動合併並關 tab` = auto-merge and close the tab): with an automatic choice the leader runs `dk-task-close --auto` after writing the report, which merges only if all ten conditions hold and otherwise falls back to gate 3 with the reason (see "結案方式" in `.dkbo/README.md`).
 
-**Chores.** Small jobs outside any task ("translate the README", "fix that login page bug first") go through `dk-chore`, which dispatches one worker. With `--code` the worker gets its own worktree branch that `dk-chore-close` merges back. Chore workers report with `dk-msg leader`, which waits for the leader to be idle before delivering, so nothing is lost while the leader is mid-turn.
+**Chores.** Small jobs outside any task ("translate the README", "fix that login page bug first") go through `dk-chore`, which dispatches one worker. With `--code` the worker gets its own worktree branch; `dk-chore-close` runs the full test suite first and merges only when it is green. Chore workers report with `dk-msg leader`, which waits for the leader to be idle before delivering, so nothing is lost while the leader is mid-turn.
 
 **Layout.** The leader owns the left column of tab 1; workers fill a 2×2 or 3×2 grid on the right. From the fifth worker a new tab is opened automatically, and closed panes trigger a re-balance. Set `DK_LAYOUT="tabs"` in `settings.env` to skip splitting altogether: every worker (pm, chores and the planning leader included) gets its own tab, which closes with its pane.
 
@@ -112,7 +112,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-metrics [<task>]`, `dk-metrics --all [<dkbo dir>…]` | Read-only task statistics (zero tokens): interruptions (approval stalls, quota, timeouts, undelivered messages, guard denials…), plan-review and wave-review rounds, finish mode and auto-merge rate, per-phase durations, and each seat (one dev member in one wave) with its model and first-pass result; `--all` prints a cross-task table, totals and the first-pass rate per kind/tier/model, and can take other projects' `.dkbo/` directories |
 | `dk-status --json [<task>]` | Read-only: print the task memory as JSON for the dashboard (no task: a summary of every task; with a task: that task's detail; never calls herdr, writes no file); schema in `.dkbo/status-schema.md` |
 | `dk-task-close` | Merge into the main branch, remove the worktree, mark INDEX done; the task tab is not closed automatically (the last line prints `herdr tab close <id>`; close it yourself after reading the report); `--auto` is run by the leader only when gate 1 chose auto-merge and exits 6 when it declines; `自動合併並關 tab` closes the tab a few seconds later; closing is a merge queue: it holds `merge.lock`, merges new main-branch changes into the task branch first and re-runs the tests, and only merges once they are green (conflict exits 3, red tests after the sync exit 7, `--no-sync` skips it) |
-| `dk-chore` / `dk-chore-close` | Dispatch and finish a chore |
+| `dk-chore` / `dk-chore-close` | Dispatch and finish a chore; a `--code` one merges only after tests pass, `--skip-tests "<reason>"` skips them |
 | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; `remove`, `resume`, `stop` |
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
 | `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background; `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes |
@@ -130,7 +130,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   skills/             init, add-role, auto (the auto queue), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC, DK_CTX_WARN
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
   bin/  lib/          dk-* scripts and shared functions
@@ -149,7 +149,7 @@ example/              minimal Node project used by the e2e RUNBOOK
 tests/run.sh                          # unit tests; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
 tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
 tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard tools/changelog-release tests/run.sh   # target: zero warnings
+shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh   # target: zero warnings
 ```
 
 `tests/e2e/RUNBOOK.md` walks a full task by hand with `example/` as the target project. Every script change starts with a failing bats test.

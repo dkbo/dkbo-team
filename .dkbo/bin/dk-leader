@@ -41,6 +41,7 @@ add_args() { # FN NAME — FN 一行印一個參數，逐行接到 argv；kind �
   declare -F "$1" >/dev/null || return 0
   while IFS= read -r a; do argv+=("$a"); done < <("$1" "$2")
 }
+add_args kind_leader_args ""   # 規劃與執行領導都帶
 rc_on=0   # 這次的 CLI 有沒有真的帶 RC 旗標
 rc_hint() { [ "$rc_on" = 0 ] || echo "dk-leader: $1" >&2; }
 

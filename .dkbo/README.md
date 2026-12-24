@@ -61,8 +61,8 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 開任務：`/dkbo-plan`，然後說「開任務 login，顯示名『使用者登入』，需求是…」。它會寫 `request.md`、`brief.md`，`dk-brief-check` 過了才進入審查；接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief，領導改完 brief 就請**同一位** reviewer 續看（`dk-brief-review --recheck`），必改為 0 才放行、上限 4 輪、到上限由你決定，才把三份（需求原文、brief、裁定摘要）給你確認（關卡①）後停下來；你確認完叫 `/dkbo-run` 開始分波派工，開跑後不再停下來問你（員工升報由領導自己裁定，記 `ruling: [自主]`），結案時給你 report 拍板（關卡③），裡面列出這些自主裁定供你複核。
 - 計畫審查收斂迴圈：第 1 輪派人後記 process `brief-review round 1 <別名…>`，每一輪各記一條 round 行、每位 reviewer 各寫一份該輪報告（第 1 輪 `state/reviewer-<別名>.report.md`，第 N 輪 `state/reviewer-<別名>.r<N>.report.md`，不覆寫上一輪）。必改數以報告 `## 結論` 為準（`可以開工` 是 0、`要改 N 處` 是 N），**0 只能來自報告**：沒有報告時才看 verdict 的 `要改 N 處` 回退值，verdict 只能讓數字變多、不能變少，寫 `ok` 或 `可以開工` 但沒有報告的那一輪算略過。領導改完 brief 跑 `dk-brief-review --recheck`：pane 還在就送 `[TASK] 第 N 輪複看` 請**同一位**續看（不重開、不關 pane；續看的 reviewer 每輪整份 request 與 brief 重讀，不只看改過的段落），pane 不在才派同 kind 的人替補（kind 熔斷時用 `--recheck --kinds <k>`）。`dk-task-new <short> --gate1` 用機械方式擋：該輪還沒裁定、沒收斂、結案方式不合法都過不了關卡，領導不能提前喊停；`brief-review skipped:` 蓋不過最後一個有效輪的必改，一個有效輪都沒有（kind 全熔斷）時才等同不審放行——此時等額度回來，或 `dk-task-close --abandon`。收斂後動到必改等級的內容，照樣 `--recheck` 再審一輪（腳本在已收斂時也放行，輸出提示「已收斂，這一輪是收斂後的再審」），新開的那一輪照樣要收斂。上限 4 個有效輪，到上限仍有必改，領導停下來把走勢（如 `必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2`）給你看，你三選一：照現狀開工（`dk-task-new <short> --gate1 --over-cap "<你的原話>"`）、再審一輪（`dk-brief-review --recheck --over-cap "<原話>"`）、放棄（`dk-task-close --abandon`）；兩種 `--over-cap` 都記 `brief-review over-cap: <原話>`，原話不得含換行、`"`、`$`、反引號、反斜線。走勢是各輪每位 reviewer 必改數的總和：兩位抓到同一件事會算兩次，收斂只看是不是 0。別名池 p1–p12，用完時用 `--kinds` 少派幾個 kind，或 `--abandon`／交人決定。計畫審查迴圈裡 `DK_REVIEW_MIN` 要等該輪全員交，不適用達人數就走。`--recheck` 有人送不出（pane 在 `.panes` 但 agent 已不在）時，已送出者的 round 行仍會記，再報錯；要先 `dk-wave-close --agent <agent>` 關掉它，並**盡快**用不帶 `--recheck` 的 `dk-brief-review` 補派——這段時間差裡已送出的人若先交完報告，補派會被「先記 verdict」擋下。
 - 交棒（0.11.0 起）：`dk-task-new` 只建任務資料夾，不切 worktree、不開 tab——計畫完可能不做，不先付那些成本。你叫 `/dkbo-run` 的那一刻，`dk-leader <short> --run` 才把任務「實體化」：對 `settings.env` 的 `DK_REPOS` 每個 repo 各切一個 `dk/<short>` 的 worktree、跑一次 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它並記 process）開一個任務根 tab（label 是 `<產品>・<任務>・<狀態>`，見下方「取名與遠端控制」），並在它的根 pane 起一位執行領導交棒——你這個 session 的任務就結束了，員工格子從此填在那個 tab，你的 session 可以空出來開下一個 `/dkbo-plan`。單 repo 專案（`DK_REPOS` 是空字串）一樣走開 tab 與交棒，只是只切一個 worktree。任何一步在 agent 起來之前失敗都會整組 rollback（worktree、分支、tab、`.task.env`），重跑 `--run` 是幂等的。
-- 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它評估後派一位員工或給你三選一，不自己動手。
-- 領導失憶：在領導 pane `/clear`，然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）。
+- 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它評估後派一位員工或給你三選一，不自己動手。程式雜務會先跑完整測試才合併（見下方「雜務測試關卡」）。
+- 領導失憶或對話太長：`dk-leader` 起的 claude 領導，在它的 pane 打 `/clear` 就好（見下方「清對話自動恢復」）；其他 session 清掉之後重新叫原本的 skill（`/dkbo-run` 第一步就是 `dk-resume`）。
 - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
 - 多個任務並跑：`dk-brief-check` 在既有各段之後多一段「並跑」，讀每個進行中任務（INDEX 狀態 `planning`、`running`，planning 也算；`done`／`abandoned` 不比，也不跟自己比）的 brief 所有權表，與本 brief 比對（判定函式 `dk_glob_overlap`，與任務內重疊檢查共用，多 repo 的 `<名>:` 前綴不同不算重疊）。**只 WARN、不擋**：要不要排隊是人的決定。有非熱點重疊就每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只重疊熱點則一行 `INFO 並跑 …（可並跑，合併時預期機械式衝突）`，不計入 WARN、不影響最後的 `OK`；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（<短名>（…）、…）`，沒有其他任務則這一段什麼都不印。熱點由 `settings.env` 的 `DK_HOTSPOTS`（空白分隔，例 `CHANGELOG.md locales/*.json`，預設空）決定，只影響 WARN 與 INFO 的分級；`WARN 並跑` 時領導在計畫階段決定排隊（全域約束寫明等哪個任務合併、記 ruling）或縮小所有權。
 - 想知道時間花在哪：`.dkbo/bin/dk-timeline [<任務>]` 從 process.md 算出每波開了多久、dev 多久、審查多久，印一張 markdown 表。只讀、零 token；結案時 `dk-task-close` 會自動把它附進 `report.md` 的「## 時間」段。
@@ -89,6 +89,28 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 結案：`dk-task-close` 合併回主分支，而且是**合併佇列**：前置檢查（report.md、沒有活著的 pane、worktree 乾淨、主樹 HEAD 在某個分支上——detached HEAD 不結案，切回分支再重跑）過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`flock -w`，最多等 `DK_MERGE_LOCK_WAIT` 秒，預設 1800；等不到印「另一個任務正在結案（merge.lock），稍後重跑」並 exit 1；系統沒有 `flock` 就警告後無鎖照舊往下走，記 `merge-lock unavailable`），持有到行程結束；主分支在開工後有新的程式變動（只動 `.dkbo/tasks/` 與 `decisions.md` 不算）就先**用 merge（不 rebase、不改寫歷史）接進任務分支**，process 記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢、合併。接入後測試沒跑完就中斷（指令逾時、pane 被關、重開機）時，重跑會先補跑測試再判，`--no-sync` 也不能跳過；上次因 `DK_TEST_CMD` 空而跳過的，`--auto` 重跑照樣退回，補上指令才補跑。測試期間主分支又動了，合併前再查一次：`--auto` 退回「主分支在開工後有新 commit，合併結果沒被測過」，不帶 `--auto` 只在 stderr 警告後照常合併；查不出主分支有沒有新變動就停下、不放行。接入有真衝突：還原 worktree、記 `main-sync conflict: <檔…>`、exit 3，一個 repo 都沒合併；接入後測試紅：merge commit 留在任務分支、worktree 與 tab 保留、exit 7——要開一波修復、結波後再重跑，沒有修復波就重跑只會得到 `main-sync blocked` 與 exit 7，`--no-sync` 也繞不過；`DK_TEST_CMD` 空則警告後照常合併。`--no-sync`（只給人手動用）跳過接主分支、記 `main-sync skipped: --no-sync`，不能與 `--auto`、`--abandon` 併用；`--abandon` 不取鎖。多 repo、in-tree 與 legacy 任務不接，行為照舊。任務 tab 不自動關（最後一行印 `herdr tab close <id>`），看完 report 自己關。合併成功後 report.md 的 `結果：` 行下一行會多一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。
 - 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 或多 repo 任務；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
 - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
+
+## 清對話自動恢復
+只對 `dk-leader` 起的 claude 領導有效（規劃與執行都算）：`dk-leader` 起它時帶 `--settings <DK_ROOT>/hooks/claude-leader.settings.json`，裡面把 `hooks/dk-session` 掛在 `SessionStart` 與 `Stop`，不改你的 `.claude/settings.json` 與使用者層設定。你自己開的 session、codex、agy 領導沒有這個機制：清掉之後重新叫原本的 skill，想看進度跑 `dk-resume`。升級前就在跑的領導要重新起過才有。
+
+- 補進度：`/clear`、resume、compact 之後，hook 把你是哪個任務的規劃或執行領導、要讀哪兩份規範、`dk-resume` 的看板補進對話（上限 9000 字元，超過先把 brief 換成路徑；看板 1.5 秒內取不到就改叫它自己跑 `dk-resume`）。任務已結案、沒綁任務時什麼都不補。
+- 接著做：只有 `/clear` 會在 pane 閒下來後自動送一則提示叫它接著做；resume 與 compact 只補進度。60 秒內送不到就放棄，記在 `.sessions/<任務>.watch.log`，你自己打一句即可。
+- 太長提醒：`settings.env` 的 `DK_CTX_WARN`（單位 token，出廠 `"150000"`）。對話達到這個長度時，領導停下來的那一刻在畫面與桌面通知提醒你，之後每多 100000 token 再提醒一次。`"0"` 關閉；沒有這個鍵或不是數字也視為 `"0"`，升級不會改你的 `settings.env`，要提醒就自己加 `DK_CTX_WARN="150000"`。
+- 清之前先叫領導把還沒寫下的裁定與進度存檔；沒寫進檔案的東西清掉就沒了。`/clear` 要你自己打，dkbo 不會替你清。
+
+## 雜務測試關卡
+程式雜務（`dk-chore <角色> --code`）由 `dk-chore-close <agent>` 收：**測試綠了才合併**，而且在關 pane 之前測。原因清楚、同一模組、三處以內、不碰 guard／授權／合併這類安全閘的小修正，才適合用一個人的雜務做完。
+
+- 順序：取 `.sessions/merge.lock`（和任務結案互斥）→ 主分支有新的程式變動就先 `git merge` 接進雜務 worktree → `DK_SETUP_CMD` 非空先跑一次 → 跑 `DK_TEST_CMD` → 綠了才合併，合併成功才關 pane。測試期間主分支又有程式變動就再接再測，最多 3 次；只多了任務記憶的 commit 不算。雜務分支沒有任何 commit 就不測。測試期間員工還活著，所以只合併測過的那個 commit：雜務 worktree 的已追蹤檔要跟 HEAD 一模一樣（開測前、綠燈後都查），分支有新 commit 這次結果就不算數。測試後多出來的未追蹤檔不擋，刪 worktree 前在 stderr 列出檔名（前 20 行加總數）。
+- exit 7：測試紅。印 log 最後 20 行（全文在 `.sessions/chores/<agent>.test.log`），不合併、pane 與 worktree 都留著；把失敗轉給員工修，修完重跑。測試在 worktree 留下的產物清掉就好，別 commit。log 在合併成功或 `--abandon` 時刪掉。
+- exit 3：與主分支衝突（已 `merge --abort`），pane 與 worktree 留著；員工在 worktree 接主分支解掉、commit 後重跑。
+- exit 1：前置不過或追不上主分支；依賴鉤子失敗會印「依賴鉤子失敗，不是測試紅」。都不合併，pane 也不關。常見的另外兩類：
+  - 主樹不能合併：detached HEAD（含 rebase、bisect 做到一半）、有會被合併覆蓋的未 commit 改動、做到一半的 merge／cherry-pick／revert、未解的衝突檔。先在主樹處理完再重跑。
+  - 雜務這邊不能合併：已追蹤檔被改過沒 commit、一開始就有未追蹤檔、測試期間分支有新 commit、找不到雜務分支的 worktree（被刪掉或員工切到別的分支）、接主分支失敗但不是衝突。等員工做完、commit、切回分支、回 `[DONE]` 後重跑。
+  - 依賴鉤子或測試自己改到已追蹤檔的專案每次都會停在這裡：先還原那些檔，再修鉤子或測試，或用 `--skip-tests`。
+- `DK_TEST_CMD` 是空的：stderr 警告「沒有測試就合併」後照走。
+- `--skip-tests "<原因>"`：不跑依賴鉤子與測試（仍接主分支、查衝突），原因寫進雜務檔的關閉行與 `tasks/INDEX.md` 的結論。原因不得空、不得含換行；只用於程式雜務，不能和 `--abandon` 一起給。
+- 非 `--code` 雜務與 `--abandon` 照舊，不測。多 repo 專案的程式雜務只在主 repo 進行，跑主 repo 的 `DK_TEST_CMD`。
 
 ## 取名與遠端控制
 同時開好幾個產品時，靠名字分辨誰是誰。
@@ -147,7 +169,7 @@ stdout 是單行 JSON，exit 0；找不到任務 exit 1，用法錯 exit 2。它
 claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`），把已知會停在權限審批的指令當場拒絕，而不是讓員工的 pane 停在沒人看的對話框。
 - 擋什麼：`git push`；`git reset --hard`、`git clean`；刪分支；`git stash`（`list`、`show` 以外）、`git checkout .`、`git restore .`、`git checkout -- <路徑>`、不帶 `--staged` 的 `git restore <路徑>`；`rm` 同時帶遞迴與強制旗標、`rm` 的參數含萬用字元或 `$(…)`；`pnpm deploy`、`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 `#` 註解不算指令），每段先去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 `if`、`then`、`do`、`while` 等保留字前綴，只看指令字與參數，所以引號裡的 `git push` 字樣不會誤擋；`bash -c`、`sh -c` 的字串遞迴判一層。
 - 拒絕訊息以 `dkbo guard: 已擋下` 開頭，附替代做法，員工照做或 ESCALATE。專案自己的清單：`settings.env` 的 `DK_GUARD_DENY_RE`（一條 ERE，預設空字串＝無；對每一段比對，命中就拒絕）。
-- 只對 claude 員工生效：`dk-spawn`、`dk-chore` 靠 `kind_guard_args` 加 `--settings $DK_ROOT/hooks/claude-employee.settings.json`；codex、agy 員工與領導（`dk-leader`）都不掛。
+- 只對 claude 員工生效：`dk-spawn`、`dk-chore` 靠 `kind_guard_args` 加 `--settings $DK_ROOT/hooks/claude-employee.settings.json`；codex、agy 員工與領導（`dk-leader`）都不掛（claude 領導掛的是另一組 hook，見「清對話自動恢復」）。
 - 失敗放行：stdin 不是 JSON、沒有 `.tool_input.command`、沒有 `jq` 時整條放行（內建清單也不判）；讀不到 `DK_ROOT` 或 `settings.env`、`DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。guard 是省停頓用的，不是安全邊界；邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對。已知不處理：`xargs rm`、`find -delete`、`eval`、子殼 `(…)`、`{ …; }`。
 - 來源與授權：做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`。`install.sh` 會讓 `hooks/dk-guard` 可執行；用 rsync 升級的專案要確認它有執行權限。
 
@@ -158,8 +180,8 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
 | `skills/` | `init`、`add-role`、`auto`（自動佇列），與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
-| `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串），claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
-| `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills` |
+| `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串）；`kind_leader_args` 給 `dk-leader` 起的領導用、一行一個參數（claude 回 `--settings` 與 `<DK_ROOT>/hooks/claude-leader.settings.json`，codex、agy 回空；沒有這支的自訂 kind 照常啟動、只是沒有清對話恢復）；claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
+| `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills`；領導的清對話恢復：`dk-session`、`claude-leader.settings.json` |
 | `bin/` | `dk-*` 腳本，全部封裝 herdr |
 | `tasks/<日期-短名>/` | 一個任務的全部記憶：request.md、brief、process、report、messages.log、state/ |
 | `tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md` | 跨任務記憶 |
@@ -188,7 +210,7 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 | 想確認守望還在 | 跑 `dk-resume` 看 `watch:` 那行，或 `dk-watch --ensure`（幂等，死了就重啟）。雜務那一側是 `dk-watch --chores --ensure`，pid 記在 `.dkbo/.sessions/chores.watch.pid`。 |
 | 新任務一派 reviewer 就跳過某個 kind | `dk-watch` 判定撞額度、專案層熔斷還沒恢復。`dk-kind` 看清單與恢復時間，`dk-kind up <k>` 解除；不要叫員工自己跑，命中行會印在他畫面上。 |
 | codex / agy 不照協定回訊 | 確認 `AGENTS.md` 最後一行是入口行，且該 worktree 分支含這個 commit。 |
-| 領導自己開始寫程式 | 提醒它讀 `.dkbo/LEADER.md` 與當前階段那篇（`skills/{brain,plan,run}/SKILL.md`）；必要時 `/clear` 後重新叫該 skill。 |
+| 領導自己開始寫程式 | 提醒它讀 `.dkbo/LEADER.md` 與當前階段那篇（`skills/{brain,plan,run}/SKILL.md`）；必要時 `/clear`（`dk-leader` 起的 claude 領導會自動補回身分與進度，其他 session 清完重新叫該 skill）。 |
 | 領導收到 `[TIMEOUT]` | reviewer 超過 `DK_REVIEW_TIMEOUT_MIN` 沒 DONE，多半是該 CLI 用量到頂（訊息含 rate limit / quota / 429 / usage limit 會標 `(quota?)`）。訊息寫「逾時但仍在工作（未熔斷）」的是它還在寫，照常等；一般的 `[TIMEOUT]` 表示該 kind 本任務內熔斷，領導 `dk-wave-close --agent <reviewer>` 後照 `skills/run/SKILL.md` 補位（再跑 `dk-review --kinds <k>`）。「閒置 N 分鐘未交」是 dev／qa 停著沒交，不熔斷，先看 messages.log 有沒有它在等的訊息。 |
 | 領導收到 `[LIMIT]` | `dk-watch` 判定撞額度：先讀 `.blocked/<員工>.limit` 的 `hit:` 行（或 `herdr agent read`）確認不是誤判；真的撞到會同時寫進跨任務的專案層熔斷檔，讓下一個任務自動跳過該 kind，誤判用 `dk-kind up <k>` 解除。 |
 | `dk-wave-close` 拒絕 | 印出的每一條都是缺的東西：裁定行、dev 的 `## 測試`、測試失敗、`unowned change`（本波改了沒人擁有的檔）。補齊再跑；真要跳過用 `--force` 並在 process 記理由。 |

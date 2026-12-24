@@ -25,7 +25,7 @@ teardown() { teardown_project; }
   echo 'DK_LEADER_KIND="codex"' >> "$DK_ROOT/settings.env"
   run dk-leader pay 金流 --kind claude; [ "$status" -eq 0 ]
   # --name <產品>・<任務>：CLI 那側的 session 標題（kinds/claude.sh 的 kind_session_args）
-  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
+  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --settings '"$DK_ROOT"'/hooks/claude-leader.settings.json --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
 }
 
 @test "init skill asks for the leader kind" {
@@ -38,7 +38,7 @@ teardown() { teardown_project; }
 
 @test "settings.env 有整波逾時這個鍵" {
   grep -q '^DK_WAVE_TIMEOUT_MIN=' "$DK_ROOT/settings.env"
-  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 17 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC
+  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 18 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC、DK_CTX_WARN
 }
 @test "dk_settings provides and exports DK_REVIEW_TIER, defaulting to L" {
   rm -f "$DK_ROOT/settings.env"
@@ -56,4 +56,13 @@ teardown() { teardown_project; }
   line=$(grep '^DK_HOTSPOTS=' "$seed")
   [[ "$line" == *"#"* ]]; [[ "$line" == *"空白分隔"* ]]; [[ "$line" == *"CHANGELOG.md locales/*.json"* ]]; [[ "$line" == *"WARN"* && "$line" == *"INFO"* ]]
   [ "$(grep -c '^DK_HOTSPOTS=' "$seed")" -eq 1 ]
+}
+@test "clearchore: DK_CTX_WARN 在本倉與 seed 都是 150000" {
+  for f in "$REPO_ROOT/.dkbo/settings.env" "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"; do
+    [ "$(grep -c '^DK_CTX_WARN="150000"' "$f")" -eq 1 ]
+  done
+}
+@test "clearchore: codex 領導不帶 --settings" {
+  run dk-leader pay 金流 --kind codex; [ "$status" -eq 0 ]
+  refute_grep -- '--settings' "$HERDR_STUB_LOG"
 }

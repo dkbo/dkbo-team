@@ -262,7 +262,7 @@ S
 # --- AC4／AC5：session 名與 RC ------------------------------------------------------
 @test "AC4+AC5: 執行領導帶 --name 與 --remote-control，含空白的標題各是一個參數" {
   mk; run dk-leader pay --run; [ "$status" -eq 0 ]
-  [ "$(argv)" = "$(printf '%s\n' --model opus --effort medium --permission-mode auto --add-dir "$PROJECT" --name "$P・金流 改版" --remote-control "$P・金流 改版")" ]
+  [ "$(argv)" = "$(printf '%s\n' --model opus --effort medium --permission-mode auto --add-dir "$PROJECT" --settings "$DK_ROOT/hooks/claude-leader.settings.json" --name "$P・金流 改版" --remote-control "$P・金流 改版")" ]
 }
 @test "AC4+AC5: 規劃領導只帶 --name；自訂名進執行領導的 session 標題" {
   run dk-leader pay '金 * 流'; [ "$status" -eq 0 ]

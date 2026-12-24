@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "clear|resume|compact",
+        "hooks": [
+          { "type": "command", "command": "\"$DK_ROOT\"/hooks/dk-session", "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$DK_ROOT\"/hooks/dk-session", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}
