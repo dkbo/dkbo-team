@@ -244,6 +244,13 @@ handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：�
   if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "$msg"; then echo delivered >> "$m"; fi
 }
 
+round_done() { # agent — 這一輪真的交了嗎（畫面判定、reviewer 逾時、qa 閒置共用的判準）
+  # 快照不在＝沒被重新指派過，或 dk-msg 已因他回覆 leader 而撤掉（見 dk-msg 的 round_answered）
+  local sf="$dir/state/${1#"$DK_SHORT"-}.md" rd="$dir/.blocked/$1.redispatch"
+  grep -q '^status: done' "$sf" 2>/dev/null || return 1
+  [ ! -f "$rd" ] || [ "$(cksum < "$sf")" != "$(cat "$rd" 2>/dev/null)" ]
+}
+
 # agent_status 前提（highfix BACKLOG）：正在工作時畫面上的字是它的工作內容，不是卡住的證據 ——
 # 自己編輯、cat 出來的內容含 usage limit／Requesting permission 之類字樣都會被誤判。working 就
 # 不看畫面；agent_status 拿不到（不在名單裡、herdr 失敗）時寧可誤報也不可漏掉真卡住，照舊判定。
@@ -252,13 +259,10 @@ handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：�
 # 但 done 認定跟逾時路徑（tick() 的 reviewer timeout 區塊）同一條：被 [TASK]／[BUG] 重新
 # 指派過（存在 .redispatch）而 state 內容跟指派當下一模一樣，代表它沒有交差，不能豁免（AC15）。
 skip_screen_check() { # agent [list]
-  local agent="$1" list="${2:-}" sname sf rd
+  local agent="$1" list="${2:-}"
   [ -n "$list" ] || list=$(dk_h_soft agent list 2>/dev/null) || list=""
   [ "$(agent_status "$agent" "$list")" = working ] && return 0
-  sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"; rd="$dir/.blocked/$agent.redispatch"
-  if [ -f "$sf" ] && grep -q '^status: done' "$sf" 2>/dev/null \
-     && { [ ! -f "$rd" ] || [ "$(cksum < "$sf")" != "$(cat "$rd")" ]; }; then return 0; fi
-  return 1
+  round_done "$agent"
 }
 
 assess() { # agent [list] — 讀一次畫面並處理。回 0 表示畫面說了話（卡審批或撞額度）
@@ -339,7 +343,7 @@ standby_list() { # → 本波型態「待命」的成員短名，前後與之間
 }
 
 idle_check() { # NOW LIST
-  local now="$1" list="$2" agent epoch group st start at sf rd m mins
+  local now="$1" list="$2" agent epoch group st start at m mins
   while read -r agent _pane epoch group _; do
     [[ "${epoch:-}" =~ ^[0-9]+$ ]] || continue
     case "${group:-}" in
@@ -350,15 +354,12 @@ idle_check() { # NOW LIST
     st=$(agent_status "$agent" "$list")
     [ "$st" = idle ] || [ "$st" = "done" ] || continue
     [ -f "$dir/.blocked/$agent" ] || [ -f "$dir/.blocked/$agent.limit" ] && continue
-    sf="$dir/state/${agent#"$DK_SHORT"-}.md"
     if [ "$group" = dev ]; then
       case "$(standby_list)" in *" ${agent#"$DK_SHORT"-} "*) continue;; esac   # 待命成員閒著是在等 qa，不吵
       dev_delivered "$agent" "${agent#"$DK_SHORT"-}" && continue
       start="$epoch"
     else
-      rd="$dir/.blocked/$agent.redispatch"   # 與 reviewer 逾時同一個判準
-      if [ -f "$sf" ] && grep -q '^status: done' "$sf" \
-         && { [ ! -f "$rd" ] || [ "$(cksum < "$sf")" != "$(cat "$rd")" ]; }; then continue; fi
+      round_done "$agent" && continue   # 與 reviewer 逾時同一個判準
       at=$(sed -n 's/^at=//p' "$dir/.blocked/wave-$DK_WAVE.devdone" 2>/dev/null | head -1 || true)   # 還沒聚合就沒這個檔
       [[ "$at" =~ ^[0-9]+$ ]] || continue
       start="$epoch"; [ "$at" -gt "$start" ] && start="$at"
@@ -395,14 +396,14 @@ tick() {
     m="$dir/.blocked/$agent.timeout"
     if [ -f "$m" ]; then
       grep -q '^delivered$' "$m" && continue   # 已送達；否則落到下面重試
+      # 沒熔斷的那種只是請領導去核對：還沒送到他就回覆了，就沒有東西要核對。熔斷過的照舊補送，領導要知道
+      if grep -q '^late$' "$m" && round_done "$agent"; then rm -f "$m"; continue; fi
     else
       # status: done 只有「這一輪寫的」才算數。首輪交完後被派複看又卡住的 reviewer，它的 state 還停在
       # 上一輪的 done —— 無條件 skip 會讓熔斷、桌面通知、[TIMEOUT] 三個出口全程空轉，它就此永久靜默
       # （BACKLOG 2026-09-14）。dk-msg 在指派當下存了 state 的 cksum：內容變過才是這一輪的交付；
       # 沒有那個標記就表示它從沒被重新指派過，首輪的 done 照樣算數。
-      sf="$dir/state/${agent#"$DK_SHORT"-}.md"; rd="$dir/.blocked/$agent.redispatch"
-      if [ -f "$sf" ] && grep -q '^status: done' "$sf" \
-         && { [ ! -f "$rd" ] || [ "$(cksum < "$sf")" != "$(cat "$rd")" ]; }; then continue; fi
+      round_done "$agent" && continue
       [ $((now - epoch)) -gt $((DK_REVIEW_TIMEOUT_MIN * 60)) ] || continue
       # 0.16.0 AC1（#16）：herdr 明說 working 就不是掛了，是在寫長報告 —— 熔斷它會把還能用的 kind
       # 也關掉。只提醒一次（標記存這一輪的 epoch，重新指派自動重新武裝），
@@ -425,13 +426,22 @@ tick() {
       # 標記走該 kind 自己的額度式子，不另寫一條。原本那條裸 `quota` 會把 agy 的啟動橫幅
       # `bal@host (Antigravity Starter Quota)` 標成疑似撞額度，領導會去換 kind 而不是去看它卡在哪。
       screen_hits "$txt" "$(dk_kind_re "$kind" quota)" && tag=" (quota?)"
-      herdr notification show "dkbo: $agent timeout" --body "reviewer 逾時${tag}，該 kind 已熔斷" --sound request >/dev/null 2>&1 </dev/null || true
-      # 熔斷與事件紀錄不等領導：這是任務狀態的改變，領導收不收得到訊息都一樣成立
-      if [ -n "$kind" ] && [[ " ${DK_KIND_DOWN:-} " != *" $kind "* ]]; then
-        DK_KIND_DOWN="${DK_KIND_DOWN:+$DK_KIND_DOWN }$kind"; dk_env_set DK_KIND_DOWN "$DK_KIND_DOWN"
+      # done 寫在指派排隊之後、送達之前（dk-msg 記的 .late），之後 state 沒再動過：他做完了上一件、多半沒
+      # 注意到這一則，不是 kind 掛了（wsrepo 波 1 就這樣誤熔斷）。只請領導核對；真的撞額度由 assess 熔斷
+      sf="$dir/state/${agent#"$DK_SHORT"-}.md"; late="$dir/.blocked/$agent.late"
+      if [ -f "$late" ] && [ -f "$sf" ] && [ "$(cksum < "$sf")" = "$(cat "$late")" ]; then
+        herdr notification show "dkbo: $agent timeout" --body "reviewer 逾時${tag}，未熔斷" --sound request >/dev/null 2>&1 </dev/null || true
+        dk_process "timeout $agent$tag late (no kind down)"
+        { echo notified; echo "tag=$tag（這次逾時未熔斷，請核對最後一則指派有沒有處理）"; echo late; } > "$m"
+      else
+        herdr notification show "dkbo: $agent timeout" --body "reviewer 逾時${tag}，該 kind 已熔斷" --sound request >/dev/null 2>&1 </dev/null || true
+        # 熔斷與事件紀錄不等領導：這是任務狀態的改變，領導收不收得到訊息都一樣成立
+        if [ -n "$kind" ] && [[ " ${DK_KIND_DOWN:-} " != *" $kind "* ]]; then
+          DK_KIND_DOWN="${DK_KIND_DOWN:+$DK_KIND_DOWN }$kind"; dk_env_set DK_KIND_DOWN "$DK_KIND_DOWN"
+        fi
+        dk_process "timeout $agent$tag → kind ${kind:-?} down"
+        { echo notified; echo "tag=$tag"; } > "$m"   # tag 留著，重試時訊息才一致
       fi
-      dk_process "timeout $agent$tag → kind ${kind:-?} down"
-      { echo notified; echo "tag=$tag"; } > "$m"   # tag 留著，重試時訊息才一致
     fi
     tag=$(sed -n 's/^tag=//p' "$m" | head -1)
     if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[TIMEOUT] from dk-watch: $agent 逾時${tag}"; then echo delivered >> "$m"; fi
@@ -442,24 +452,36 @@ tick() {
   # 的 gate 0 同一個：各自的 state 檔，不是員工自報的訊息 —— 員工那側的 [DONE] 只落盤。
   # qa 與 reviewer 是 group review，不在這裡等：領導收到聚合就能去打差異包，qa 仍並行跑著。
   if [ -n "${DK_WAVE:-}" ]; then
-    local devs="" cnt=0 all=1 sb waiting=""
-    sb=$(standby_list)
+    local devs="" cnt=0 all=1 sb waiting="" resent=0 sent was sums=""
+    sb=$(standby_list); m="$dir/.blocked/wave-$DK_WAVE.devdone"
     while read -r agent _pane _epoch group _; do
       [ "${group:-}" = dev ] || continue
       sname="${agent#"$DK_SHORT"-}"
       case "$sb" in *" $sname "*) waiting="${waiting:+$waiting, }$sname"; continue;; esac
       cnt=$((cnt+1))
-      if dev_delivered "$agent" "$sname"; then devs="${devs:+$devs, }$sname"
+      # 推過之後他又送了一則 [DONE]：送出時的內容跟推的當時不同，就是返工後又交。先 mv 認領再讀，
+      # 每一則只算一次。舊版留下的 devdone 沒有 state= 行，比不出來就不重推。
+      sent="$dir/.blocked/wave-$DK_WAVE.$sname.sent"
+      if mv "$sent" "$sent.claim" 2>/dev/null; then
+        was=$(sed -n "s/^state=$sname //p" "$m" 2>/dev/null | head -1 || true)
+        if [ -n "$was" ] && [ "$was" != "$(cat "$sent.claim")" ]; then resent=1; fi
+        rm -f "$sent.claim"
+      fi
+      if dev_delivered "$agent" "$sname"; then
+        devs="${devs:+$devs, }$sname"; sums="${sums}state=$sname $(cksum < "$dir/state/$sname.md")"$'\n'
       else all=0; break; fi
     done < "$dir/.panes"
+    # 有人把 state 改離 done（自己返工、被退件），上一則「全員完成」就不成立了：標記不清的話，他再交時
+    # 不會再推（shipci 波 1）。還沒送到的那一則也跟著作廢。各人的 .done latch 不動。
+    if [ "$cnt" -gt 0 ] && { [ "$all" = 0 ] || [ "$resent" = 1 ]; }; then rm -f "$m"; fi
     if [ "$cnt" -gt 0 ] && [ "$all" = 1 ]; then
-      m="$dir/.blocked/wave-$DK_WAVE.devdone"
       if ! { [ -f "$m" ] && grep -q '^delivered$' "$m"; }; then
         # at= 是 qa 閒置計時的起點（AC2）；不用 mtime，delivered 行的追加會改掉它
-        if [ ! -f "$m" ]; then dk_process "dev-done wave $DK_WAVE ($cnt: $devs)${waiting:+ standby: $waiting}"; printf 'notified\nat=%s\n' "$now" > "$m"; fi
+        if [ ! -f "$m" ]; then dk_process "dev-done wave $DK_WAVE ($cnt: $devs)${waiting:+ standby: $waiting}"; printf 'notified\nat=%s\n%s' "$now" "$sums" > "$m"; fi
         if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" \
              "[DONE] from dk-watch: wave $DK_WAVE dev 全員完成（$cnt 位：$devs${waiting:+；待命 $waiting 不等}）→ dk-review-pack $DK_WAVE"; then
-          echo delivered >> "$m"; fi
+          # 送的這幾秒內 dk-msg 可能重派了人、把標記刪了：不能用 >> 憑空造一個 delivered 出來
+          marker_add "$m" delivered || true; fi
       fi
     fi
   fi

@@ -1,0 +1,13 @@
+2026-12-25T05:08 donelatch-reviewer-p1 -> leader-donelatch [DONE] brief-review: 要改 3 處，見 report
+2026-12-25T05:09 leader-donelatch -> donelatch-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-25T05:10 donelatch-reviewer-p1 -> leader-donelatch [DONE] brief-review r2: 可以開工，見 report
+2026-12-25T05:10 leader-donelatch [ACK]
+2026-12-25T05:33 donelatch-backend -> leader-donelatch [DONE] 波 1 AC1–AC8 完成，測試閘 exit 0；shellcheck 與整套待 CI。見 state/backend.report.md
+2026-12-25T05:34 leader-donelatch [ACK]
+2026-12-25T05:44 donelatch-reviewer-a -> leader-donelatch [DONE] review 波 1: Important 0 條，見 report
+2026-12-25T05:44 leader-donelatch [ACK]
+2026-12-25T05:44 leader-donelatch -> donelatch-backend [TASK] 審查已通過（Important 0），程式與測試都不要動。只補報告：dk-wave-close 判 state/backend.report.md 的『### 綠』缺證據，該節要有實際跑的指令列，加上輸出兩行以上（同『### 紅』的寫法）。把取得那些 ok 行的指令原文補進『### 綠』的程式碼區塊開頭，如實寫；補完回 [FIXED]。
+2026-12-25T05:44 donelatch-backend -> leader-donelatch [FIXED] 報告「### 綠」已補實際指令。根因：證據縮排四格，閘門不計行首空白的行；紅綠兩節都改成不縮排的程式碼區塊，用 wave-close 的 awk 驗過。程式與測試未動
+2026-12-25T05:44 leader-donelatch -> donelatch-backend [TASK] 更正上一則的格式要求：閘只計算『### 綠』裡沒有縮排的行（4 格縮排的程式碼區塊不算）。請把『### 綠』改成 ``` 圍欄、內容頂格：先是實際跑的指令原文，接著 ok 輸出行；『### 紅』也一起改成同樣寫法。內容如實，程式與測試不動，補完回 [FIXED]。
+2026-12-25T05:44 leader-donelatch [ACK]
+2026-12-25T05:49 leader-donelatch [ACK]
