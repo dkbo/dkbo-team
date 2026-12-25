@@ -5,13 +5,15 @@ on:
     branches: ['**']
     tags: ['v*']
   pull_request:
+  workflow_dispatch:   # 機器人推的 commit 不會觸發 push，由 publish.yml、prepare-release.yml 指名重跑
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # master 與 beta 不取消：綠了會接著發布，砍在一半會留下有 tag 沒 Release 的版本
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/beta' }}
 
 jobs:
   test:
@@ -36,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck --version
-      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh
+      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh
 
   release:
     name: tag matches VERSION
@@ -56,3 +58,26 @@ jobs:
           esac
           grep -q "^## $ver " CHANGELOG.md || { echo "CHANGELOG.md has no '## $ver' entry"; exit 1; }
           echo "release $ver ok"
+
+  policy:
+    name: PR policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || format('fork:{0}', github.head_ref) }}
+          FROM: ${{ github.event.pull_request.base.sha }}
+        run: tools/pr-policy "$BASE" "$HEAD" "$FROM"
+
+  # 測試綠了才發布。只有 master、beta 會進來；PR 與 fork 拿不到寫入權限。
+  publish:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/beta')
+    needs: [test, shellcheck]
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: write
+    uses: ./.github/workflows/publish.yml

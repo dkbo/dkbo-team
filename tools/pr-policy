@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# tools/pr-policy <目標分支> <來源分支> <base sha> — PR 的規矩，由 ci.yml 呼叫。0 合規；1 不合規，原因印成 ::error::。
+# 來源分支是別人可控的字串：只拿來比對，不執行。sync/、release/ 只有本倉開的才由 ci.yml 傳原名，fork 一律傳 fork:<名>。
+set -euo pipefail
+base="$1"; head="$2"; from="$3"; rc=0
+no() { echo "::error::$1"; rc=1; }
+changed=$(git -c core.quotePath=false diff --name-status --no-renames "$from...HEAD")
+touched() { grep -qE "^[AMD]	$1\$" <<< "$changed"; }
+case "$base" in
+  master)
+    case "$head" in release/*) ;; *) no "master 只收 release/* 的發布 PR。新功能與一般修正請改開到 beta；緊急修正推到 hotfix/<名稱>，再跑 prepare-release";; esac;;
+  beta)
+    case "$head" in sync/*) exit 0;; esac
+    if touched '\.dkbo/VERSION' || touched 'CHANGELOG\.md'; then no "PR 不要改 .dkbo/VERSION 與 CHANGELOG.md，版號由 CI 算；變更寫成 changes/ 的一個小檔"; fi
+    rest=$(grep -vE '^[AMD]	(\.dkbo/tasks/|\.dkbo/decisions\.md$)' <<< "$changed" || true)
+    [ -n "$rest" ] || exit "$rc"   # 只有任務記憶
+    frag=$(grep -E '^[AM]	changes/[^/]+\.md$' <<< "$changed" | grep -v '/README\.md$' || true)
+    [ -n "$frag" ] || no "缺 changes/ 小檔，格式見 changes/README.md";;
+esac
+exit "$rc"

@@ -20,14 +20,22 @@ tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
 - 只動 `CHANGELOG.md` 與 `changes/` 的小檔；不 commit、不打 tag、不連網。`--dry-run` 把合成後的整份 CHANGELOG 印到 stdout，不寫檔、不刪檔。
 - 這些情況一律 exit 1 且不改任何檔：`.dkbo/VERSION` 不等於 `<版本>`、已有 `## <版本>` 節、`--tests` 缺或不是整數、`--tests` 小於上一版、找不到上一個版本節的 `- 測試：<N> bats` 行、沒有任何 Unreleased 條目也沒有任何小檔、小檔有 `- ` 與兩格縮排以外的非空行（印出檔名與行號）、小檔有兩條以上的 `- 測試：` 行或測試行沒有 `+<M>`。
 
-## 先出 beta（改到派工、合併、推送、升級或 BOSS 時）
+## 分支與自動發布
 
-長期分支只有 `master`；beta 與正式版都是 `master` 上的 tag，不另開分支。
+長期分支兩條：`beta`（平常開發，PR 都開到這裡）與 `master`（正式版）。版號由 CI 算，PR 不改 `.dkbo/VERSION` 與 `CHANGELOG.md`，只附一個小檔；有 `- feat` 升中間位，否則升最後一位。
 
-1. 只把 `.dkbo/VERSION` 改成 `x.y.z-beta.N` 並 commit。README 的 `VER=` 與 `CHANGELOG.md` 不動，照抄安裝指令的人裝到的仍是正式版。
-2. `tools/changelog-release x.y.z-beta.N --tests <N>`：檢查同正式版，只把那一節印到 stdout（貼進 GitHub 的 pre-release 說明），不寫檔、不刪小檔。
-3. 打 tag `vx.y.z-beta.N`。試用的產品跑 `dk-ws upgrade`；修了問題就出 `beta.N+1`。
-4. 在真的 herdr 上跑完一個完整任務沒問題，才照上一節出 `x.y.z`；裝了 beta 的產品用 `dk-ws upgrade` 就升得上去。
+| 時機 | CI 做什麼 |
+|---|---|
+| PR 合進 `beta`、測試綠 | 打 `vx.y.z-beta.N`、開 pre-release |
+| 在 Actions 對 `beta` 執行 `prepare-release` | 開 `release/x.y.z` 到 `master` 的 PR，版號、README、CHANGELOG 都改好 |
+| 發布 PR 合進 `master`、測試綠 | 打 `vx.y.z`、開 Release，再把 `master` 自動合回 `beta` |
+
+- 緊急修正：從 `master` 開 `hotfix/<名稱>`，修好並附小檔（只能是修正，不能有 `- feat`），推上去後對那個分支執行 `prepare-release`。合進 `master` 之後同樣自動發布、自動合回 `beta`。
+- 自動合回有衝突，或 `beta` 有分支保護時，`beta` 不動，改開一個 `sync/…` 的 PR 等人處理。
+- 發布 PR 與 `sync/…` PR 都用一般合併，不要 squash。
+- `beta` 分支上的 `.dkbo/VERSION` 一直是上一個正式版，beta 版號只在 tag 指的那個 commit 裡；README 的安裝指令因此一直指向正式版。
+- 裝 beta：`git clone --branch vx.y.z-beta.N`。裝了 beta 的產品之後用 `dk-ws upgrade` 升得到正式版。
+- 本機手動出版照上一節；工具在 `tools/release`，用法見檔頭。
 
 ## 出版要同一個 commit 收的斷言
 

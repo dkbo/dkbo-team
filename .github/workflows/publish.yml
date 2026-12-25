@@ -1,0 +1,73 @@
+name: publish
+# 由 ci.yml 在測試綠了之後呼叫。beta → 打 beta tag 與 pre-release；master → 打正式 tag 與 Release，再把 master 合回 beta。
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  beta:
+    if: github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: tag and pre-release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          n=$(tests/run.sh --count tests/unit)
+          v=$(tools/release beta --tests "$n" --notes "$RUNNER_TEMP/notes.md")
+          [ -n "$v" ] || { echo "changes/ 沒有小檔，不出 beta"; exit 0; }
+          tests/run.sh tests/unit/21_version.bats
+          git push origin "refs/tags/v$v"
+          gh release create "v$v" --verify-tag --prerelease --title "v$v" --notes-file "$RUNNER_TEMP/notes.md"
+
+  stable:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: tag and release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          v=$(tr -d '[:space:]' < .dkbo/VERSION)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::master 的 VERSION 不是正式版：$v"; exit 1; }
+          if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then echo "v$v 已有 tag，不重發"; exit 0; fi
+          tools/release notes "$v" > "$RUNNER_TEMP/notes.md"
+          git tag -a -m "dkbo $v" "v$v"
+          git push origin "refs/tags/v$v"
+          gh release create "v$v" --verify-tag --latest --title "v$v" --notes-file "$RUNNER_TEMP/notes.md"
+
+  sync:
+    name: master → beta
+    if: github.ref == 'refs/heads/master'
+    needs: stable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: merge master into beta
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rc=0; r=$(tools/release sync origin) || rc=$?
+          case "$rc:$r" in
+            0:none) echo "beta 已經有 master 的全部內容";;
+            0:pushed) gh workflow run ci.yml --ref beta;;   # 機器人的推送不觸發 CI，補跑；綠了會接著出下一個 beta
+            3:*)
+              b="sync/master-${GITHUB_SHA:0:7}"
+              git push origin "$GITHUB_SHA:refs/heads/$b"
+              gh pr create --base beta --head "$b" --title "sync: master → beta" \
+                --body "master 沒辦法自動合進 beta（有衝突，或 beta 有分支保護）。請在這個分支上解決後，用一般合併（不要 squash）合進 beta。"
+              echo "::warning::master 沒有自動合進 beta，已開 PR";;
+            *) exit 1;;
+          esac
