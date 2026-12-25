@@ -1,0 +1,2 @@
+- test: 到 `beta` 的 PR 改跑精簡測試（新的 `tests/run.sh --changed <base>`：固定的快速檢查＋跟改動有關的測試檔），合進 `beta` 後只跑 shellcheck 與版本測試就出 pre-release；整套 bats 只在 `release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag 跑，也可對開發分支手動執行 `ci`。
+- 測試：+4（54_shard 4）
