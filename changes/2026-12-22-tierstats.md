@@ -1,6 +1,0 @@
-- feat(metrics): `dk-metrics` 看得出哪個 kind／檔位／模型／effort 的工作第一次交付就過審。單一任務在 `## 時間` 之後多一節 `## 席次`（每一席＝一波裡一位 dev：模型、effort、Important／qa／測試紅／Minor 返工次數、結果是 `通過`、`沒通過`、`待歸屬`、`接手`、`進行中` 或 `—`）；`--all` 在彙總之後多一節 `## 首次通過率`（按 kind／檔位／模型／effort 分列，席次少於 20 標 `樣本不足`）。仍是唯讀、零 token。
-- feat(spawn): `dk-spawn` 在 `spawn …` 行之後記一行 `model …`（實際傳給 CLI 的模型與 effort）。返工記到人：`dk-process "rework <波> <成員或 none> important|minor|qa|tests"`（形狀不合 exit 2）；qa 直接送 dev 的 `[BUG]` 由 `dk-msg` 送達後自動記 `qa`，領導送 `[BUG]` 給 dev 時多印一句提醒。
-- docs(run): 手記的 `trial:` 行退役，改看 `dk-metrics --all` 的 `## 首次通過率`。run SKILL 寫明返工行何時記、結案前把「待歸屬」補齊；PROTOCOL、`kinds/claude.sh` 註解、三份 README 同步。`KIND_*` 的值不變。
-- test: 新檔 `25_docs_tierstats`（文件斷言與記錄端接統計端的端到端測試）；`07_spawn`、`06_msg`、`36_process`、`41_metrics` 補模型行、返工行與兩張表。
-- 升級（首次通過率）：不用改設定。升級前的任務沒有 `model` 行，模型與 effort 一律印「未記錄」；領導要改用 `rework` 行記返工。這套記錄與統計**尚未實跑**。
-- 測試：+47（07_spawn 12、06_msg 6、36_process 6、41_metrics 11、25_docs_tierstats 12）

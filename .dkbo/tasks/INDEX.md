@@ -22,7 +22,7 @@
 | 2026-12-23 | 自動佇列與待決清單 | task | done | merged d5a768c |
 | 2026-12-23 | CI 在 Ubuntu 26 修綠 | task | done | merged 9ff3298 |
 | 2026-12-24 | PR 與 CI 後段 | task | done | merged 36a150f |
-| 2026-12-24 | 自動取名與遠端控制 | task | done | merged 6bd870f |
-| 2026-12-24 | 清對話自動恢復與雜務測試關卡 | task | done | merged ff9bd2b |
-| 2026-12-24 | 產品資料夾與多倉自動合併 | task | done | merged dfa1bcb |
-| 2026-12-25 | BOSS 層 | task | done | merged f6b735d |
+| 2026-12-24 | 自動取名與遠端控制 | task | done | merged 18fc298 |
+| 2026-12-24 | 清對話自動恢復與雜務測試關卡 | task | done | merged 11b6235 |
+| 2026-12-24 | 產品資料夾與多倉自動合併 | task | done | merged 33d3692 |
+| 2026-12-25 | BOSS 層 | task | done | merged 146ea06 |

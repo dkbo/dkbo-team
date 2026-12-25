@@ -2,7 +2,7 @@
 
 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，規則見 `changes/README.md`），不再往 `## Unreleased` 加；出版時用 `tools/changelog-release <版本> --tests <N>` 合成新版本節。
 
-## Unreleased
+## 0.22.0 — 2026-12-25
 
 - feat(kinds): Haiku 5.5（2026-10-07 發布，第一個有 effort 的 Haiku）進 S 檔：frontend、backend 的 S 由 `sonnet/medium` 改 `haiku/medium`，it 的 S 由 `sonnet/medium` 改 `haiku/high`（多步驟終端操作）。`kinds/claude.sh` 的 `KIND_MODEL_EFFORTS` 加上 `haiku:low,medium,high,xhigh,max`；`KIND_DEFAULT_TIERS` 不動。qa、pm、reviewer 是抓錯的關卡，不換；M 檔不用 haiku。依據（註解在 `kinds/claude.sh`）：AA 的 haiku/medium 34 分 $0.05、haiku/high 38 分 $0.08，對 sonnet/medium 41 分 $0.48；FrontierCode medium ≈ high；但 TTFT 13–28s，牆鐘不比 sonnet/medium 快。**沒有實跑數據**，品質出問題退回 `sonnet/medium` 並記 `trial:` 行。
 - test: `03_kinds` 的「未知 model」改用 `fable/low`（haiku 現在是合法 model）；`11_chore` 的 frontend S 檔期望值改成 `--model haiku --effort medium`。
@@ -12,7 +12,6 @@
 - feat(watch): `kinds/claude.sh` 新變數 `KIND_BLOCK_GRACE_SEC=150`（codex、agy 不設，視為 0，行為不變）。依據：實跑 5 次審批都在 30 秒到 2 分鐘內自動拒絕，領導 5 次都裁定不重派。`dk-watch` 對寬限 > 0 的 kind，畫面命中審批字樣或 herdr 回 `blocked` 時，第一次只記 `.blocked/<agent>` 標記，不送 `[BLOCKED]`、不跳通知、不記 `blocked`；仍卡著且距第一次 ≥ 寬限秒數才照舊通知一次（herdr 狀態那條路取 `DK_BLOCK_SEC` 與寬限的較大值）。寬限內恢復就刪標記並記 `block self-cleared <agent> <N>s`（任務寫 process，雜務寫 `tasks/_chores/messages.log`）。輪詢、`--events`、`--chores` 三條路一致；雜務的 kind 取自 `.sessions/chores/<agent>` 的 `kind=` 行，舊記錄檔沒有這一行就視為寬限 0。
 - docs(protocol): `PROTOCOL.md` 停止條件第二段刪掉過期的 acceptEdits 敘述，改成正面指示：claude 員工的危險指令會被 guard 當場拒絕，收到就照替代做法做、做不到就 ESCALATE、不要換寫法繞過；scratchpad 不用清，worktree 內刪檔用 `rm -r <一個寫明的路徑>`。`skills/run/SKILL.md` 的員工 `[BLOCKED]` 條改寫（推來代表沒自解；`block self-cleared` 不用處理；被 guard 擋下的指令不產生 `[BLOCKED]`）；`.dkbo/README.md` 新增「員工 guard」一節並補 `DK_GUARD_DENY_RE`、`kind_guard_args`、`KIND_BLOCK_GRACE_SEC`；兩份頂層 README 的目錄樹同步。
 - test: 新檔 `40_guard`（guard 的放行／拒絕／失敗放行／自訂樣式）；`23_leader_kind` 的 settings 鍵數隨 `DK_GUARD_DENY_RE` 改期望值；`34_kind_down` 把過期的寫死日期（2026-11-11）改成 2030；`03_kinds`、`07_spawn`、`11_chore`、`14_install` 各補 `kind_guard_args`、`--settings`、`kind=`、chmod 的斷言；`09_watch`、`26_watch_events` 補寬限的各條路徑；`25_docs_policy` 補 PROTOCOL、run SKILL、README、CHANGELOG 的斷言。
-- 測試：1001 bats（+195，相對上一版 806；含 metrics 的 +27：`41_metrics` 17、`40_guard` 9、`25_docs_policy` 1；含 noprompt 的 +55：`40_guard` 26、`09_watch` 12、`26_watch_events` 7、`03_kinds` 4、`25_docs_policy` 3、`07_spawn` 1、`11_chore` 1、`14_install` 1；以及結案方式的 +55：`12_task_close` 46、`05_task_new` 4、`25_docs_policy` 3、`13_leader` 1、`16_brief_check` 1；以及計畫審查迴圈的 +57：`28_brief_review` 34、`05_task_new` 20、`25_docs_policy` 3）；shellcheck 零警告，並由 `37_shellcheck` 守（檔案集合加進 `hooks/dk-guard`）。
 - 升級：frontend、backend、it 三份角色檔的 S 檔改了，`kinds/claude.sh` 也改了；用 rsync 升級的專案若改過這些角色的 kind 或 tiers，升完要重改回去。**Claude Code 2.1.293 的 `haiku` 別名仍指 Haiku 4.5**：要在使用者層 `settings.json` 的 `env` 設 `ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5`，否則 S 檔跑的是 4.5；別名更新後即可刪掉。沒有新的 settings 鍵、`.task.env` 鍵、依賴、lib、skill。
 - 升級（hooks 與寬限）：新增 settings 鍵 `DK_GUARD_DENY_RE`、新目錄 `hooks/`、新的 kinds 變數 `KIND_BLOCK_GRACE_SEC` 與函式 `kind_guard_args`。用 rsync 升級的專案要確認 `.dkbo/hooks/dk-guard` 有執行權限（`chmod +x`，或重跑 `install.sh`）；改過 `kinds/claude.sh` 的專案升完要重改；舊的 `settings.env` 沒有 `DK_GUARD_DENY_RE` 就當空字串。**hook 與寬限尚未實跑驗證**（本任務內都不會生效）。150 秒只比觀察到的最長倒數多 30 秒，接近上限的倒數仍可能先送出 `[BLOCKED]`。`DK_ROOT` 路徑含空白時 `--settings` 會被切斷，與既有的 `--add-dir` 同一個限制。
 - feat(finish): 結案方式在關卡①由人決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`。人的決定寫在 brief 標頭 `結案方式：` 那一行（`dk-brief-check` 驗三個合法值，舊 brief 沒有這一行視為等人），`dk-task-new <short> --gate1` 凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`）並另記 process `finish <值>`（`gate1 approved` 那一行不變）；執行領導不得改 `DK_FINISH`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`：十個條件（結案方式、非 in-tree 與多 repo、每波審查全 ok、有通過的整枝評議、審查後沒有改動、測試沒紅過也沒被跳過、沒有 `【未達成】`、開工後主分支沒動、無合併衝突、HEAD 是最後一次結波的 commit）全部成立才合併，`merge-close` 另在 `DK_TAB_CLOSE_DELAY` 秒（預設 5）後關任務 tab；不成立的全部列出，stdout 與 process 記 `auto-declined: <原因>`、report 第 2 行寫 `⚠ 未自動合併：<原因>`、exit 6（帶 `--auto` 不回 3），什麼都不合併；自主裁定不擋合併。每一次合併成功（含 in-tree）在 report.md 的 `結果：` 行下加一行 `摘要：<merged 或 in-tree> <sha>・自主裁定 <N> 條・遺留 <M> 條`。`skills/run/SKILL.md`、`skills/plan/SKILL.md`、`.dkbo/README.md`、兩份頂層 README 同步；未達成標記統一為 AC 行尾的 `【未達成】`，整枝評議被取代的 skipped 理由只認 `單波`、`修復波` 兩個開頭。**`--auto` 尚未實跑驗證**，本任務自己的結案方式是等人。
@@ -25,6 +24,102 @@
   - 說明：`.dkbo/README.md` 新增 `dk-metrics` 一段（兩種用法、事件與三大類定義、修復波與自動合併的近似定義、guard.log、「送不到」會被結構性誤送墊高、計畫審查沿用 brloop 的計法、跨專案用法），兩份頂層 README 的指令表加一列，`skills/run/SKILL.md` 提到它。
 - test: 新檔 `41_metrics`（夾具四份＋heredoc 造的錨定與壞資料案例）；`40_guard` 補 guard.log 的各條路徑；`25_docs_policy` 新增 1 條（README 三份、run SKILL、CHANGELOG 的 `dk-metrics` 字串）。
 - 升級（metrics）：`guard.log` 只有升級後新派的 claude 員工才會寫（codex、agy 員工沒有 hook），升級前的任務沒有這個檔，「guard 擋下」一律印 `—（無紀錄）`；用 rsync 升級的專案要確認 `bin/dk-metrics` 有執行權限（`chmod +x`，或重跑 `install.sh`）。「送不到」會被結構性誤送墊高（dev 對沒有 qa 的那一波送 `[DONE]` 也記 `[UNDELIVERED]`），修復波與自動合併都是從行文推斷的近似值。沒有新的 settings 鍵、`.task.env` 鍵、依賴、skill。**`dk-metrics` 尚未在下游專案實跑**，guard 的紀錄點在本任務內也不會生效（領導跑的是主樹的腳本）。
+- feat(parallel): 多任務並跑的跨任務重疊檢查。`dk-brief-check` 在既有各段之後多一段「並跑」：讀每個進行中任務（含計畫中）的 brief 所有權表，與本 brief 比對，**只 WARN、不擋**。有非熱點重疊每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只撞熱點是一行 `INFO 並跑 …`（不計入 WARN、不影響 `OK`）；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（…）`。判定函式搬進 `lib/ownership.sh` 成為 `dk_glob_overlap G1 G2`，任務內與跨任務共用同一支。
+  - `settings.env` 新鍵 `DK_HOTSPOTS`（空白分隔，預設空，只影響並跑檢查的 WARN／INFO 分級）；本倉設為 `CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats`。`tests/helpers.bash` 的 `fixture_copy_dkbo` 改成複製後丟掉夾具裡所有進行中任務的資料夾，夾具不再帶著來源 repo 的進行中任務。
+- feat(queue): `dk-task-close` 變成合併佇列。前置檢查過了就取鎖 `$DK_ROOT/.sessions/merge.lock`（`DK_MERGE_LOCK_WAIT` 秒，預設 1800，等不到 exit 1、記 `merge-lock timeout`；沒有 `flock` 就警告、記 `merge-lock unavailable`、無鎖照舊）；主分支在開工後有新的程式變動就先 merge（不 rebase）接進任務分支，記 `main-sync <前> <主> <後>`，再重跑 `DK_TEST_CMD`（log 在 `waves/main-sync.test.log`），綠了才預檢與合併。
+  - 退出碼：接入或預檢有真衝突 exit 3（`main-sync conflict: <檔…>`，worktree 還原）；接入後測試紅 exit 7（merge commit 留在任務分支，沒有修復波就重跑只會得到 `main-sync blocked`，`--no-sync` 也繞不過）；帶 `--auto` 一律 exit 6。新旗標 `--no-sync`（只給人手動用，不能與 `--auto`、`--abandon` 併用）。多 repo、in-tree、legacy 任務不接，行為照舊。
+  - `--auto` 的條件：⑧ 放寬成「需要接主分支時，接上了且接入後測試綠」（新退回原因 `接主分支有衝突`、`接主分支後測試紅`、`接主分支後沒有測試`）；⑥ 多一條，process 有 `main-sync tests failed` 就退回（`接主分支後測試紅過`，之後開了修復波也一樣）；⑩ 認得接入 commit，從最後一條 `commit <sha> wave <N>` 順著其後的 `main-sync` 行走到的 sha 要是任務分支 HEAD 的前綴。
+  - 接入後測試沒跑完就中斷，重跑會先補跑測試再判（`--no-sync` 也不能跳過）；主樹 detached HEAD 時不結案；測試期間主分支又動了，`--auto` 退回、不帶 `--auto` 警告後照常合併。接入衝突手動解完重跑會先補跑測試（最後一次結波之後有 merge commit、卻沒有接入測試結果的都一樣，`--no-sync` 也不能跳過）。
+- docs(changelog): CHANGELOG 改成一個任務一個小檔：新條目寫進 `changes/<任務資料夾名>.md`（雜務 `changes/<YYYY-MM-DD>-chore-<slug>.md`），規則見 `changes/README.md`；出版時由 `tools/changelog-release <版本> --tests <N>` 把 `## Unreleased` 節與所有小檔合成一個新版本節。文件測試改放 `tests/unit/25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目，出版後不必改。`run`／`plan` SKILL、`.dkbo/README.md`、兩份頂層 README、`PROJECT.md` 同步。
+- test: 新檔 `42_changelog_release`（出版合成）、`25_docs_parallel`（本任務文件斷言）；`16_brief_check` 補並跑各情境與夾具不帶進行中任務、`22_ownership` 補 `dk_glob_overlap`、`12_task_close` 補合併佇列與 ⑧⑥⑩ 的新行為（原「退回⑧: 主分支在開工後有新 commit」改期望值）、`23_leader_kind` 的 settings 鍵數 12 → 13、`37_shellcheck` 檔案集合加上 `tools/changelog-release`。
+- 升級（並跑）：`settings.env` 新鍵 `DK_HOTSPOTS`，rsync 升級的專案要自己補（不補視為空）；`dk-task-close` 結案會多跑一次完整測試（接主分支後），可能變慢；選了自動合併的任務以前遇到主分支有動就退回，現在會接入、測試後合併；合併佇列與重疊檢查**尚未實跑**。
+- feat(metrics): `dk-metrics` 看得出哪個 kind／檔位／模型／effort 的工作第一次交付就過審。單一任務在 `## 時間` 之後多一節 `## 席次`（每一席＝一波裡一位 dev：模型、effort、Important／qa／測試紅／Minor 返工次數、結果是 `通過`、`沒通過`、`待歸屬`、`接手`、`進行中` 或 `—`）；`--all` 在彙總之後多一節 `## 首次通過率`（按 kind／檔位／模型／effort 分列，席次少於 20 標 `樣本不足`）。仍是唯讀、零 token。
+- feat(spawn): `dk-spawn` 在 `spawn …` 行之後記一行 `model …`（實際傳給 CLI 的模型與 effort）。返工記到人：`dk-process "rework <波> <成員或 none> important|minor|qa|tests"`（形狀不合 exit 2）；qa 直接送 dev 的 `[BUG]` 由 `dk-msg` 送達後自動記 `qa`，領導送 `[BUG]` 給 dev 時多印一句提醒。
+- docs(run): 手記的 `trial:` 行退役，改看 `dk-metrics --all` 的 `## 首次通過率`。run SKILL 寫明返工行何時記、結案前把「待歸屬」補齊；PROTOCOL、`kinds/claude.sh` 註解、三份 README 同步。`KIND_*` 的值不變。
+- test: 新檔 `25_docs_tierstats`（文件斷言與記錄端接統計端的端到端測試）；`07_spawn`、`06_msg`、`36_process`、`41_metrics` 補模型行、返工行與兩張表。
+- 升級（首次通過率）：不用改設定。升級前的任務沒有 `model` 行，模型與 effort 一律印「未記錄」；領導要改用 `rework` 行記返工。這套記錄與統計**尚未實跑**。
+- feat(queue): 新指令 `dk-queue`：需求檔排進佇列，`start "<人的原話>"` 起背景執行器（零 token），一次跑一項、合併了才開下一項，退回、失敗、超時或領導不見就停下整個佇列。
+- feat(pending): 新指令 `dk-pending`：要人決定的事集中成編號清單，`answer "1A 3B"` 分送回各任務，授權類只收人的一句原話；`dk-resume` 開頭印待決項數。
+- feat(gate1): `dk-task-new --gate1 --auto` 讓佇列任務在低風險時自動過關卡①（預設關閉），任一條件不成立就進待決清單；`dk-leader --queue` 開規劃領導。
+- docs(auto): 新 skill `/dkbo-auto`（人說「開始自動修 issue」這類話就用它）；plan、run 篇寫佇列任務與答覆之後的做法，`LEADER.md` 寫授權規則。
+- 升級（自動佇列）：
+  - `settings.env` 兩個新鍵 `DK_GATE1_AUTO`（預設 `"0"`）與 `DK_GATE1_HOLD`；讀不到時視為 `"0"` 與空，要開自動過關卡①就兩個一起加。
+  - 重跑 `.dkbo/install.sh` 才有 `/dkbo-auto` 的 symlink。
+  - 尚未實跑：佇列與自動過關卡①只用假 herdr 測過。
+- fix(guard): `DK_GUARD_DENY_RE` 是壞的 ERE 時，`dk-guard` 在 bash 5.3 放行不再往 stderr 印 `invalid regular expression`；擋與放行的判斷不變。
+- fix(ci): `bats` 步驟紅的時候把失敗的測試名稱印成公開註記（`::error::`，最多 10 條），不必登入就看得到；退出碼照舊。
+- fix(ci): 修掉 shellcheck 0.12.0 的 12 條警告。11 條是 `pipefail` 下「管線接 `grep -q`」的競態（`dk-brief-review`、`dk-spawn`、`dk-task-close`、`dk-task-new`、`dk-watch`），改成 here-string，對外行為與訊息不變；`dk-msg` 的 `queue_leave` 是誤報，disable 註解補上 SC2329。CI 的 shellcheck 清單補上 `hooks/dk-guard`、`tools/changelog-release`、`tests/run.sh`。
+- test: `37_shellcheck` 新增一條守住 `ci.yml` 的 shellcheck 清單與 `sc_targets` 是同一個集合（沒裝 shellcheck 也跑）；`25_docs_policy` 的全形括號配對斷言改成不受 locale 影響，`LC_ALL=C` 下不再誤紅。
+- fix(metrics): 多 repo 結波的測試紅（`<repo> failed (…, forced)`，不限排第幾個）現在算進「測試紅」欄與待歸屬，該席不再印成「通過」。
+- fix(metrics): 「guard 擋下」總數與逐樣式次數用同一個條件（guard.log 至少 3 欄的行），總數等於各樣式之和。
+- fix(metrics): 「## 時間」節不再混進 `dk-timeline` 成功時的 stderr 警告；失敗時照舊印第一行錯誤。
+- fix(msg): 領導送 `[BUG]` 給 `pm`／`pm-*` 不再印返工提醒。
+- fix(task-close): 接主分支前找不到最後一次結波的 sha（或 `DK_BASE`）時，錯誤訊息印出那個 sha 與來源。
+- docs(run): 換人時先記 `rework` 再 `--handoff`；`dk-task-close` exit 7 的測試紅不記 `rework`。
+- docs(readme): 「開發與測試」的 shellcheck 指令補上 `.dkbo/hooks/dk-guard` 與 `tests/run.sh`。
+- test: 收緊 `dk-metrics` 的錨定與彙總斷言；README 的 shellcheck 清單納入一致性測試。
+- fix(metrics): 多 repo 結波行裡以 `failed` 開頭的 repo 名不再讓全綠的波被算成測試紅。
+- fix(watch): 輪詢與訂閱同時清同一個審批標記時 `block self-cleared` 只記一行；標記改用 `mv` 原子認領（不靠 `flock`），也不會再造出首行是 `notified` 的標記。
+- fix(brief-review): `--recheck` 派的替補與第 2 輪起的輪內補派，首段提示的報告路徑與切片一致（`.r<N>.report.md`）；`dk-spawn` 新增 `--report <絕對路徑>`。
+- fix(resume): `dk-resume` 偵測 herdr 還原後沒有 `DK_AGENT` 環境變數的員工 pane，印出重派指令。
+- refactor(brief): 「結案方式：」的取值收進 `lib/brief.sh` 的 `dk_brief_finish`，`dk-brief-check` 與 `dk-task-new --gate1` 共用。
+- test: 假 herdr 支援逐 pane 的 `pane process-info` 回應。
+- feat(session): `dk-leader` 起的 claude 領導打 `/clear` 之後自動補回進度並接著做；resume 與 compact 只補進度。
+- feat(session): 對話長度到 `DK_CTX_WARN`（新鍵，單位 token）時提醒人可以清了。
+- feat(chore): 程式雜務合併前先接主分支、跑完整測試，綠了才合併；紅了 exit 7、衝突 exit 3、主樹有會被覆蓋的未 commit 改動 exit 1，什麼都保留（合併成功才關 pane）；只合併測過的那個 commit：已追蹤檔不乾淨、測試期間分支有新 commit、主樹是 detached HEAD 或有做到一半的 git 操作、找不到雜務分支的 worktree 也是 exit 1；新旗標 `--skip-tests "<原因>"` 略過並留痕。
+- fix(resume): 對已結案的任務跑 `dk-resume` 只印看板，不再叫回守望、不寫任何檔。
+- docs: `.dkbo/README.md` 加「清對話自動恢復」與「雜務測試關卡」兩節，兩份頂層 README、brain 與領導共同規範同步。
+- 升級（清對話與雜務）：
+  - 雜務關閉會變慢：`--code` 雜務的 `dk-chore-close` 要先跑一次 `DK_SETUP_CMD` 與完整測試；`DK_TEST_CMD` 空的只警告照走。
+  - `settings.env` 多 `DK_CTX_WARN` 一個鍵。升級不會改你的 `settings.env`，不補就沒有長度提醒；要提醒就自己加 `DK_CTX_WARN="150000"`。`/clear` 自動恢復不需要任何鍵。
+  - 依賴鉤子或測試會改已追蹤檔的專案關不掉程式雜務，要先修鉤子或測試（或用 `--skip-tests`）。
+  - `dk-chore-close` 不認得的參數改為 exit 1（原本靜默忽略）。
+  - 升級前就在跑的領導沒有掛新 hook，重新起過才有。
+  - 尚未實跑：真的 `/clear` 與真的 hook 觸發沒有驗過，只用假 herdr 測過。
+- feat(ship): 新指令 `dk-ship`：`push "<人的原話>"` 推主分支並在背景等 CI（零 token），`ci` 查 CI 結果（不知道就回 exit 4，不說成綠或紅），CI 紅了進待決清單，`fix-request` 產修復任務的需求檔。
+- docs(auto): `/dkbo-auto` 寫 CI 紅的待決項怎麼接、佇列跑完之後問人一句再推送；`LEADER.md` 的授權段列入推送；三份 README 加 `dk-ship`。
+- feat(ship): 選用的 PR 流程（要有登入好的 `gh`）：`dk-ship pr` 開 PR 並在背景等 CI 與審查、`pr-watch` 續等、`pr-findings` 看審查留言、`pr-merge` 憑人的原話合併；`/dkbo-run` 的結案段寫走 PR 的任務怎麼做、審查留言怎麼分流，`LEADER.md` 的授權段列入合併 PR。
+- 升級（PR 與 CI）：
+  - `gh` 與 `curl` 都是選用，必要依賴與 `settings.env` 的鍵都沒增加；沒有 `gh` 一樣能推送，公開倉用 `curl` 查 CI，私有倉要有登入好的 `gh` 才查得到。
+  - 抓取與推送指到不同倉（`pushurl`、`pushInsteadOf`）時 `dk-ship push` 不推（exit 2）；刻意這樣分開的人自己 `git push`。
+  - PR 流程尚未實跑：只用替身與本機 bare repo 測過；沒有 `gh` 的專案照原本的方式本機合併後推送。第一次實跑建議開 PR 後先用唯讀的 `dk-ship pr-findings` 確認讀得到審查。
+  - `dk-ship ci` 只在本倉唯讀實跑過（走 `curl`、結果是綠的）；推送、背景監看、CI 紅與限流只用本機 bare repo 與替身測過。
+- feat(title): 任務 tab 自動顯示「產品・任務・狀態」並隨進度更新，手動改過的 tab 不覆蓋；佇列任務的規劃 tab 一樣會更新；領導的 session 名改成「產品・任務」。
+- feat(title): 新指令 `dk-title`：看任務目前的標題、`set` 改給人看的任務名、`auto` 恢復自動。
+- feat(rc): 執行領導的 claude 依 `DK_RC` 開 Remote Control，手機上看得到同樣的「產品・任務」；規劃領導、員工、雜務、reviewer 不開。
+- docs(title): `.dkbo/README.md` 加「取名與遠端控制」一節，兩份頂層 README 加 `dk-title` 與兩個新鍵；`/dkbo-init` 問產品名與要不要開 RC。
+- 升級（取名與 RC）：
+  - `settings.env` 多 `DK_PRODUCT`（空＝用資料夾名）與 `DK_RC` 兩個鍵。升級不會改你的 `settings.env`，不補就不開 RC；要開就自己加 `DK_RC="1"`。
+  - RC 開著的期間對話內容會存在 Anthropic 伺服器；每台機器第一次要先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。
+  - 升級前已在跑、tab label 還是 `dk/<短名>` 的任務會被接手、改成新格式。
+  - 升級當下已在佇列規劃中的任務，規劃 tab 仍叫 `plan/<短名>`、不會被更新；交棒後的任務 tab 照常。
+  - RC 尚未實跑：只用假 CLI 驗過參數；tab 改名只用假 herdr 測過（真 herdr 只唯讀確認過 `tab get`）。
+  - 與原構想不同：狀態只顯示在 tab，session 與 RC 標題固定是「產品・任務」。
+- feat(ws): 新指令 `dk-ws`，把產品放成 `~/ws/<產品>/<repo>`（根目錄 `DK_WS`）：`init` 建產品、`add` 放 repo（本機資料夾要 `--move` 加人的原話，用搬的）、`list`／`check` 看與查、`upgrade` 一次更新各產品的 dkbo、`remote` 建私有紀錄倉。
+- feat(task-close): 多 repo 任務可以 `--auto`：逐 repo 接主分支、任一接過就全部重測、全過才一起合（主 repo 最後）；中途失敗 exit 4 停下，排除原因後重跑接著合。
+- feat(ship): 多 repo 專案可以用 `dk-ship push`：一次推整個產品，任一 repo 前置不過就一個都不推；子 repo 先、主 repo 最後，各自等 CI；`ci`、`fix-request` 用 `<名>:<sha>`。
+- feat(chore): 多 repo 專案的程式雜務用 `dk-chore --code --repo <名>`，接主分支、測試、合併都在那個 repo。
+- docs: `.dkbo/README.md` 加「產品資料夾與多倉」一節，兩份頂層 README、領導共同規範與 init、run、auto、brain 篇同步。
+- 升級（產品資料夾與多倉）：
+  - 不用改設定，單 repo 專案行為不變；新的環境變數只有 `DK_WS`（預設 `$HOME/ws`）。
+  - 多 repo 專案選了自動合併的任務原本一律退回等人，升級後條件全過就會自動合併；不想自動合併就在關卡①選「等人」。
+  - 多 repo 任務結案現在會接主分支、重跑各 repo 的測試；缺 `DK_TEST_CMD_<名>` 的 repo 有變更時 `--auto` 會退回。
+  - `dk-ws upgrade` 只保留你改過的角色檔；改過的腳本與其他發佈檔會換成新版（舊版在 git）。
+  - 多 repo 專案的程式雜務現在一定要帶 `--repo <名>`（沒給就 exit 1），主 repo 也要寫名字。
+  - 多 repo 專案原本要自己到各 repo 推，現在 `dk-ship push "<原話>"` 會一次推整個產品。
+  - 既有專案不會被搬動；要放進產品資料夾用 `dk-ws init` 再 `dk-ws add … --move "<原話>"`。
+  - 尚未在真的多倉產品上實跑：只用暫存目錄、本機 bare 倉與假 herdr／假 gh 測過。
+- feat(boss): 新指令 `dk-boss`：一個常駐的 BOSS session 看 `ws` 底下所有產品（`status`、`pending`），一次回待決（`answer`、`grant`、`drop`），收單後照順序派給各產品（`order`、`add`、`go`、`next`、`remove`），全機同時只跑 `BOSS_MAX` 個任務；另有 `start`／`stop`／`resume`、`enroll`／`unenroll`、`run`、`upgrade`。
+- feat(boss): 新 skill `/dkbo-boss`；claude 的 BOSS `/clear`、resume、compact 之後自動補回身分、`notes.md` 與看板。
+- docs: `.dkbo/README.md` 加「BOSS 層」一節，兩份頂層 README、`ENTRY.md`、`LEADER.md` 與 brain、plan、run、auto 篇同步。
+- 升級（BOSS）：
+  - 不用 BOSS 的專案行為不變，產品的 `settings.env` 沒有新的鍵。
+  - 重跑 `.dkbo/install.sh` 才有 `/dkbo-boss`。
+  - BOSS 要從 dkbo 原始碼倉跑 `dk-boss start`，之後用的就是那一份。
+  - 產品要你用 `dk-boss enroll` 同意過才會被派工；同意會把該產品的 `DK_GATE1_AUTO` 設成 `"1"` 並 commit。
+  - BOSS 預設開 Remote Control（`BOSS_RC="1"`，對話內容會存在 Anthropic 伺服器）。
+  - 尚未在真 herdr 上實跑：只用暫存的 `DK_WS`、假 herdr、假 claude 測過。
+- 測試：1649 bats（+843；parallel +91：12_task_close 35、16_brief_check 17、22_ownership 8、23_leader_kind 1、25_docs_parallel 9、42_changelog_release 21；tierstats +47：07_spawn 12、06_msg 6、36_process 6、41_metrics 11、25_docs_tierstats 12；autoq +68：44_queue 42、43_pending 16、25_docs_autoq 8、10_resume 2；cifix +3：37_shellcheck 3；cigreen +1：37_shellcheck 1；minorfix +7：41_metrics 4、06_msg 1、12_task_close 1、37_shellcheck 1；minorfix3 +13：26_watch_events 4、10_resume 3、28_brief_review 2、07_spawn 2、41_metrics 1、15_brief_lib 1；clearchore +76：11_chore 38、47_session_hook 22、25_docs_clearchore 10、10_resume 2、23_leader_kind 2、03_kinds 1、14_install 1；shipci +87：45_ship 77、25_docs_shipci 10；titlerc +49：46_title 41、25_docs_titlerc 7、03_kinds 1；wsrepo +118：48_ws 37、49_multirepo_close 33、25_docs_wsrepo 19、11_chore 14、45_ship 13、33_repos 2；boss +88：50_boss 50、51_boss_seat 18、25_docs_boss 14、47_session_hook 5、48_ws 1）
 
 ## 0.21.0 — 2026-10-24
 

@@ -189,17 +189,17 @@ teardown() { teardown_project; }
   [ "$(wc -l < "$f")" -le 60 ]
 }
 
-@test "noprompt AC9: .dkbo/README.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG Unreleased 有三條與升級提醒" {
+@test "noprompt AC9: .dkbo/README.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG 0.22.0 節有三條與升級提醒" {
   f="$REPO_ROOT/.dkbo/README.md"
   for w in '員工 guard' 'DK_GUARD_DENY_RE' 'kind_guard_args' 'KIND_BLOCK_GRACE_SEC' 'hooks/dk-guard' 'LICENSE-mattpocock-skills' 'claude-employee.settings.json'; do
     grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
   done
-  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  sec=$(awk '/^## 0\.22\.0 /{f=1;next} /^## /{f=0} f' "$REPO_ROOT/CHANGELOG.md")
   for w in 'feat(guard)' 'feat(watch)' 'docs(protocol)' '升級：' 'chmod' 'KIND_BLOCK_GRACE_SEC' 'DK_GUARD_DENY_RE' '尚未實跑' '--add-dir'; do
-    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG 0.22.0 節缺 $w"; false; }
   done
   # 測試條數是實跑值，不留 N／M 佔位
-  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
+  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG 0.22.0 節測試條數仍是佔位"; false; }
   # 失敗放行要分兩種：整條放行與只略過自訂樣式；不得併成一句
   line=$(grep -F -- '- 失敗放行：' "$f")
   [[ "$line" == *'整條放行'* ]] || { echo "README 的失敗放行沒寫整條放行"; false; }
@@ -232,7 +232,7 @@ teardown() { teardown_project; }
   [ "$(wc -l < "$f")" -le 25 ]
 }
 
-@test "autofinish AC9: .dkbo/README.md 有結案方式一節，頂層 README 與 CHANGELOG Unreleased 同步" {
+@test "autofinish AC9: .dkbo/README.md 有結案方式一節，頂層 README 與 CHANGELOG 0.22.0 節同步" {
   f="$REPO_ROOT/.dkbo/README.md"
   for w in '結案方式' 'DK_FINISH' 'dk-task-close --auto' 'git revert -m 1' '退出碼 6' '摘要：' 'auto-declined' '.task.env'; do
     grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
@@ -240,13 +240,13 @@ teardown() { teardown_project; }
   for f in README.md README.en.md; do
     grep -qF -- 'dk-task-close --auto' "$REPO_ROOT/$f" || { echo "$f 缺 dk-task-close --auto"; false; }
   done
-  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  sec=$(awk '/^## 0\.22\.0 /{f=1;next} /^## /{f=0} f' "$REPO_ROOT/CHANGELOG.md")
   for w in 'feat(finish)' 'DK_FINISH' 'auto-declined' '尚未實跑' 'DK_TEST_CMD' '升級（結案方式）'; do
-    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG 0.22.0 節缺 $w"; false; }
   done
 }
 
-@test "brloop AC6: README 三份與 CHANGELOG Unreleased 講計畫審查收斂迴圈" {
+@test "brloop AC6: README 三份與 CHANGELOG 0.22.0 節講計畫審查收斂迴圈" {
   f="$REPO_ROOT/.dkbo/README.md"
   for w in 'brief-review round' '--recheck' '--over-cap' '4 輪' 'DK_REVIEW_MIN' '--abandon' '--kinds' 'p1–p12' 'dk-wave-close --agent'; do
     grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
@@ -256,11 +256,11 @@ teardown() { teardown_project; }
   grep -qF -- '`--recheck` asks the same batch to look again' "$REPO_ROOT/README.en.md"
   grep -qF -- '同一位 reviewer 續看' "$REPO_ROOT/README.md"
   grep -qF -- 'the same reviewers to look again' "$REPO_ROOT/README.en.md"
-  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  sec=$(awk '/^## 0\.22\.0 /{f=1;next} /^## /{f=0} f' "$REPO_ROOT/CHANGELOG.md")
   for w in 'feat(brief-review)' '升級（計畫審查迴圈）' '尚未實跑' '--over-cap' '必改數走勢'; do
-    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG 0.22.0 節缺 $w"; false; }
   done
-  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG Unreleased 測試條數仍是佔位"; false; }
+  grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+' <<< "$sec" || { echo "CHANGELOG 0.22.0 節測試條數仍是佔位"; false; }
   [[ "$sec" == *'收斂後仍可 `--recheck` 再審'* ]] || { echo "CHANGELOG feat 條缺 收斂後仍可 --recheck 再審"; false; }
   line=$(grep -E '^- 測試：[0-9]+ bats' <<< "$sec")
   # 不用 ${line//[^（]/}：LC_ALL=C 下字元類逐位元組比對，會算錯；grep -o 比字串本身，任何 locale 都對
@@ -285,8 +285,8 @@ teardown() { teardown_project; }
   grep -qF -- 'dk-metrics' "$REPO_ROOT/.dkbo/skills/run/SKILL.md"
   # 句子是改寫、不是加行：行數上限由 04_docs 守，這裡確認 dk-timeline 與 dk-metrics 在同一行
   grep -E 'dk-timeline' "$REPO_ROOT/.dkbo/skills/run/SKILL.md" | grep -qF -- 'dk-metrics'
-  sec=$(awk '/^## Unreleased/{f=1;next} /^## [0-9]/{f=0} f' "$REPO_ROOT/CHANGELOG.md")
+  sec=$(awk '/^## 0\.22\.0 /{f=1;next} /^## /{f=0} f' "$REPO_ROOT/CHANGELOG.md")
   for w in 'feat(metrics)' '升級（metrics）' '尚未在下游專案實跑' 'guard.log'; do
-    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG Unreleased 缺 $w"; false; }
+    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG 0.22.0 節缺 $w"; false; }
   done
 }

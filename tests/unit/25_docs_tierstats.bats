@@ -62,7 +62,7 @@ has() { # FILE WORD…
 }
 
 @test "tierstats AC8: 本任務條目（小檔或出版後的版本節）含各條目與升級提醒" {
-  txt=$(changes_text 2026-12-22-tierstats 'feat(spawn)') || { echo "讀不到本任務條目"; false; }
+  txt=$(changes_text 2026-12-22-tierstats '升級（首次通過率）') || { echo "讀不到本任務條目"; false; }
   for w in 'feat(metrics)' 'feat(spawn)' 'docs(run)' 'trial:' 'test:' '升級（首次通過率）' '未記錄' '尚未實跑'; do
     [[ "$txt" == *"$w"* ]] || { echo "條目缺 $w"; false; }
   done
