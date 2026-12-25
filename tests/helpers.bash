@@ -56,6 +56,7 @@ fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
   local g=(git --no-optional-locks -C "$src")
   cp -r "$src/.dkbo" "$dest"
   find "$dest/.sessions" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +
+  rm -f "$dest/settings.local.env"   # 這台主機專用的設定：測試結果不能取決於誰的機器
   if "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     while IFS= read -r -d '' p; do
       rm -rf "${dest:?}/${p#.dkbo/}"

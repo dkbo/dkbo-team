@@ -125,11 +125,38 @@ dk_index_set() { # NAME STATUS NOTE  — rewrite the row whose name column match
   esac
 }
 
-dk_settings() { # load .dkbo/settings.env over the defaults; warn once per process tree when the file is missing
+# settings.local.env：這一台主機專用、不進版控，蓋在 settings.env 上面。只當資料讀，不執行；一行一條
+# KEY="值"（後面可接 # 註解），值照字面，不展開、不得含雙引號。只認下面這些鍵：審查人數、審查檔位、
+# 員工 guard、關卡①、repo 清單是專案的規矩，某一台主機不得放寬。
+DK_LOCAL_KEYS=" DK_RC DK_LAYOUT DK_TAB1_SLOTS DK_LEADER_KIND DK_REVIEW_KINDS DK_REVIEW_TIMEOUT_MIN DK_WAVE_TIMEOUT_MIN DK_CTX_WARN DK_TEST_CMD DK_SETUP_CMD DK_GH DK_PUSH_MAIN "
+dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同的鍵記進 DK_TEST_LOCAL
+  local f="$DK_ROOT/settings.local.env" l k v bad=""
+  local re='^([A-Za-z_][A-Za-z0-9_]*)="([^"]*)"[[:space:]]*(#.*)?$' dyn='^DK_(TEST|SETUP)_CMD_[a-z][a-z0-9_]{0,15}$'
+  DK_TEST_LOCAL=""
+  [ -f "$f" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    l="${l%$'\r'}"
+    case "$l" in ''|'#'*) continue;; esac
+    if ! [[ "$l" =~ $re ]]; then bad="$bad ${l%%=*}（格式）"; continue; fi
+    k="${BASH_REMATCH[1]}"; v="${BASH_REMATCH[2]}"
+    if [[ "$DK_LOCAL_KEYS" != *" $k "* ]] && ! [[ "$k" =~ $dyn ]]; then bad="$bad $k"; continue; fi
+    case "$k" in DK_TEST_CMD*)
+      [ "${1:-}" != --project-tests ] || continue
+      if [ "$v" != "${!k:-}" ]; then DK_TEST_LOCAL="$DK_TEST_LOCAL $k"; fi;;
+    esac
+    printf -v "$k" '%s' "$v"
+  done < "$f"
+  DK_TEST_LOCAL="${DK_TEST_LOCAL# }"
+  if [ -n "$bad" ] && [ -z "${DK_LOCAL_WARNED:-}" ]; then
+    echo "dk: $f 有不能在本機設定的鍵或看不懂的行，略過：${bad# }" >&2; DK_LOCAL_WARNED=1; export DK_LOCAL_WARNED
+  fi
+}
+dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
   DK_LAYOUT="grid"
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
+  DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
   if [ -f "$DK_ROOT/settings.env" ]; then
     # shellcheck disable=SC1091
@@ -137,8 +164,9 @@ dk_settings() { # load .dkbo/settings.env over the defaults; warn once per proce
   elif [ -z "${DK_SETTINGS_WARNED:-}" ]; then
     echo "dk: $DK_ROOT/settings.env missing; using defaults (run /dkbo-init)" >&2; DK_SETTINGS_WARNED=1
   fi
+  dk__settings_local "${1:-}"
   export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
-  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC
+  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
   local v
