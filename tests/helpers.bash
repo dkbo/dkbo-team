@@ -84,6 +84,14 @@ fixture_drop_active_tasks() { # DEST_DKBO
     case "$st" in planning|running) rm -rf "$(dirname "$f")";; esac
   done
 }
+# 只殺這個夾具自己起的行程（命令列帶 $PROJECT/）。夾具會帶進歷史任務的 .task.env，裡面是當年開發機的 PID；
+# 不認人就殺，同號的無關行程會被殺掉——CI 上是 bats 自己（偶發的 Terminated），開發機上可能是任何程式。
+fixture_kill_own() { # PID
+  local a
+  [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
+  a=$(ps -p "$1" -o args= 2>/dev/null) || return 0
+  case "$a" in *"$PROJECT/"*) kill "$1" 2>/dev/null || true;; esac
+}
 teardown_project() {
   # --ensure 起的是背景常駐行程（輪詢一條、訂閱一條）。留著的話它們會在後面的測試裡
   # 繼續消耗 pid 並寫檔 —— 兩個認 pid 的 --ensure 測試就是這樣間歇性紅的。
@@ -92,11 +100,10 @@ teardown_project() {
     [ -f "$f" ] || continue
     for v in DK_WATCH_PID DK_EVENTS_PID; do
       p=$(sed -n "s/^$v=\"\([0-9]*\)\"$/\1/p" "$f")
-      [ -n "$p" ] && kill "$p" 2>/dev/null || true
+      fixture_kill_own "$p"
     done
   done
-  p=$(cat "$DK_ROOT/.sessions/chores.watch.pid" 2>/dev/null || true)
-  [ -n "$p" ] && kill "$p" 2>/dev/null || true
+  fixture_kill_own "$(cat "$DK_ROOT/.sessions/chores.watch.pid" 2>/dev/null || true)"
   # setup_multirepo 的兩個 repo 是 $PROJECT 的兄弟目錄（多 repo 的路徑必須在主樹之外，
   # 否則 git 會把它們當成主 repo 的子目錄）—— 沒呼叫過 setup_multirepo 時這兩行是 no-op。
   rm -rf "$PROJECT" "$PROJECT-api" "$PROJECT-shared"
