@@ -3,3 +3,8 @@
 2026-12-25T16:53 leader-lanes -> lanes-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
 2026-12-25T16:53 lanes-reviewer-p1 -> leader-lanes [DONE] brief-review r2: 可以開工，見 report
 2026-12-25T16:53 leader-lanes [ACK]
+2026-12-25T16:59 lanes-reviewer-p2 -> leader-lanes [DONE] brief-review r3: 要改 1 處，見 report
+2026-12-25T16:59 leader-lanes [ACK]
+2026-12-25T17:00 leader-lanes -> lanes-reviewer-p2 [TASK] 第 4 輪複看，見 briefs/reviewer-p2.r4.md
+2026-12-25T17:00 lanes-reviewer-p2 -> leader-lanes [DONE] brief-review r4: 可以開工，見 report
+2026-12-25T17:00 leader-lanes [ACK]
