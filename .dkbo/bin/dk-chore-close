@@ -172,7 +172,7 @@ code_gate() {
   snapshot
   own=$(git -C "$repo_root" rev-list --count "HEAD..$tested" 2>/dev/null) || query_failed
   [ "$own" != 0 ] || return 0   # 分支沒有任何 commit：沒東西可測，照既有流程
-  dk_settings
+  dk_settings --project-tests   # 測完就合併，中間沒有人看：不認 settings.local.env 換過的測試指令
   take_lock
   main_busy
   require_clean   # 等鎖最多半小時，前面那次可能過期了
