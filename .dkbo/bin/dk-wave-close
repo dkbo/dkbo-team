@@ -127,6 +127,10 @@ fi
 tests="skipped (no DK_TEST_CMD)"
 if [ "$legacy" = 0 ]; then   # gate c
   mkdir -p "$dir/waves"
+  if [ -n "${DK_TEST_LOCAL:-}" ]; then   # 留在 process：之後換一台或刪掉本機檔，dk-task-close --auto 照樣認得
+    echo "dk-wave-close: 測試用的是這台的 settings.local.env（$DK_TEST_LOCAL），不是專案那份；這個任務不會自動合併" >&2
+    dk_process "tests-local: $DK_TEST_LOCAL"
+  fi
   # 測試指令拿到的是一個不含任何 DK_* 與 HERDR_* 的環境。領導這一側的 DK_ROOT／DK_PROJECT_ROOT／DK_WORKTREE
   # 整包傳下去的話，測試裡任何 source lib/common.sh 的東西都會照 `${DK_X:-預設}` 吃到繼承值而打到
   # 真 repo —— 2026-09-19 領導在自己 session 跑 gate c，就這樣在源碼倉建了 7 個 worktree 與 8 個

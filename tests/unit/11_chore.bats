@@ -1122,3 +1122,7 @@ assert_api_untouched() {
   [[ "$output" != *"$REPO_SHARED"* ]]
   [ -d "$wt" ]
 }
+@test "hostlocal: 程式雜務合併前不認本機換過的測試指令" {
+  code_chore; set_cmd DK_TEST_CMD false; echo 'DK_TEST_CMD="true"' > "$DK_ROOT/settings.local.env"
+  run dk-chore-close chore-frontend-1; [ "$status" -eq 7 ]; assert_untouched
+}

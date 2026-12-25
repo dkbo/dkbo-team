@@ -361,3 +361,6 @@ rsha() { git --git-dir="$FAKE_GITHUB/repos/$1.git" rev-parse refs/heads/main; }
   echo 99.0.0 > "$DK_ROOT/VERSION"; code 3 check shop; has 99.0.0-beta.1; ok upgrade shop "$UP"; [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0 ]
   echo 99.0.0-beta.2 > "$DK_ROOT/VERSION"; run ws upgrade shop "$UP"; has 已經是; [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0 ]
 }
+@test "hostlocal: 來源的 settings.local.env 不帶到產品" {
+  echo 'DK_RC="0"' > "$DK_ROOT/settings.local.env"; ok init shop; [ ! -e "$P/.dkbo/settings.local.env" ]; clean "$P"
+}

@@ -824,3 +824,16 @@ rrun() { RUNS="runs-$(s7 "$1")" runs 1 "$2:ci:completed:$3"; jobs "$2" "${2}1:$1
   local re='[|][[:space:]]*grep[[:space:]]+-[a-zA-Z]*q'
   cd "$REPO_ROOT"; refute_grep -E "$re" .dkbo/bin/dk-ship tests/stub/cli/gh tests/stub/cli/curl tests/unit/45_ship.bats
 }
+@test "hostlocal: DK_GH=api 不看 gh auth status 就用 gh api，PR 指令拒絕；off 有登入也走 curl" {
+  red; echo 'DK_GH="api"' > "$DK_ROOT/settings.local.env"
+  run dk-ship ci; [ "$status" -eq 3 ]; grep -q '^api' "$FAKE_GITHUB/gh.log"; refute_grep '^auth' "$FAKE_GITHUB/gh.log"
+  prtask; FAKE_GH_AUTH=1 run dk-ship pr login "$WORDS"; [ "$status" -eq 2 ]; [[ "$output" == *DK_GH* ]]; no_pr
+  again; : > "$FAKE_GITHUB/gh.log"; red; echo 'DK_GH="off"' > "$DK_ROOT/settings.local.env"
+  FAKE_GH_AUTH=1 run dk-ship ci; [ "$status" -eq 3 ]; [ ! -s "$FAKE_GITHUB/gh.log" ]
+}
+@test "hostlocal: DK_PUSH_MAIN=0 → push 與 pr-merge exit 2，遠端不變" {
+  opened; commit x; local before; before=$(remote_sha); echo 'DK_PUSH_MAIN="0"' > "$DK_ROOT/settings.local.env"
+  run dk-ship push "$WORDS"; [ "$status" -eq 2 ]; [[ "$output" == *DK_PUSH_MAIN* ]]
+  run dk-ship pr-merge login "$WORDS"; [ "$status" -eq 2 ]; [[ "$output" == *DK_PUSH_MAIN* ]]; not_merged
+  [ "$(remote_sha)" = "$before" ]
+}

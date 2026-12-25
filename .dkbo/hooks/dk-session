@@ -191,7 +191,11 @@ stop() { # SID TRANSCRIPT
   local warn n last msg boss
   # 只取 settings.env 的值：繼承來的同名環境變數不算（同 dk-guard）
   if boss=$(boss_home); then warn=150000; marks="$boss/state/session-hook"
-  else warn=$(unset DK_CTX_WARN; . "$DK_ROOT/settings.env" >/dev/null; printf '%s' "${DK_CTX_WARN:-0}"); fi
+  else warn=$(unset DK_CTX_WARN; . "$DK_ROOT/settings.env" >/dev/null; printf '%s' "${DK_CTX_WARN:-0}")
+    if [ -f "$DK_ROOT/settings.local.env" ]; then   # 這台主機專用的蓋過去；只當資料讀
+      last=$(sed -n 's/^DK_CTX_WARN="\([^"]*\)".*/\1/p' "$DK_ROOT/settings.local.env" | tail -n 1); warn="${last:-$warn}"
+    fi
+  fi
   [[ "$warn" =~ ^[0-9]{1,12}$ ]] || return 0
   warn=$((10#$warn)); [ "$warn" -gt 0 ] || return 0
   [ -n "$1" ] && [ -f "$2" ] && [ -r "$2" ] || return 0
