@@ -36,7 +36,8 @@ setup_project() {
   export DK_NO_WATCH=1   # unit tests do not launch the background watcher (Task 9 has one test that unsets this)
   cd "$PROJECT"
 }
-# 把 SRC_REPO/.dkbo 複製成 DEST_DKBO。整份 cp -r：worktree 裡未 commit 的 .dkbo/ 改動（含未追蹤的
+# 把 SRC_REPO/.dkbo 複製成 DEST_DKBO。tasks/<任務>/ 的 waves/、briefs/、state/ 不帶：那是歷史紀錄，
+# 沒有測試讀，卻占大半體積，每條測試都複製的話任務越多越慢。其餘整份複製：worktree 裡未 commit 的 .dkbo/ 改動（含未追蹤的
 # 新 bin）照樣進夾具，員工才測得到自己正在寫的東西。複製完再丟掉三類主樹的執行期狀態：
 # - .sessions/（gitignore，只追蹤 .gitkeep）：原樣帶進來的話，開發機上一筆未過期的 kinds-down 就讓
 #   10_resume 兩條紅 —— 測試結果不能取決於誰的機器、哪一天跑。
@@ -50,11 +51,12 @@ setup_project() {
 #   一個進行中任務，dk-brief-check 的並跑段就會對它 WARN。INDEX 列不動：夾具的 INDEX 可能有沒有
 #   資料夾的 planning／running 列（那一列沒有資料夾，並跑檢查本來就讀不到它）。done／abandoned 的任務照帶。
 # git 只用不刷新 index 的 plumbing 加 --no-optional-locks：每條測試的 setup 都跑這裡、同波數人並跑，
-# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做 cp、清 .sessions/ 與最後一步、不報錯。
+# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做複製、清 .sessions/ 與最後一步、不報錯。
 fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
   local src="$1" dest="$2" p
   local g=(git --no-optional-locks -C "$src")
-  cp -r "$src/.dkbo" "$dest"
+  mkdir -p "$dest"
+  tar -C "$src/.dkbo" --exclude='./tasks/*/waves' --exclude='./tasks/*/briefs' --exclude='./tasks/*/state' -cf - . | tar -C "$dest" -xmf -
   find "$dest/.sessions" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +
   rm -f "$dest/settings.local.env"   # 這台主機專用的設定：測試結果不能取決於誰的機器
   if "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -76,14 +78,16 @@ fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
 # DEST_DKBO/tasks/INDEX.md 的狀態欄是 planning 或 running 的資料夾，整個丟掉。判定與 dk-brief-check 的
 # 並跑段同一個定義（讀 .task.env 用 sed、不 source）。INDEX 列不動。
 fixture_drop_active_tasks() { # DEST_DKBO
-  local dest="$1" f disp st
+  local dest="$1" f
   [ -f "$dest/tasks/INDEX.md" ] || return 0
-  for f in "$dest"/tasks/*/.task.env; do
-    [ -f "$f" ] || continue
-    disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$f" | head -1)
-    st=$(D="${disp//|/／}" awk -F'|' '{ n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); if (n == ENVIRON["D"]) r = s } END { print r }' "$dest/tasks/INDEX.md")
-    case "$st" in planning|running) rm -rf "$(dirname "$f")";; esac
-  done
+  set -- "$dest"/tasks/*/.task.env
+  [ -f "$1" ] || return 0
+  # 一支 awk 讀完全部任務：每條測試的 setup 都跑這裡，逐任務起 sed、awk 會隨歷史任務數越來越慢
+  while IFS= read -r f; do rm -rf "$(dirname "$f")"; done < <(awk -F'|' '
+    FNR == NR { n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); st[n] = s; next }
+    !(FILENAME in seen) && /^DK_DISPLAY=".*"$/ {
+      seen[FILENAME] = 1; d = $0; sub(/^DK_DISPLAY="/, "", d); sub(/"$/, "", d); gsub(/[|]/, "／", d)
+      if (st[d] == "planning" || st[d] == "running") print FILENAME }' "$dest/tasks/INDEX.md" "$@")
 }
 # 只殺這個夾具自己起的行程（命令列帶 $PROJECT/）。夾具會帶進歷史任務的 .task.env，裡面是當年開發機的 PID；
 # 不認人就殺，同號的無關行程會被殺掉——CI 上是 bats 自己（偶發的 Terminated），開發機上可能是任何程式。

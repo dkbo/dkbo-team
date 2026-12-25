@@ -1,0 +1,2 @@
+- test: CI 的 bats 分成 4 台同時跑（`tests/run.sh --shard I/N`，依測試數分配）；夾具不再複製歷史任務的 `waves/`、`briefs/`、`state/`，挑掉進行中任務也改成一次讀完，每條測試的準備時間不再隨任務數變長。
+- 測試：+4（54_shard 4）
