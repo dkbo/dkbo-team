@@ -34,6 +34,10 @@ key="${cmd}_${sub}"
 if [ "${HERDR_STUB_FAIL:-}" = "$cmd $sub" ]; then
   echo '{"error":{"code":"stubbed_failure"}}' >&2; exit 1
 fi
+# HERDR_STUB_FAIL_FIRST="agent prompt"：只有第一次失敗，之後照常（演「CLI 剛起來，第一則提示沒進去」）。
+if [ "${HERDR_STUB_FAIL_FIRST:-}" = "$cmd $sub" ] && [ ! -f "${HERDR_STUB_RESPONSES:?}/.failed_first" ]; then
+  : > "${HERDR_STUB_RESPONSES:?}/.failed_first"; echo '{"error":{"code":"timeout"}}' >&2; exit 1
+fi
 # HERDR_STUB_MISSING: space-separated agent targets herdr does not know. Real herdr answers
 # agent_not_found with a non-zero rc, which is what made every dk-msg in the sw task
 # undeliverable; without this the stub answers every target and no test can see it.

@@ -41,6 +41,16 @@ dk_ts_pick() { # FILE TOK2 [TOK3] [TOK4] → 最後一筆第 2/3/4 欄依序相�
     (a == "" || $2 == a) && (b == "" || $3 == b) && (c == "" || $4 == c) { t = $1 }
     END { if (t != "") print t }' "$1"
 }
+dk_dev_done_at() { # FILE WAVE → dev 時長的終點；空字串＝這一波還沒交件
+  # 第一次派審查之前的最後一次「全員完成」。審查之後的返工與補件也會再推 dev-done，拿最後一筆算
+  # 就把等審查的時間也算成 dev（donelatch：實際 14 分鐘，印成 25）。交件前就派了審查時，取派了之後
+  # 的第一次交件；沒派審查的波取最後一次。照行序比，不比時間：時間戳只到分。
+  awk -v n="$2" '
+    $2 == "wave-open" && $3 == n { t = ""; r = 0 }
+    $2 == "review" && $3 == n && $4 == "spawned" { r = 1 }
+    $2 == "dev-done" && $3 == "wave" && $4 == n && !(r && t != "") { t = $1 }
+    END { if (t != "") print t }' "$1"
+}
 # Minor process 行的格式：'<ts> minor: <一句>' 或 '<ts> minor N: <一句>'。dk-review
 # 與 dk-task-close 共用這一份，避免漏冒號的行被其中一邊看見、另一邊看不見。
 DK_MINOR_RE='^[^ ]+ minor(: | [0-9]+: )'

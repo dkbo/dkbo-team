@@ -44,6 +44,28 @@ teardown() { teardown_project; }
   [ "$status" -eq 1 ]; [[ "$output" == *"first prompt"* ]]
   grep -q '^login-qa wC:p2 ' "$d/.panes"; grep -q 'spawn login-qa (claude M) prompt-failed' "$d/process.md"
 }
+@test "首段提示沒被確認而員工閒著 → 自動補送一次同一段，照正常派工記" {
+  HERDR_STUB_FAIL_FIRST="agent prompt" run dk-spawn qa; [ "$status" -eq 0 ]
+  [ "$(grep -c '^agent prompt login-qa ' "$HERDR_STUB_LOG")" = 2 ]
+  [ "$(grep '^agent prompt login-qa ' "$HERDR_STUB_LOG" | sort -u | wc -l)" -eq 1 ]
+  grep -q ' spawn login-qa (claude M)$' "$d/process.md"; refute_grep 'prompt-failed' "$d/process.md"
+}
+@test "首段提示逾時但員工其實已在工作 → 不重送，算派出" {
+  printf '{"result":{"agent":{"name":"login-qa","agent_status":"working"}}}\n' > "$HERDR_STUB_RESPONSES/agent_get.login-qa.json"
+  HERDR_STUB_FAIL_FIRST="agent prompt" run dk-spawn qa; [ "$status" -eq 0 ]
+  [ "$(grep -c '^agent prompt login-qa ' "$HERDR_STUB_LOG")" = 1 ]
+  refute_grep 'prompt-failed' "$d/process.md"
+}
+@test "首段提示失敗而畫面卡在確認、或狀態不明 → 不重送，照舊 prompt-failed" {
+  for st in blocked unknown done; do
+    rm -f "$HERDR_STUB_RESPONSES/.failed_first"; : > "$HERDR_STUB_LOG"
+    printf '{"result":{"agent":{"name":"login-qa","agent_status":"%s"}}}\n' "$st" > "$HERDR_STUB_RESPONSES/agent_get.login-qa.json"
+    HERDR_STUB_FAIL_FIRST="agent prompt" run dk-spawn qa; [ "$status" -eq 1 ]
+    [ "$(grep -c '^agent prompt login-qa ' "$HERDR_STUB_LOG")" = 1 ]
+    grep -q ' spawn login-qa (claude M) prompt-failed$' "$d/process.md"
+    sed -i '/^login-qa /d' "$d/.panes"
+  done
+}
 @test "spawn validates agent name before touching herdr" {
   run dk-spawn frontend 'Big Cart!'
   [ "$status" -eq 1 ]
