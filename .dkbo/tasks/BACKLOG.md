@@ -33,3 +33,7 @@
 | 2026-12-25 | boss 波 1 Minor 5 | `dk-boss run <產品> dk-resume <任務>` 會寫產品的 `.sessions/<pane>`；守望死了還會重起並寫 `.task.env`、`process.md`（reviewer 實測），目前只靠文件提醒改用 `dk-status --json` | 帶任務名的 `dk-resume` 從 `run` 的白名單拿掉，或給 `dk-resume` 一個唯讀旗標 |
 | 2026-12-25 | boss 波 1 Minor 6 | 產品舊任務多時 `/clear` 後的 BOSS 看板來不及（reviewer 實測單一產品 25 個舊任務 2.03 秒，上限 1.5 秒），退路是叫 BOSS 自己跑 `status` | `dk-status --json` 對已結案的任務走快取或只讀 INDEX |
 | 2026-12-25 | boss 波 1 Minor 7 | 放行後領導寫過一行 process 才不見，`--grant-min` 抓不到、名額一直占著（讀碼推論，未實測） | 排程器對 BOSS 派的 `running` 題也查領導在不在，連續幾輪不在就標 `stopped` |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-metrics` 不認得 `timeout … late (no kind down)`，這種逾時不計入統計（reviewer 實測） | `dk-metrics` 的逾時樣式補這一種，README 的統計說明一起改 |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-spawn`、`dk-wave-close` 不清 `<agent>.late`，同名重派的 reviewer 又掛掉時會少熔斷一次；領導仍收得到 `[TIMEOUT]`（reviewer 模擬實測） | 關 pane 與派工時一併刪 `.late` |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-msg` 的 `round_answered` 清 `.late` 那一行沒有測試守著（reviewer 拿掉後測試仍綠） | 補一條：回覆後再逾時不走「未熔斷」 |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-watch` 推完「全員完成」用 `marker_add` 記 `delivered`，這個競態沒有測試守著（reviewer 改回 `>>` 後測試仍綠；現在的程式實測是對的） | 補一條：通知領導的當下標記被刪，不得憑空造出 `delivered` |
