@@ -117,6 +117,26 @@ if [ "$chore" = 0 ] && [ "$sender" = "$leader" ] && [[ "$type" =~ ^(TASK|DECISIO
   fi
 fi
 
+# 員工回 leader [DONE]／[FIXED] 就是「這一輪我做完了」。指派可能在背景排了很久，送達時他早已寫好 done，
+# redispatch 存的快照就等於那份 done；他核對後沒有東西要改、state 一字不動，守望會一直當他沒交
+# （clearchore、wsrepo 波 1）。所以由這則回覆撤掉快照。執行的當下就撤，不等領導閒下來收到。
+# 快照是送達後才寫的，送達前寄出的回覆撤不到之後那一份。state 不是 done、或內容早已不同的都不必動。
+round_answered() {
+  local sf="$dir/state/${sender#"$DK_SHORT"-}.md" b="$dir/.blocked" cur s
+  [ -d "$b" ] && grep -q '^status: done' "$sf" 2>/dev/null || return 0
+  cur=$(cksum < "$sf")
+  for s in "$b/$sender.redispatch" "$b/$sender.spawn"; do
+    if [ -f "$s" ] && [ "$(cat "$s")" = "$cur" ]; then rm -f "$s"; fi
+  done
+  rm -f "$b/$sender.late"
+  # dev 的 [DONE] 另留一份「送出時的內容」給守望：跟推聚合當時不同就是返工後又交（兩輪守望之間
+  # 改掉又改回 done，守望看不到中間那一步）。先寫暫存檔再 mv，守望不會讀到寫一半的。
+  if [ "$type" = DONE ] && [ -n "${DK_WAVE:-}" ] \
+     && [ "$(awk -v n="$sender" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null)" = dev ]; then
+    s="$b/wave-$DK_WAVE.${sender#"$DK_SHORT"-}.sent"; echo "$cur" > "$s.tmp.$$"; mv "$s.tmp.$$" "$s"
+  fi
+}
+
 # dev 的 [DONE] 只落盤，不吵領導：領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息。
 # 四人波原本是四次全量喚醒（每次都要把領導整個 context 重跑一輪），聚合後剩一次。
 # 送出前 state 必須已是 done —— 否則這則 DONE 沉進 log，而 dk-watch 也因為 state 沒 done
@@ -128,9 +148,13 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
     || { echo "dk-msg: 先把 $sf 寫成 'status: done'（report 也要寫好）再送 [DONE]" >&2; exit 2; }
   err=$(dk_state_format_error "$sf" "$dir")
   [ -z "$err" ] || { echo "dk-msg: state 格式錯：$err" >&2; exit 2; }
+  round_answered
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
   wake_watch; exit 0
 fi
+
+if [ "$chore" = 0 ] && [ "$sender" != "$leader" ] && [ "$target" = "$leader" ] \
+   && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then round_answered; fi
 
 line="[$type] from $sender: $body"
 
@@ -192,7 +216,7 @@ deliver() { # TARGET — 等它閒下來再送；兩步任一步失敗都算沒�
 # 同時存下 state 此刻的 cksum —— dk-watch 靠「內容有沒有變過」分辨這一輪交的 done 與上一輪留下的 done。
 # 用 cksum 不用 mtime：`date -r` 在 GNU 與 BSD 語義不同（同 dk-chore-tidy 的理由）。
 redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工的對象不憑空生列
-  local a="$1" p sf
+  local a="$1" p sf cur=""
   p="$dir/.panes"; sf="$dir/state/${a#"$DK_SHORT"-}.md"
   [ -f "$p" ] || return 0
   awk -v n="$a" '$1==n{f=1} END{exit !f}' "$p" || return 0
@@ -210,12 +234,19 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
       n=$((n+1))
     done ) 9>"$dir/.blocked/panes.lock"
   rm -f "$dir/.blocked/$a.timeout"   # 上一輪的逾時已結案；留著的 delivered 會讓這一輪永遠不再報
-  if [ -f "$sf" ]; then cksum < "$sf"; else printf ''; fi > "$dir/.blocked/$a.redispatch"
+  [ ! -f "$sf" ] || cur=$(cksum < "$sf")
+  printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.redispatch"
+  # done 是排隊之後才寫的：他多半是在交上一件事，還沒看到這一則。記下那份內容，逾時時守望只提醒、
+  # 不熔斷 kind。沒經過排隊的（沒有 DK_MSG_QSUM）與排隊當下就是同一份 done 的都不算。
+  rm -f "$dir/.blocked/$a.late"
+  if [ -n "${DK_MSG_QSUM+x}" ] && [ "$cur" != "$DK_MSG_QSUM" ] && grep -q '^status: done' "$sf" 2>/dev/null; then
+    echo "$cur" > "$dir/.blocked/$a.late"
+  fi
   # AC6：重派 dev 就是開新的一輪交付。上一輪的 latch 與本波聚合標記不刪，dk-watch 會拿舊的 done
   # 當場再推一次聚合（或因 devdone 已 delivered 而永不再推）；快照改成此刻內容，他改寫 state 才算交。
   if [ -n "${DK_WAVE:-}" ] && [ "$(group_of "$a")" = dev ]; then
     rm -f "$dir/.blocked/wave-$DK_WAVE.${a#"$DK_SHORT"-}.done" "$dir/.blocked/wave-$DK_WAVE.devdone"
-    if [ -f "$sf" ]; then cksum < "$sf"; else printf ''; fi > "$dir/.blocked/$a.spawn"
+    printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
 
@@ -237,7 +268,9 @@ fi
 if [ "$chore" = 0 ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] && [ -z "${DK_MSG_BG:-}" ] \
    && [[ "$type" =~ ^(TASK|BUG|DECISION|STOP)$ ]] && in_panes "$target"; then
   q="$dir/.blocked/msgq-$target"; mkdir -p "$dir/.blocked"
-  DK_MSG_BG=1 DK_MSG_QUEUED=1 DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$0" "$target" "$text" </dev/null >/dev/null 2>&1 3>&- &
+  qsum=""; qsf="$dir/state/${target#"$DK_SHORT"-}.md"   # 排隊當下的 state 內容，送達時比對（見 redispatch）
+  [ ! -f "$qsf" ] || qsum=$(cksum < "$qsf")
+  DK_MSG_QSUM="$qsum" DK_MSG_BG=1 DK_MSG_QUEUED=1 DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$0" "$target" "$text" </dev/null >/dev/null 2>&1 3>&- &
   # 排隊號碼在前景就落下：連送兩則時第二則一定排在第一則後面，不看背景那一份誰先醒。
   ( flock -w 5 9 || true; echo "$!" >> "$q" ) 9>"$q.lock"
   echo "dk-msg: 改在背景等 $target 閒下來再送（結果記在 messages.log），你直接往下做"
