@@ -24,12 +24,9 @@
 | 2026-12-24 | shipci Minor 11 | 匯出很小的 `COLUMNS` 時 `ps` 截斷命令列，背景監看認不出自己；`dk-queue`、`dk-watch` 同樣寫法（reviewer 用 `COLUMNS=40` 重現） | 三支一起改成 `ps -ww` |
 | 2026-12-24 | shipci Minor 12 | `dk-ship` 查 PR 審查只取最後 100 則，更早的要求修改會漏看，`pr-merge` 擋不到（讀碼，未實測） | 翻頁，或超過 100 則時明說看不全並 exit 3 |
 | 2026-12-24 | shipci backend-ship 完整測試 | `28_brief_review` 的「brloop AC4b」並跑負載下紅過一次，停在準備步驟的 `dk-brief-check`，重跑 13 次都綠；根因未確認（推測是管線在 pipefail 下偶發 SIGPIPE） | 先讓測試失敗時印出 `dk-brief-check` 的輸出，再到負載下重現 |
-| 2026-12-24 | shipci 波 1 | dev 自己把 state 改回 `working` 再改成 `done` 並重送 `[DONE]` 後，`dk-watch` 沒有再推「全員完成」，領導等到整波逾時才發現（實際發生一次，原因未查） | 查聚合的 latch：state 離開 `done` 時清掉 `dev-done` |
 | 2026-12-24 | titlerc Minor 4 | `.sessions/title/` 的記錄、自訂名與鎖檔結案後沒有人清，會一直累積（reviewer 讀碼確認，檔案很小） | `dk-task-close` 結案成功後刪該任務的三個檔 |
 | 2026-12-24 | clearchore reviewer-a Minor 14 | `dk-chore-close` 最後的真合併失敗但沒有衝突檔時（主樹的 `commit-msg` 鉤子拒絕 `chore: …`）仍報成 `merge conflict`、exit 3、叫員工解衝突，鉤子的錯誤訊息沒印出來；沒有合併、什麼都留著（實測，舊版就有） | 比照 `sync_main`：衝突檔清單是空的就印 git 原訊息、exit 1 |
 | 2026-12-24 | clearchore reviewer-a Minor 6 | 恢復 hook 的看板測試都把上限放寬到 20 秒，守望已死、`dk-resume` 要重新叫回守望時的耗時沒有測；超過 1.5 秒只是走退路（只印身分與規範） | 補一條守望已死時的耗時測試；常超時就讓看板先印、守望丟背景叫回 |
-| 2026-12-24 | clearchore 波 1 | 退回訊息排隊，在員工寫好 `state: done` 之後才送達時，`dk-watch` 把那個 done 當成上一輪的，不推「全員完成」、還誤報閒置（實際發生：state 19:41:41、送達 19:41:49）；可能與 shipci 波 1 那條同源（推測） | 送達時若 state 在訊息排隊之後已改寫成 `done`，就用排隊當下的 cksum 當基準，不用送達當下的 |
-| 2026-12-24 | wsrepo 波 1 | 同上一條的成因也發生在 reviewer：state 22:34:28 寫 `done`、排隊的 `[TASK]` 22:34:35 送達，20 分鐘後誤報 `[TIMEOUT]` 並把 claude 熔斷（只有任務層；實際發生） | 與 clearchore 波 1 那條一起修；reviewer 這邊還要避免誤熔斷 kind |
 | 2026-12-25 | wsrepo 整枝評議 Minor 1 | `.dkbo/README.md` 的 `dk-task-close` exit 3 那一列寫「一個 repo 都還沒合併」；多 repo 上次 exit 4 已合一部分、重跑又撞衝突時不成立（讀碼確認，程式訊息是對的） | 補半句「先前已合的會另外列出」 |
 | 2026-12-25 | boss 第 2 輪 Minor 1 | dkbo 就地更新後 `dk-boss stop` 還在收尾（印「做完手上這一輪就退出」）就馬上 `resume`，停止旗標被刪、舊版排程器繼續跑（reviewer 實測） | `resume` 遇到停止旗標還在就等它退出；至少 README 補「等 `status` 顯示沒在跑再 `resume`」 |
 | 2026-12-25 | boss 波 1 Minor 3 | 題停在關卡①而產品當下沒建成待決項時，先以題號叫醒 BOSS 一次，補建後又以待決編號叫醒一次（reviewer 實測） | 記下題與待決編號的對應，補建後不再叫醒 |

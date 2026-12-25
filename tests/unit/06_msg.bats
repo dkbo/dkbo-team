@@ -684,3 +684,23 @@ reminder='dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> 
   [ "$(grep -cF "$reminder" <<< "$output")" -eq 1 ]
   wait_log 'leader-login -> login-frontend \[BUG\] z' "$d/messages.log"
 }
+
+# --- donelatch：員工回覆 leader 就算這一輪交件（守望那一側在 09_watch.bats） ---
+
+@test "donelatch: 送達後回 [DONE]／[FIXED] 給 leader 且 state 是同一份 done → 指派快照撤掉；其他情況不動" {
+  d="$DK_ROOT/tasks/$(date +%F)-login"; dev_panes "$d"; state_ok "$d"
+  snap="$d/.blocked/login-backend.redispatch"
+  DK_MSG_BG=1 dk-msg login-backend "[BUG] 錯誤碼沒對齊"; [ -f "$snap" ]
+  DK_AGENT=login-backend dk-msg leader "[QUESTION] 哪一個錯誤碼"; [ -f "$snap" ]     # 不是交件類型
+  DK_AGENT=login-backend dk-msg login-qa "[FIXED] 好了"; [ -f "$snap" ]              # 不是給 leader
+  DK_AGENT=login-backend dk-msg leader "[FIXED] 好了"; [ ! -f "$snap" ]
+  DK_MSG_BG=1 dk-msg login-backend "[BUG] 還有一處"; [ -f "$snap" ]                  # 再指派就是新的一輪
+  DK_AGENT=login-backend dk-msg leader "[DONE] 好了"; [ ! -f "$snap" ]
+}
+@test "donelatch: reviewer 的 [DONE] 最後送不到，照舊記 [UNDELIVERED] 並回非零" {
+  d="$DK_ROOT/tasks/$(date +%F)-login"; rv_panes "$d"; printf 'status: done\n' > "$d/state/reviewer-a.md"
+  DK_MSG_BG=1 dk-msg login-reviewer-a "[TASK] 複看第二輪"
+  HERDR_STUB_FAIL="agent wait" DK_MSG_TRIES=1 DK_AGENT=login-reviewer-a run dk-msg leader "[DONE] 看完了"
+  [ "$status" -eq 1 ]
+  grep -q 'login-reviewer-a -> leader-login \[UNDELIVERED\] \[DONE\] 看完了' "$d/messages.log"
+}
