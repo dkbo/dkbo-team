@@ -1,0 +1,3 @@
+- feat(close): 任務紀錄不再把差異包與測試 log（`tasks/<任務>/waves/`）提交進版控，檔案仍留在本機；結案時紀錄裡的家目錄路徑換成 `~`，不再帶出使用者名稱。
+- 升級：重跑 `.dkbo/install.sh`，會在 `.gitignore` 補 `.dkbo/tasks/*/waves/`。已經提交過的舊檔不動。
+- 測試：+4（55_slim_records 4）
