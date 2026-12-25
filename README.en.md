@@ -164,6 +164,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
   settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC, DK_CTX_WARN
+  settings.local.env  optional per-host overrides, not committed (sample in templates/)
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
   bin/  lib/          dk-* scripts and shared functions

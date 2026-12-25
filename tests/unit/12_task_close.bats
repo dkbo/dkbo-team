@@ -969,3 +969,11 @@ hand_resolved() {
   [ -d "$WORKTREE_PATH" ]; git -C "$PROJECT" rev-parse --verify -q dk/login
   [ ! -f "$PROJECT/f.txt" ]
 }
+@test "hostlocal 退回: 測試指令被本機設定換過" {
+  auto_fixture; echo 'DK_TEST_CMD="true"' > "$DK_ROOT/settings.local.env"
+  run dk-task-close --auto; auto_declined "測試指令被本機設定換過"
+}
+@test "hostlocal 退回: 結波時換過、之後刪掉本機檔也一樣" {
+  auto_fixture; echo '2026-09-19T10:31 tests-local: DK_TEST_CMD' >> "$d/process.md"
+  run dk-task-close --auto; auto_declined "測試指令被本機設定換過"
+}

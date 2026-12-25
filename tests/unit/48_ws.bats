@@ -356,3 +356,6 @@ rsha() { git --git-dir="$FAKE_GITHUB/repos/$1.git" rev-parse refs/heads/main; }
   git -C "$P" cat-file -e HEAD:.dkbo/lib/brandnew.sh; clean "$P"
 }
 @test "用法：不認得的子指令 exit 2" { code 2 bogus; code 2 list x; }
+@test "hostlocal: 來源的 settings.local.env 不帶到產品" {
+  echo 'DK_RC="0"' > "$DK_ROOT/settings.local.env"; ok init shop; [ ! -e "$P/.dkbo/settings.local.env" ]; clean "$P"
+}

@@ -3,6 +3,7 @@
 tests/lib/
 example/node_modules/
 .worktrees/
+.dkbo/settings.local.env
 .superpowers/
 .claude/worktrees/
 docs/
