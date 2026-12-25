@@ -196,6 +196,19 @@ dk_commit_memory() { # <message> <path…> — commit只有這幾條路徑（任
   git -C "$DK_PROJECT_ROOT" add -- "${paths[@]}" >/dev/null 2>&1 || return 1
   git -C "$DK_PROJECT_ROOT" commit -q -m "$msg" -- "${paths[@]}" >/dev/null 2>&1 || return 1
 }
+dk_scrub_home() { # PATH… — 把檔案（或資料夾底下每個文字檔）裡的家目錄路徑換成 ~。只給已經結案的紀錄用：
+  # 還在跑的任務，.task.env、.repos 與切片裡的絕對路徑是要拿來用的。waves/ 不進版控，不掃。
+  # 就地寫回（不換 inode），檔案權限與還開著它的行程都不受影響。家目錄後面要是路徑邊界才換：/home/al 不動 /home/alice。
+  local h="${HOME%/}" f t re
+  case "$h" in /*) ;; *) return 0;; esac   # 空的或 /：沒東西可換
+  re=$(printf '%s' "$h" | sed 's/[][\.*^$#+?(){}|]/\\&/g')
+  t=$(mktemp) || return 0
+  while IFS= read -r -d '' f; do
+    grep -qIF -- "$h" "$f" 2>/dev/null || continue
+    sed -E -e ':a' -e "s#$re(/|[^A-Za-z0-9._-]|\$)#~\\1#" -e 'ta' "$f" > "$t" && cat "$t" > "$f"
+  done < <(find "$@" -type d -name waves -prune -o -type f -print0 2>/dev/null)
+  rm -f "$t"
+}
 dk_env_set() { # KEY VALUE — rewrite KEY="VALUE" in the bound task's .task.env (append when missing). flock-serialised: dk-watch (background) and the leader's scripts both write this file.
   local d f lock; d=$(dk_task_dir) || return 1; f="$d/.task.env"; lock="$DK_ROOT/.sessions/$(basename "$d").lock"
   case "$2" in *[\"\\\$\`]*) dk_die "dk_env_set $1: value must not contain \" \\ \$ or backtick";; esac

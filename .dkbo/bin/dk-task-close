@@ -49,6 +49,8 @@ commit_memory() {
   dk_commit_memory "dkbo memory: task $DK_SHORT — $DK_DISPLAY" "$dir" "$DK_ROOT/tasks/INDEX.md" "$DK_ROOT/decisions.md" \
     || echo "dk-task-close: 任務記憶沒 commit 成功，請自己 git add \"$dir\" 並 commit" >&2
 }
+# 三個真的結案的出口用這支：任務不會再跑了，紀錄裡的家目錄路徑（帶使用者名稱）換成 ~ 再進版控。
+final_memory() { dk_scrub_home "$dir"; commit_memory; }
 index_set() {
   dk_index_set "$DK_DISPLAY" "$1" "$2" \
     || echo "dk-task-close: INDEX 沒有名稱為「$DK_DISPLAY」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
@@ -645,7 +647,7 @@ if [ "$abandon" = 1 ]; then
   index_set abandoned "$reason"
   dk_process "task-close abandoned: $reason"
   dk_title_sync "$dir" || true   # 守望已經停掉，最後一次由這裡更新（下面兩處同理）
-  commit_memory
+  final_memory
   echo abandoned; finish_note; exit 0
 fi
 if [ "$legacy" = 0 ] && [ ! -f "$dir/.repos" ]; then
@@ -740,7 +742,7 @@ if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work al
   dk_process "task-close in-tree $sha"
   dk_title_sync "$dir" || true
   fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
-  commit_memory
+  final_memory
   echo "closed $sha"; finish_note; exit 0
 fi
 
@@ -825,7 +827,7 @@ if [ "$auto" = 1 ]; then
     dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
   fi
 fi
-commit_memory
+final_memory
 echo "merged $sha"; [ -z "$merges_line" ] || echo "$merges_line"
 finish_note
 if [ "$tab_scheduled" = 1 ]; then auto_close_tab; else dk_title_sync "$dir" || true; fi

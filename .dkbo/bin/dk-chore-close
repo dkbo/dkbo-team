@@ -275,6 +275,7 @@ rm -f "$crec" "$tlog"
 # 而 append 不管員工把檔案改成什麼樣都會成功。
 [ -f "$cf" ] || printf '交代：%s\n' "$instr" > "$cf"
 printf '\n---\n關閉：%s %s — %s\n' "$(dk_now)" "$st" "${result:-—}" >> "$cf"
+dk_scrub_home "$cf"
 dk_commit_memory "dkbo memory: chore $(basename "$cf" .md)" "$cf" "$DK_ROOT/tasks/_chores/messages.log" "$DK_ROOT/tasks/INDEX.md" 7>&- \
   || echo "dk-chore-close: 雜務記憶沒 commit 成功，請自己 git add \"$cf\" 並 commit" >&2
 echo "${result:-closed}"

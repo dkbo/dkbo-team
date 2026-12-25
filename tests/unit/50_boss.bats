@@ -343,7 +343,7 @@ settle() { # 等三次心跳：第一次可能是正在做的那一輪，第二�
   product shop; ok start $FAST; has wB:p101; has 排程器; p=$(spid); [ "$(ps -o sid= -p "$p" | tr -d ' ')" = "$p" ]
   [ "$(cat "$B/state/source")" = "$(cd "$DK_ROOT" && pwd -P)" ]; [ -d "$B/drafts" ]; grep -q -- '^tab create .*--label BOSS' "$HERDR_STUB_LOG"
   ok start $FAST; has wB:p101; [ "$(spid)" = "$p" ]; [ "$(grep -c '^agent start boss ' "$HERDR_STUB_LOG")" -eq 1 ]
-  ok stop; sched_gone; refute kill -0 "$p"; refute_grep '^tab close' "$HERDR_STUB_LOG"; ok stop; has 沒在跑
+  ok stop; sched_gone; until_ok refute kill -0 "$p"; refute_grep '^tab close' "$HERDR_STUB_LOG"; ok stop; has 沒在跑
   ok resume; [ "$(spid)" != "$p" ]; grep -q '^0.2 ' "$B/state/sched.opts"; ok status; has "排程器：在跑"; hasnt "沒在跑"; ok stop
 }
 @test "AC1: 不在 herdr、沒有 ws、沒有 claude → exit 2；resume 沒開過 → exit 2" {
