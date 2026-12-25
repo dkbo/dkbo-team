@@ -23,3 +23,24 @@
 2026-12-25T05:20 wave-open 1 base 75ce729 members backend(L)
 2026-12-25T05:20 spawn donelatch-backend (claude L) prompt-failed
 2026-12-25T05:20 model 1 donelatch-backend dev claude L opus/medium
+2026-12-25T05:34 dev-done wave 1 (1: backend)
+2026-12-25T05:34 spawn donelatch-reviewer-a (claude L) isolated override-kind override-effort high
+2026-12-25T05:34 model 1 donelatch-reviewer-a review claude L opus/high
+2026-12-25T05:34 review 1 spawned donelatch-reviewer-a(claude)
+2026-12-25T05:34 minor 1: AC5 的 timeout … late (no kind down) 行 dk-metrics 不認得，不計入逾時次數（backend 自報） .dkbo/bin/dk-watch
+2026-12-25T05:44 review 1 verdict a: ok
+2026-12-25T05:44 minor 1: 文件仍寫一般 [TIMEOUT]＝已熔斷要關 pane，沒提「未熔斷，請核對」這一種 .dkbo/skills/run/SKILL.md:44
+2026-12-25T05:44 minor 1: 關 pane／重派都不清 <agent>.late，同名重派又掛掉時少熔斷一次 .dkbo/bin/dk-spawn:176
+2026-12-25T05:44 minor 1: 員工回覆時清 .late 那一行沒有測試守著 .dkbo/bin/dk-msg:131
+2026-12-25T05:44 minor 1: 送達標記改用 marker_add 的競態沒有測試守著 .dkbo/bin/dk-watch:484
+2026-12-25T05:44 ruling: [自主] 波 1 審查通過，5 條 Minor（含 dk-metrics 不認得 late 那條）都不修、記 BACKLOG — reviewer 實測判定都可留到合併之後，領導仍收得到通知（實測，非推測）；其中 3 條牽涉本波所有權外的檔 — 若錯：領導照舊文件多關一個還活著的 reviewer，或同名重派少熔斷一次
+2026-12-25T05:44 review task skipped: 單波，波 1 審查即整枝評議
+2026-12-25T05:44 ruling: 結波被報告格式閘擋下（### 綠 缺指令列），退回 backend 只補報告，程式與測試不動 — 證據要由跑過的人如實寫，不由領導代寫 — 若錯：多等幾分鐘
+2026-12-25T05:44 dev-done wave 1 (1: backend)
+2026-12-25T05:44 review-covered 1
+2026-12-25T05:44 tests-local: DK_TEST_CMD
+2026-12-25T05:45 dev-done wave 1 (1: backend)
+2026-12-25T05:48 wave-close 1 tests ok (tests/run.sh --version && ls tests/unit/{04,06,07,08,09,10,24,25,26,29,34,35,37}_*.bats | LC_ALL=C.UTF-8 xargs -P4 -I{} tests/run.sh --negative-filter '^dk-task-close 兩條都收' {}) 2 agents closed
+2026-12-25T05:48 wave 1 耗時 28m（dev 25m、審查 10m）
+2026-12-25T05:48 commit aa9cc56 wave 1
+2026-12-25T05:49 report 寫完，停在關卡③等人
