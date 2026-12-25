@@ -164,6 +164,10 @@ auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ �
   if [ "$multi" = 1 ]; then ms_check_cmds; fi
   # ⑥ 補（parallel AC4）：接主分支後紅過一次就等人，之後開修復波修好也一樣（與「紅過就退回」一致）
   if grep -qE '^[^ ]+ main-sync tests failed' "$p" 2>/dev/null; then decline "接主分支後測試紅過"; fi
+  # ⑥ 補：測試指令被某台主機的 settings.local.env 換過，綠燈不代表專案那份測試是綠的
+  if [ -n "${DK_TEST_LOCAL:-}" ] || grep -qE '^[^ ]+ tests-local: ' "$p" 2>/dev/null; then
+    decline "測試指令被本機設定換過，沒跑專案那份"
+  fi
   # ⑦ brief 的驗收標準段沒有帶【未達成】標記的 AC 行
   if awk '/^## /{s=($0 ~ /^## 驗收標準/); next} s && /^- \[[ x]\] AC/ && index($0, "【未達成】"){f=1} END{exit !f}' "$dir/brief.md" 2>/dev/null; then
     decline "有驗收項未達成"

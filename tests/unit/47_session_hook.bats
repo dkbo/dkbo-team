@@ -258,3 +258,7 @@ boss_on() {
   run stop; [ "$(jq -r .systemMessage <<< "$output")" = "對話已約 163k token。先叫我把重點記進 notes，再打 /clear" ]
   quiet stop
 }
+@test "hostlocal: DK_CTX_WARN 認本機那份" {
+  setkey DK_CTX_WARN 0; transcript 163456; echo 'DK_CTX_WARN="150000"   # 這台' > "$DK_ROOT/settings.local.env"
+  run stop; [ "$status" -eq 0 ]; [[ "$output" == *163k* ]]
+}

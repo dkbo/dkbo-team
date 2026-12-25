@@ -32,6 +32,7 @@ if ! grep -qs '.dkbo/.sessions' .gitignore; then
   append_line .gitignore '!.dkbo/.sessions/.gitkeep'
 fi
 grep -qsx '.worktrees/' .gitignore || append_line .gitignore '.worktrees/'
+grep -qsx '.dkbo/settings.local.env' .gitignore || append_line .gitignore '.dkbo/settings.local.env'
 # 專案自己的記憶與設定：發佈的 .dkbo/ 不帶這些（源碼倉的是 dkbo 自己的開發紀錄），缺的才從
 # templates/seed/ 補空白版；已存在的一律不動，所以重跑與升級都安全。
 seed() { # DEST SEED — .dkbo/DEST 不存在才從 templates/seed/SEED 複製
