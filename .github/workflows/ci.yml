@@ -17,8 +17,11 @@ concurrency:
 
 jobs:
   test:
-    name: bats
+    name: bats (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # 一份紅了其他照跑，一次看到全部紅的
+      matrix: { shard: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v7
       # tests/run.sh clones bats-core itself and uses tests/stub as a fake herdr,
@@ -27,8 +30,9 @@ jobs:
       # shell: bash 帶 pipefail，tests/run.sh 的退出碼不會被後面的 awk 吞掉。
       # awk 邊轉印邊收集；不用 tee：Ubuntu 26 的 uutils tee 0.8.0 會截掉分批到達的輸出。
       - shell: bash
+        env: { SHARD: "${{ matrix.shard }}/4" }
         run: |
-          tests/run.sh | awk '
+          tests/run.sh --shard "$SHARD" | awk '
             { print; fflush() }
             /^not ok [0-9]+ / && n < 10 { sub(/^not ok [0-9]+ /, ""); gsub(/%/, "%25"); err[++n] = "::error::" $0 }
             END { for (i = 1; i <= n; i++) print err[i] }'
