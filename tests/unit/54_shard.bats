@@ -24,9 +24,13 @@ load ../helpers
   [ "$(ls -A "$BATS_TEST_TMPDIR/d/tasks/old")" = brief.md ]
 }
 
-@test "ci.yml 只在 beta 分支跳過整套 bats，而且跳過的是步驟不是 job" {
-  local job
+@test "ci.yml 往正式版的路上都跑整套 bats，跳過的是步驟不是 job" {
+  local job w
   job=$(sed -n '/^  test:$/,/^  shellcheck:$/p' "$REPO_ROOT/.github/workflows/ci.yml")
   [ "$(grep -cE '^ +(- )?if: ' <<< "$job")" = 1 ]
-  grep -qxF "      - if: github.ref != 'refs/heads/beta'" <<< "$job"
+  grep -qxF '      - if: >-' <<< "$job"
+  for w in "github.ref == 'refs/heads/master'" "github.base_ref == 'master'" "github.ref_type == 'tag'" \
+           "startsWith(github.ref, 'refs/heads/release/')" "startsWith(github.ref, 'refs/heads/hotfix/')"; do
+    grep -qF "$w ||" <<< "$job"
+  done
 }

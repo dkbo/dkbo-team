@@ -1,2 +1,2 @@
-- test: 合進 `beta` 之後 CI 不再重跑整套 bats（PR 上已跑過），只跑 shellcheck 與版本測試就出 pre-release；PR、`release/*`、`master` 照跑完整測試。
+- test: CI 的整套 bats 只在往正式版的路上跑（`release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag）；開發分支與到 `beta` 的 PR 只跑 shellcheck，合進 `beta` 再加版本測試就出 pre-release。想先測整套，對開發分支手動執行 `ci`。
 - 測試：+1（54_shard 1）

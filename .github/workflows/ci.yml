@@ -29,9 +29,13 @@ jobs:
       # 記錄檔要登入才看得到，公開註記不用：紅的時候把前 10 個測試名稱印成 ::error::。
       # shell: bash 帶 pipefail，tests/run.sh 的退出碼不會被後面的 awk 吞掉。
       # awk 邊轉印邊收集；不用 tee：Ubuntu 26 的 uutils tee 0.8.0 會截掉分批到達的輸出。
-      # beta 不重跑整套：內容在 PR 上跑過了，發正式版前 release/* 與 master 還會各跑一次完整的。
+      # 整套很慢，只在往正式版的路上跑：release/*、hotfix/*、master、到 master 的 PR、tag。
+      # 開發分支、到 beta 的 PR、beta 都不跑；想先測就對開發分支手動執行 ci。
       # 跳過步驟而不是整個 job：job 被 skip 會讓 needs 它的 publish 也跟著 skip。
-      - if: github.ref != 'refs/heads/beta'
+      - if: >-
+          github.ref == 'refs/heads/master' || github.base_ref == 'master' || github.ref_type == 'tag' ||
+          startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/') ||
+          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta')
         shell: bash
         env: { SHARD: "${{ matrix.shard }}/4" }
         run: |
@@ -79,7 +83,7 @@ jobs:
           FROM: ${{ github.event.pull_request.base.sha }}
         run: tools/pr-policy "$BASE" "$HEAD" "$FROM"
 
-  # 檢測綠了才發布（beta 只有 shellcheck 與 publish.yml 裡的版本測試）。只有 master、beta 會進來；PR 與 fork 拿不到寫入權限。
+  # 檢測綠了才發布（beta 只跑 shellcheck 與 publish.yml 裡的版本測試）。只有 master、beta 會進來；PR 與 fork 拿不到寫入權限。
   publish:
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/beta')
     needs: [test, shellcheck]

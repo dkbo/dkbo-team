@@ -30,7 +30,7 @@ tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
 | 在 Actions 對 `beta` 執行 `prepare-release` | 開 `release/x.y.z` 到 `master` 的 PR，版號、README、CHANGELOG 都改好 |
 | 發布 PR 合進 `master`、測試綠 | 打 `vx.y.z`、開 Release，再把 `master` 自動合回 `beta` |
 
-- 完整測試跑在 PR、`release/*` 與 `master`；`beta` 合併後只跑 shellcheck 與版本測試就出 pre-release，所以不要直接推 `beta`，一律走 PR。
+- 完整測試只在往正式版的路上跑：`release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag。開發分支與到 `beta` 的 PR 只跑 shellcheck（PR 另查規矩），合進 `beta` 後再加版本測試就出 pre-release。想先測整套：本機跑 `tests/run.sh`，或在 Actions 對開發分支手動執行 `ci`。
 - 緊急修正：從 `master` 開 `hotfix/<名稱>`，修好並附小檔（只能是修正，不能有 `- feat`），推上去後對那個分支執行 `prepare-release`。合進 `master` 之後同樣自動發布、自動合回 `beta`。
 - 自動合回有衝突，或 `beta` 有分支保護時，`beta` 不動，改開一個 `sync/…` 的 PR 等人處理。
 - 發布 PR 與 `sync/…` PR 都用一般合併，不要 squash。
