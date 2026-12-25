@@ -20,6 +20,15 @@ tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
 - 只動 `CHANGELOG.md` 與 `changes/` 的小檔；不 commit、不打 tag、不連網。`--dry-run` 把合成後的整份 CHANGELOG 印到 stdout，不寫檔、不刪檔。
 - 這些情況一律 exit 1 且不改任何檔：`.dkbo/VERSION` 不等於 `<版本>`、已有 `## <版本>` 節、`--tests` 缺或不是整數、`--tests` 小於上一版、找不到上一個版本節的 `- 測試：<N> bats` 行、沒有任何 Unreleased 條目也沒有任何小檔、小檔有 `- ` 與兩格縮排以外的非空行（印出檔名與行號）、小檔有兩條以上的 `- 測試：` 行或測試行沒有 `+<M>`。
 
+## 先出 beta（改到派工、合併、推送、升級或 BOSS 時）
+
+長期分支只有 `master`；beta 與正式版都是 `master` 上的 tag，不另開分支。
+
+1. 只把 `.dkbo/VERSION` 改成 `x.y.z-beta.N` 並 commit。README 的 `VER=` 與 `CHANGELOG.md` 不動，照抄安裝指令的人裝到的仍是正式版。
+2. `tools/changelog-release x.y.z-beta.N --tests <N>`：檢查同正式版，只把那一節印到 stdout（貼進 GitHub 的 pre-release 說明），不寫檔、不刪小檔。
+3. 打 tag `vx.y.z-beta.N`。試用的產品跑 `dk-ws upgrade`；修了問題就出 `beta.N+1`。
+4. 在真的 herdr 上跑完一個完整任務沒問題，才照上一節出 `x.y.z`；裝了 beta 的產品用 `dk-ws upgrade` 就升得上去。
+
 ## 出版要同一個 commit 收的斷言
 
 有些 `tests/unit/*.bats` 用 `/^## Unreleased/` 取 CHANGELOG 的 Unreleased 節來斷言條目。出版後那一節不存在，這些斷言會讀不到。`tools/changelog-release` 最後會在 stderr 列出這些 `<檔>:<行>`（排除 `42_changelog_release.bats`）；出版要在**同一個 commit** 把它們改指新版本節，或確認它們仍成立。

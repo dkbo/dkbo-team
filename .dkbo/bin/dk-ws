@@ -404,7 +404,7 @@ tree_problems() { # 稱呼 DIR — detached 與不乾淨。只算已追蹤檔，
 problems() { # 產品資料夾 → 一行一個問題
   local d="$1" v sv rows n raw abs first=1 seen=" " sub real roots=$'\n' hub
   v=$(version_of "$d/.dkbo"); sv=$(version_of "$SRC")
-  dk_ver_ge "${v:-0}" "$sv" || echo "dkbo 是 ${v:-不明}，落後於 $sv（dk-ws upgrade）"
+  dk_release_ge "${v:-0}" "$sv" || echo "dkbo 是 ${v:-不明}，落後於 $sv（dk-ws upgrade）"
   if is_root "$d"; then tree_problems 主工作樹 "$d"; else echo "產品資料夾不是 git 倉"; fi
   rows=$(repo_rows "$d")
   if [ -z "$rows" ]; then   # 例外形態：產品本身就是程式 repo
@@ -484,7 +484,7 @@ upgrade_one() (
   set +e
   p="$1"; d="$WS/$p"; N="$TMP/new"; sv=$(version_of "$SRC"); v=$(version_of "$d/.dkbo")
   skip() { echo "$p：略過——$*"; exit 4; }
-  if dk_ver_ge "${v:-0}" "$sv"; then skip "已經是 $v（來源 $sv）"; fi
+  if dk_release_ge "${v:-0}" "$sv"; then skip "已經是 $v（來源 $sv）"; fi
   if b=$(busy "$d"); then skip "$b"; fi
   if b=$(hub_problem "$d"); then skip "$b"; fi
 

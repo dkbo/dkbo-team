@@ -70,6 +70,17 @@ dk_ver_ge() { # A B → 0 when version A >= B. Pure bash: `sort -V` is a GNU ext
   done
   return 0
 }
+dk_release_ge() { # A B → 0 when dkbo release A >= B。數字部分同 dk_ver_ge；同一個 x.y.z 時 -beta.N 比正式版舊、
+  # N 照數字比。dk_ver_ge 刻意不看尾綴（herdr、git 的下限用它），拿來比 dkbo 自己的版本會讓 beta 升不到正式版。
+  local va="$1" vb="$2" x=0 y=0
+  dk_ver_ge "$va" "$vb" || return 1
+  dk_ver_ge "$vb" "$va" || return 0
+  case "$va" in *-*) ;; *) return 0;; esac
+  case "$vb" in *-*) ;; *) return 1;; esac
+  [[ "$va" =~ ([0-9]+)$ ]] && x=$((10#${BASH_REMATCH[1]}))
+  [[ "$vb" =~ ([0-9]+)$ ]] && y=$((10#${BASH_REMATCH[1]}))
+  ((x >= y))
+}
 dk_herdr_check() { # version floor + a one-shot warning above the verified series; no HERDR_ENV requirement
   local v
   v=$(herdr --version 2>/dev/null | awk 'NR==1{print $2}')
