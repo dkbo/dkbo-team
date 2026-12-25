@@ -190,7 +190,7 @@ shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/ho
 
 New CHANGELOG entries go into `changes/<task-folder>.md` (one fragment per task; nothing is added to `## Unreleased` any more) and `tools/changelog-release <version> --tests <N>` merges them into one version section at release time; documentation tests live in `25_docs_<task-short>.bats` and read their own entries through `changes_text`.
 
-CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on every push and pull request. The full unit test suite runs only for `release/*`, `hotfix/*`, `master`, pull requests into `master` and `v*` tags; run the workflow manually to test a development branch. Version-string consistency is one of the bats tests and is also checked before each beta. Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
+CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on every push and pull request. The full unit test suite runs only for `release/*`, `hotfix/*`, `master`, pull requests into `master` and `v*` tags; pull requests into `beta` run a quick set plus the tests related to the changed files. Run the workflow manually to test a development branch. Version-string consistency is one of the bats tests and is also checked before each beta. Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
 
 ## Documents
 

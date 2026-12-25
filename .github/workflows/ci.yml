@@ -22,24 +22,26 @@ jobs:
     strategy:
       fail-fast: false   # 一份紅了其他照跑，一次看到全部紅的
       matrix: { shard: [1, 2, 3, 4] }
+    env: { SHARD: "${{ matrix.shard }}/4" }
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # --changed 要比對 PR 的起點
       # tests/run.sh clones bats-core itself and uses tests/stub as a fake herdr,
       # so jq, flock, git and bash 5 from the runner image are all it needs.
       # 記錄檔要登入才看得到，公開註記不用：紅的時候把前 10 個測試名稱印成 ::error::。
       # shell: bash 帶 pipefail，tests/run.sh 的退出碼不會被後面的 awk 吞掉。
       # awk 邊轉印邊收集；不用 tee：Ubuntu 26 的 uutils tee 0.8.0 會截掉分批到達的輸出。
       # 整套很慢，只在往正式版的路上跑：release/*、hotfix/*、master、到 master 的 PR、tag。
-      # 開發分支、到 beta 的 PR、beta 都不跑；想先測就對開發分支手動執行 ci。
+      # 到 beta 的 PR 跑精簡版（固定的快速檢查＋跟改動有關的測試檔）；開發分支的 push 與 beta 不跑。
       # 跳過步驟而不是整個 job：job 被 skip 會讓 needs 它的 publish 也跟著 skip。
       - if: >-
-          github.ref == 'refs/heads/master' || github.base_ref == 'master' || github.ref_type == 'tag' ||
+          github.ref == 'refs/heads/master' || github.event_name == 'pull_request' || github.ref_type == 'tag' ||
           startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/') ||
           (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta')
         shell: bash
-        env: { SHARD: "${{ matrix.shard }}/4" }
+        env: { BASE: "${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}" }
         run: |
-          tests/run.sh --shard "$SHARD" | awk '
+          tests/run.sh ${BASE:+--changed "$BASE"} --shard "$SHARD" | awk '
             { print; fflush() }
             /^not ok [0-9]+ / && n < 10 { sub(/^not ok [0-9]+ /, ""); gsub(/%/, "%25"); err[++n] = "::error::" $0 }
             END { for (i = 1; i <= n; i++) print err[i] }'

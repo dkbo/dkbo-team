@@ -29,8 +29,41 @@ load ../helpers
   job=$(sed -n '/^  test:$/,/^  shellcheck:$/p' "$REPO_ROOT/.github/workflows/ci.yml")
   [ "$(grep -cE '^ +(- )?if: ' <<< "$job")" = 1 ]
   grep -qxF '      - if: >-' <<< "$job"
-  for w in "github.ref == 'refs/heads/master'" "github.base_ref == 'master'" "github.ref_type == 'tag'" \
+  for w in "github.ref == 'refs/heads/master'" "github.event_name == 'pull_request'" "github.ref_type == 'tag'" \
            "startsWith(github.ref, 'refs/heads/release/')" "startsWith(github.ref, 'refs/heads/hotfix/')"; do
     grep -qF "$w ||" <<< "$job"
   done
+  # 到 master 的 PR 不給 BASE，才會是整套
+  grep -qF "BASE: \"\${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}\"" <<< "$job"
+}
+
+# --changed：在暫存倉裡改一個檔、commit，看挑了哪些測試檔
+changed_repo() {
+  R="$BATS_TEST_TMPDIR/r"; mkdir -p "$R/tests" "$R/.dkbo/bin"
+  cp -r "$REPO_ROOT/tests/unit" "$REPO_ROOT/tests/run.sh" "$REPO_ROOT/tests/helpers.bash" "$R/tests/"
+  echo x > "$R/.dkbo/bin/dk-title"
+  git -C "$R" init -q; git -C "$R" add -A; rc_commit base; BASE=$(git -C "$R" rev-parse HEAD)
+}
+rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t commit -qm "$1"; }
+@test "--changed：只改 changes/ 時是固定的快速檢查；改程式會加上提到它的測試；分片不重不漏" {
+  local i
+  changed_repo
+  mkdir -p "$R/changes"; echo x > "$R/changes/a.md"; rc_commit frag
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/q"
+  grep -qx 'tests/unit/21_version.bats' "$BATS_TEST_TMPDIR/q"
+  [ "$(grep -cE '46_title|12_task_close' "$BATS_TEST_TMPDIR/q")" = 0 ]
+  echo y > "$R/.dkbo/bin/dk-title"; echo '# x' >> "$R/tests/unit/39_procs.bats"; rc_commit code
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/c"
+  grep -qx 'tests/unit/46_title.bats' "$BATS_TEST_TMPDIR/c"
+  grep -qx 'tests/unit/39_procs.bats' "$BATS_TEST_TMPDIR/c"
+  diff "$BATS_TEST_TMPDIR/c" <(for i in 1 2 3 4; do "$R/tests/run.sh" --changed "$BASE" --shard "$i/4" --list; done | LC_ALL=C sort)
+}
+@test "--changed：測試共用底座動了就是整套" {
+  changed_repo
+  echo '# x' >> "$R/tests/helpers.bash"; rc_commit helpers
+  diff <("$R/tests/run.sh" --changed "$BASE" --list) <(cd "$R" && printf '%s\n' tests/unit/*.bats)
+}
+@test "--changed：base 不是 commit 就 exit 2，不會退回跑整套" {
+  local a
+  for a in '' nope; do run "$REPO_ROOT/tests/run.sh" --changed "$a" --list; [ "$status" -eq 2 ]; done
 }
