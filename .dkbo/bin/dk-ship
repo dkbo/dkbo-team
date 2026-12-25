@@ -22,6 +22,9 @@ unset DK_TASK_DIR   # 推送不屬於任何一個任務；繼承來的綁定不�
 S="$DK_ROOT/.sessions"; D="$S/ship"; slog="$S/ship.log"
 
 root="$DK_PROJECT_ROOT"; rname=""; rkey=""   # 目前這個 repo：路徑、名字（單 repo 是空的）、紀錄用的前綴（只有子 repo 有）
+# 主機的 GitHub 能力（settings.local.env）：DK_GH 是 auto（照 gh auth status 判斷）、api（只有 gh api 能用，
+# 例如經過代理的雲端主機，gh auth status 會誤報沒登入）、off（不用 gh）；DK_PUSH_MAIN="0" 是這台不能動遠端主分支。
+main_allowed() { [ "${DK_PUSH_MAIN:-1}" != 0 ] || bad "這台主機不能動遠端主分支（settings.local.env 的 DK_PUSH_MAIN=\"0\"）；什麼都沒做，換一台可以的主機跑"; }
 nopush=""   # 多 repo 推送的檢查階段才有：清單已經印出去了，出錯要講明什麼都沒推
 say() { echo "dk-ship: ${rname:+repo $rname：}$*$nopush" >&2; }
 bad() { say "$*"; exit 2; }
@@ -58,7 +61,7 @@ names=(); paths=(); mainrepo=""   # 多 repo：子 repo 依 DK_REPOS 的順序�
 load_repos() { # [quiet] — quiet：沒有 settings.env 不提醒（唯讀查詢與監看）
   local n p err mp=""
   names=(); paths=(); mainrepo=""
-  if [ "${1:-}" != quiet ] || [ -f "$DK_ROOT/settings.env" ]; then dk_settings; else export DK_REPOS=""; fi
+  if [ "${1:-}" != quiet ] || [ -f "$DK_ROOT/settings.env" ]; then dk_settings; else export DK_REPOS=""; DK_GH=auto; DK_PUSH_MAIN=1; dk__settings_local; fi
   dk_repos_multi || return 0
   err=$( (dk_repos_check --no-clean) 2>&1 ) || bad "${err#dk: }"
   while read -r n p; do
@@ -170,7 +173,7 @@ cmd_push() {
   not_employee push
   [ $# -eq 1 ] || usage
   check_words "$1"
-  load_repos
+  load_repos; main_allowed
   if multi; then push_all "$1"; return 0; fi
   push_check
   if [ "$n_new" -eq 0 ]; then
@@ -320,7 +323,8 @@ need_github() { # 備好 slug、src、T；做不到就設 why 回非零
   find_slug || { why="只認 github.com 的 remote，${remote:-（沒有 remote）} 不是"; return 1; }
   for c in gh curl; do
     command -v "$c" >/dev/null 2>&1 || continue
-    if [ "$c" = gh ] && ! GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null; then continue; fi
+    if [ "$c" = gh ] && [ "${DK_GH:-auto}" = off ]; then continue; fi
+    if [ "$c" = gh ] && [ "${DK_GH:-auto}" != api ] && ! GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null; then continue; fi
     src=$c; break
   done
   [ -n "$src" ] || { why="沒有可用的查詢工具：gh 沒裝或沒登入，也沒有 curl"; return 1; }
@@ -547,6 +551,7 @@ pr_task() { # 短名 → td、short、tbranch、twt
 pr_open_task() { ! task_closed || bad "任務 $short 已結案"; }
 need_gh() {
   local how="PR 指令要有 gh：安裝見 https://cli.github.com ，裝好跑 gh auth login"
+  case "${DK_GH:-auto}" in api|off) bad "這台主機不能用 PR 指令（settings.local.env 的 DK_GH=\"$DK_GH\"）；換一台可以的主機跑";; esac
   command -v gh >/dev/null 2>&1 || bad "這台沒有 gh。$how"
   GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null || bad "gh 沒有登入 github.com，先跑 gh auth login"
   need_github || bad "$why"
@@ -701,7 +706,7 @@ cmd_pr_merge() {
   not_employee pr-merge
   [ $# -eq 2 ] || usage
   check_words "$2"
-  no_multi_pr; main_checkout; pr_task "$1"; pr_open_task; pr_number; need_gh; git_noninteractive
+  no_multi_pr; main_allowed; main_checkout; pr_task "$1"; pr_open_task; pr_number; need_gh; git_noninteractive
   pr_query || fail 1 "查不到 PR #$pr（$(gh_err)），沒有合併"
   [ "$p_base" = "$branch" ] || fail 3 "PR #$pr 的目標是 $p_base，不是主分支 $branch；沒有合併"
   if [ "$p_state" = MERGED ]; then echo "PR #$pr 已經在 GitHub 上合併，只補本機這一側"

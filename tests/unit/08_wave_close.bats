@@ -361,3 +361,8 @@ hold_panes_lock() {
   echo "$(date +%Y-%m-%dT%H:%M) review 1 verdict a: ok e: ok f: skipped (limit) note: 見 report" >> "$d/process.md"
   run dk-wave-close; [ "$status" -eq 0 ]
 }
+@test "hostlocal: 用本機的測試指令結波 → 跑它，process 記 tests-local" {
+  echo 'DK_TEST_CMD="false"' >> "$DK_ROOT/settings.env"; echo 'DK_TEST_CMD="true"' > "$DK_ROOT/settings.local.env"
+  run dk-wave-close; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *settings.local.env* ]]; grep -q '^[^ ]* tests-local: DK_TEST_CMD$' "$d/process.md"; grep -q ' tests ok (true) ' "$d/process.md"
+}

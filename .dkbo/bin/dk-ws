@@ -153,7 +153,7 @@ busy() { # 產品資料夾 → 在忙什麼（一行）；沒在忙就回非零
 }
 
 # ── 發佈內容 ───────────────────────────────────────────────────────────────────
-is_private() { case "$1" in tasks|tasks/*|decisions.md|settings.env|PROJECT.md|.sessions|.sessions/*) return 0;; esac; return 1; }
+is_private() { case "$1" in tasks|tasks/*|decisions.md|settings.env|settings.local.env|PROJECT.md|.sessions|.sessions/*) return 0;; esac; return 1; }
 bases() { git -C "$1" log --format='%H %s' 2>/dev/null | awk '$2 == "dk-ws" && ($3 == "init:" || $3 == "upgrade:") { print $1 }' || true; }   # 新到舊
 kept_of() { git -C "$1" log -1 --format=%B "$2" | sed -n 's/^保留：//p'; }   # 產品資料夾 基準
 payload() { # DEST — 把發佈內容複製進 DEST
