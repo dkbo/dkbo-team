@@ -1,13 +1,16 @@
 load ../helpers
 setup() { setup_project; }
 teardown() { teardown_project; }
+# beta（x.y.z-beta.N）只升 .dkbo/VERSION：README 的安裝版本與 CHANGELOG 首節留在上一個正式版。
+top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.md" | awk '{print $2}'; }
 
 @test "VERSION is semver and dk-version prints it" {
-  v=$(cat "$DK_ROOT/VERSION"); [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  v=$(cat "$DK_ROOT/VERSION"); [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
   run dk-version; [ "$status" -eq 0 ]; [ "$output" = "dkbo $v" ]
 }
 @test "every dkbo version string in the READMEs matches .dkbo/VERSION" {
   v=$(tr -d '[:space:]' < "$REPO_ROOT/.dkbo/VERSION"); n=0
+  case "$v" in *-beta.*) v=$(top_release);; esac
   for f in README.md README.en.md .dkbo/README.md; do
     found=$(grep -vF herdr "$REPO_ROOT/$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)   # herdr 有自己的版號
     [ -n "$found" ] || { echo "no version string in $f"; false; }
@@ -38,7 +41,8 @@ teardown() { teardown_project; }
 }
 @test "the newest CHANGELOG section matches .dkbo/VERSION" {
   v=$(tr -d '[:space:]' < "$REPO_ROOT/.dkbo/VERSION")
-  top=$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.md" | awk '{print $2}')
+  top=$(top_release)
+  case "$v" in *-beta.*) . "$DK_ROOT/lib/common.sh"; refute dk_release_ge "$top" "$v"; return 0;; esac   # 正式版已出就不該還是 beta
   [ "$top" = "$v" ] || { echo "CHANGELOG top is '$top' but .dkbo/VERSION is '$v'"; false; }
 }
 @test "CHANGELOG 首節列出本版的每一條變更" {

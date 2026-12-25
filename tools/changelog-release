@@ -12,6 +12,9 @@
 # changes/README.md 保留。任何錯誤都是 exit 1，而且在寫任何檔之前就退出。--dry-run 把整份合成後的
 # CHANGELOG 印到 stdout，不寫檔、不刪檔。
 #
+# <版本> 寫 x.y.z-beta.N 是試用版：做同樣的檢查，只把那一節印到 stdout 當 release 說明，不寫檔、不刪小檔——
+# 條目留到正式版才合成。README 的安裝版本也留在上一個正式版，beta 只升 .dkbo/VERSION。
+#
 # 退出碼：0 成功；1 任何錯誤（用法、版本對不上、小檔格式、…）。
 set -euo pipefail
 
@@ -33,7 +36,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$version" ] || die "$USAGE"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "版本要寫成 x.y.z，收到 '$version'"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]] || die "版本要寫成 x.y.z 或 x.y.z-beta.N，收到 '$version'"
+base="${version%%-*}"; beta=0; [ "$base" = "$version" ] || beta=1
 [ "$tests_set" -eq 1 ] || die "缺 --tests <N>（出版後的 bats 總條數）。$USAGE"
 [[ "$tests" =~ ^[0-9]+$ ]] || die "--tests 要是整數，收到 '$tests'"
 [ -n "$rdate" ] || rdate="$(date +%Y-%m-%d)"
@@ -42,9 +46,9 @@ done
 [ -f "$CL" ] || die "找不到 $CL"
 [ -f "$ROOT/.dkbo/VERSION" ] || die "找不到 .dkbo/VERSION"
 cur="$(tr -d '[:space:]' < "$ROOT/.dkbo/VERSION")"
-[ "$cur" = "$version" ] || die ".dkbo/VERSION 是 $cur，不等於要出版的 $version（先升 VERSION 與 README 的 VER=）"
-if grep -qE "^## $(printf '%s' "$version" | sed 's/\./\\./g')( |\$)" "$CL"; then
-  die "CHANGELOG.md 已有 ## $version 節"
+[ "$cur" = "$version" ] || die ".dkbo/VERSION 是 $cur，不等於要出版的 $version（先升 VERSION$([ "$beta" -eq 1 ] || echo " 與 README 的 VER=")）"
+if grep -qE "^## $(printf '%s' "$base" | sed 's/\./\\./g')( |\$)" "$CL"; then
+  die "CHANGELOG.md 已有 ## $base 節"
 fi
 
 trim_blank() { # stdin → 去掉頭尾的空白行（中間原樣）
@@ -100,15 +104,20 @@ while [ "$i" -lt "$nfiles" ]; do
 done
 [ -n "$details" ] || details="無小檔測試明細"
 
+section() {
+  echo "## $version — $rdate"
+  echo
+  [ -z "$entries" ] || printf '%s\n' "$entries"
+  echo "- 測試：$tests bats（+$diff_n；$details）"
+}
+if [ "$beta" -eq 1 ]; then section; exit 0; fi
+
 new="$(mktemp)"
 trap 'rm -f "$new"' EXIT
 {
   awk '/^## / { exit } { print }' "$CL" | trim_blank
   echo
-  echo "## $version — $rdate"
-  echo
-  [ -z "$entries" ] || printf '%s\n' "$entries"
-  echo "- 測試：$tests bats（+$diff_n；$details）"
+  section
   echo
   awk '/^## / { go = 1; skip = ($0 ~ /^## Unreleased/) } go && !skip { print }' "$CL" | trim_blank
 } > "$new"
