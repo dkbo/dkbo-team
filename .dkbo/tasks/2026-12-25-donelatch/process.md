@@ -14,3 +14,12 @@
 2026-12-25T05:14 brief-review verdict p1: 可以開工
 2026-12-25T05:14 ruling: 併入 p1 第 2 輪 Minor 1（AC3 起算點）與 Minor 2（測試閘已在 base 整條跑過，exit 0） — 純補字，reviewer 註明不必再審 — 若錯：無
 2026-12-25T05:14 pane-close donelatch-reviewer-p1
+2026-12-25T05:19 ruling: 人在關卡①決定：照計畫開工、這台只跑測試閘、結案等人且合回工作分支後由它開 PR 到 beta（不用 dk-ship pr）、這台關 Remote Control — 原話「好，照這四點開工」 — 若錯：無
+2026-12-25T05:19 gate1 approved
+2026-12-25T05:19 finish wait
+2026-12-25T05:19 materialize repos main tab w1:t4
+2026-12-25T05:20 handoff run-leader pane w1:p6
+2026-12-25T05:20 wave-open 1 repo main base 75ce729
+2026-12-25T05:20 wave-open 1 base 75ce729 members backend(L)
+2026-12-25T05:20 spawn donelatch-backend (claude L) prompt-failed
+2026-12-25T05:20 model 1 donelatch-backend dev claude L opus/medium
