@@ -12,3 +12,8 @@
 2026-12-25T16:53 brief-review round 2 p1
 2026-12-25T16:53 brief-review verdict p1: 可以開工
 2026-12-25T16:53 pane-close lanes-reviewer-p1
+2026-12-25T16:57 ruling: 拿掉腳本判定「改動大小」，改成領導在關卡①列出修好但沒再複審的必改給人看，改動很大時領導自己再開一輪（只寫規範文字）；中級只審 1 輪、小的說一聲就直接派、測試閘用這次的 18 組、結案等人 — 使用者在關卡①的原話：「好，照這 4 點，拿掉自動判斷後開工」 — 若錯：改動很大而領導沒再開一輪時，只剩人在關卡①看得出來
+2026-12-25T16:57 spawn lanes-reviewer-p2 (claude L) isolated override-kind
+2026-12-25T16:57 model - lanes-reviewer-p2 review claude L opus/medium
+2026-12-25T16:57 brief-review spawned lanes-reviewer-p1(claude) lanes-reviewer-p2(claude)
+2026-12-25T16:57 brief-review round 3 p2
