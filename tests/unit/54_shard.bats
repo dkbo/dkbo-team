@@ -23,3 +23,10 @@ load ../helpers
   fixture_copy_dkbo "$src" "$BATS_TEST_TMPDIR/d"
   [ "$(ls -A "$BATS_TEST_TMPDIR/d/tasks/old")" = brief.md ]
 }
+
+@test "ci.yml 只在 beta 分支跳過整套 bats，而且跳過的是步驟不是 job" {
+  local job
+  job=$(sed -n '/^  test:$/,/^  shellcheck:$/p' "$REPO_ROOT/.github/workflows/ci.yml")
+  [ "$(grep -cE '^ +(- )?if: ' <<< "$job")" = 1 ]
+  grep -qxF "      - if: github.ref != 'refs/heads/beta'" <<< "$job"
+}

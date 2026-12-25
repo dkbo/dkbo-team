@@ -190,7 +190,7 @@ shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/ho
 
 CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，不再往 `## Unreleased` 加），出版時用 `tools/changelog-release <版本> --tests <N>` 合成一個版本節；文件測試放 `25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目。
 
-單元測試與 shellcheck 由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在每次 push 與 PR 上跑（版本字串一致性是其中一個 bats 測試）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
+單元測試與 shellcheck 由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在每次 push 與 PR 上跑（版本字串一致性是其中一個 bats 測試；`beta` 合併後不重跑整套，只跑 shellcheck 與版本測試）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
 
 ## 文件
 

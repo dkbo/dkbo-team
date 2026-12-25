@@ -1,0 +1,2 @@
+- test: 合進 `beta` 之後 CI 不再重跑整套 bats（PR 上已跑過），只跑 shellcheck 與版本測試就出 pre-release；PR、`release/*`、`master` 照跑完整測試。
+- 測試：+1（54_shard 1）
