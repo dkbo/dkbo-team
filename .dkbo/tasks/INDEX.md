@@ -26,4 +26,4 @@
 | 2026-12-24 | 清對話自動恢復與雜務測試關卡 | task | done | merged 11b6235 |
 | 2026-12-24 | 產品資料夾與多倉自動合併 | task | done | merged 33d3692 |
 | 2026-12-25 | BOSS 層 | task | done | merged 146ea06 |
-| 2026-12-25 | 完成通知不漏接 | task | running | — |
+| 2026-12-25 | 完成通知不漏接 | task | done | merged 900d082 |
