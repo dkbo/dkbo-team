@@ -1,4 +1,18 @@
 # shellcheck shell=bash
+# 送首段提示並確認它開始跑。CLI 剛起來時，第一則偶爾會不見：畫面停在空的輸入框、agent 閒著
+# （donelatch 波 1）。這時補送一次；只補一次，還是不行就交給呼叫端照舊報失敗。
+# 只有 idle 才補：working 是已經收到、只是確認得慢；blocked 是停在權限或信任確認，再送一次等於
+# 替人按下去；done 與讀不到狀態時分不出有沒有收到，都不猜。
+# --until working：預設的 --wait 是等「這一輪結束」，第一輪超過逾時就會被誤判成提示沒送到。
+dk_prompt_start() { # AGENT TEXT
+  local st
+  herdr agent prompt "$1" "$2" --wait --until working --timeout 15000 >/dev/null && return 0
+  st=$(herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.agent_status // empty' 2>/dev/null || true)
+  [ "$st" != working ] || return 0
+  [ "$st" = idle ] || return 1
+  echo "dk: $1 沒確認收到首段提示而且閒著，補送一次" >&2
+  herdr agent prompt "$1" "$2" --wait --until working --timeout 15000 >/dev/null
+}
 dk_first_prompt() { # AGENT ROLE TASK_DIR STATE_FILE RESUME BRIEF_FILE REPORT_FILE [UPSTREAM] [HANDOFF] [GROUP] [REPO] [REPO_WT]
   local resume=""; [ "${5:-0}" = 1 ] && resume="你是重新啟動的員工：先讀 $4，從 state 檔續作，不要重做已完成的項目。"
   # 接手與續作是兩件事：續作的人要接著往下做，接手的人要重做，只是不能重走死路。

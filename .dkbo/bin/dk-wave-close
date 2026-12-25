@@ -66,7 +66,7 @@ if [ "$legacy" = 0 ]; then
       t && /^## /{exit}
       t && /^### 紅/{s="r"; next}
       t && /^### 綠/{s="g"; next}
-      t && s!="" && /^[^[:space:]（]/{
+      t && s!="" && (/^[^[:space:]（]/ || /^(    |\t)[[:space:]]*[^[:space:]]/) {   # 縮排 4 格或 tab 是 markdown 的程式碼區塊
         n[s]++
         if (n[s]==1 && $0 ~ /^不適用[:：]/) ok[s]=1   # 沒有測試的波：首行就是豁免宣告（半形／全形冒號都算）
         if (n[s]>=2) ok[s]=1                      # 指令列＋輸出，至少兩行
@@ -220,7 +220,7 @@ else
   # 本波耗時。dk-resume 給的是「還在跑多久」，這一行留下「跑了多久」，dk-timeline 再從
   # process.md 的既有 token 把整張表算出來 —— 三支共用 lib/common.sh 的同一份換算。
   w_open=$(dk_ts_pick "$dir/process.md" wave-open "${n:-}")
-  w_dev=$(dk_ts_pick "$dir/process.md" dev-done wave "${n:-}")
+  w_dev=$(dk_dev_done_at "$dir/process.md" "${n:-}")
   r_spawn=$(dk_ts_pick "$dir/process.md" review "${n:-}" spawned)
   r_verdict=$(dk_ts_pick "$dir/process.md" review "${n:-}" verdict)
   r_skip=$(dk_ts_pick "$dir/process.md" review "${n:-}" "skipped:")

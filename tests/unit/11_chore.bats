@@ -249,6 +249,10 @@ X
   grep -q '| 同步四個文件位置 | chore | done |' "$DK_ROOT/tasks/INDEX.md"
   refute_grep -q '| chore | working |' "$DK_ROOT/tasks/INDEX.md"
 }
+@test "雜務首段提示沒被確認而員工閒著 → 自動補送一次" {
+  HERDR_STUB_FAIL_FIRST="agent prompt" run dk-chore frontend "fix"; [ "$status" -eq 0 ]
+  [ "$(grep -c '^agent prompt chore-frontend-1 ' "$HERDR_STUB_LOG")" = 2 ]
+}
 @test "chore --code keeps the live worker's worktree when the first prompt fails" {
   HERDR_STUB_FAIL="agent prompt" run dk-chore frontend "fix" --code
   [ "$status" -eq 1 ]; [[ "$output" == *"first prompt"* ]]

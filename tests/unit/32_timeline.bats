@@ -51,6 +51,18 @@ use_fixture() { # $1=fixture 短名 $2=任務短名 — 把真 log 放進一個�
   [[ "$output" == *"| 波 2 | 2026-09-20T00:23 | 2026-09-20T00:39 | 16m | 1m | 3m |"* ]]
 }
 
+@test "dk_dev_done_at：取第一次派審查前最後一次交件；沒派審查取最後一次；重開波重算" {
+  p="$BATS_TEST_TMPDIR/p.md"
+  printf '%s\n' '2026-01-01T00:00 wave-open 1 base a' '2026-01-01T00:10 dev-done wave 1 (1: a)' '2026-01-01T00:14 dev-done wave 1 (1: a)' \
+    '2026-01-01T00:14 review 1 spawned x-reviewer-a(claude)' '2026-01-01T00:25 dev-done wave 1 (1: a)' '2026-01-01T00:26 review 1 spawned x-reviewer-b(claude)' > "$p"
+  [ "$(dk_dev_done_at "$p" 1)" = 2026-01-01T00:14 ]
+  sed -i '/ review /d' "$p"; [ "$(dk_dev_done_at "$p" 1)" = 2026-01-01T00:25 ]
+  # 交件前就先派了審查：取派審查之後第一次交件
+  printf '%s\n' '2026-01-01T01:00 wave-open 1 base b' '2026-01-01T01:01 review 1 spawned x-reviewer-a(claude)' '2026-01-01T01:09 dev-done wave 1 (1: a)' '2026-01-01T01:20 dev-done wave 1 (1: a)' '2026-01-01T01:30 dev-done wave 2 (1: a)' >> "$p"
+  [ "$(dk_dev_done_at "$p" 1)" = 2026-01-01T01:09 ]
+  [ -z "$(dk_dev_done_at "$p" 3)" ]
+}
+
 @test "AC7 未結案的任務算到現在並標進行中；缺來源印 —" {
   use_fixture highfix live
   sed -i '/ task-close /d' "$DK_ROOT/tasks/2026-09-19-live/process.md"

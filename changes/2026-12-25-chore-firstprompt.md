@@ -1,0 +1,4 @@
+- fix(spawn): 員工、雜務與領導剛起來時沒收到首段提示而閒著，自動補送一次；停在權限或信任確認、狀態不明時不補送，照舊標 `prompt-failed`。
+- fix(wave-close): 報告「### 紅」「### 綠」的證據寫成縮排程式碼區塊（4 格或 tab）也算，不再退回重寫。
+- fix(timeline): 每波的 dev 時長算到第一次派審查前的交件；之前把等審查與補件的時間也算成 dev。
+- 測試：+9（07_spawn 3、08_wave_close 3、11_chore 1、13_leader 1、32_timeline 1）
