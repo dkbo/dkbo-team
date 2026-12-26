@@ -1,6 +1,6 @@
-status: done
+status: working
 wave: 1
-current: 波 1 審查完成，Important 0、Minor 3
+current: 複看重打包的差異包（證據作廢規則）
 touched: []
 todo: []
 report: state/reviewer-b.report.md
