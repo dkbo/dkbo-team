@@ -17,3 +17,85 @@
 2026-12-26T18:20 level 大
 2026-12-26T18:20 gate1 approved
 2026-12-26T18:20 finish merge
+2026-12-26T18:20 materialize repos main tab w1:t2
+2026-12-26T18:21 handoff run-leader pane w1:p4
+2026-12-26T18:21 wave-open 1 repo main base c6764e3
+2026-12-26T18:21 wave-open 1 base c6764e3 members backend-flow(L) backend-disp(L) backend-docs(M)
+2026-12-26T18:21 ruling: [自主] 全域約束加一行，叫成員讀 brief 的「子代理的事實」與「做法」段 — 切片不含這兩段 — 若錯代價：成員多讀約 50 行
+2026-12-26T18:21 wave-refresh 1 members backend-flow(L) backend-disp(L) backend-docs(M)
+2026-12-26T18:21 spawn subworker-backend-flow (claude L)
+2026-12-26T18:21 model 1 subworker-backend-flow dev claude L opus/medium
+2026-12-26T18:21 spawn subworker-backend-disp (claude L)
+2026-12-26T18:21 model 1 subworker-backend-disp dev claude L opus/medium
+2026-12-26T18:21 spawn subworker-backend-docs (claude M)
+2026-12-26T18:21 model 1 subworker-backend-docs dev claude M sonnet/high
+2026-12-26T18:41 idle subworker-backend-flow 20min
+2026-12-26T18:42 note: [TIMEOUT] backend-flow 是誤報 — 實作完成，背景測試（05、12 等檔）還在跑，等跑完自己交件；不重派、不催
+2026-12-26T18:42 idle subworker-backend-docs 20min
+2026-12-26T18:42 idle subworker-backend-disp 21min
+2026-12-26T18:42 note: [TIMEOUT] backend-disp、backend-docs 都是誤報 — disp 的完整測試閘分四份在背景跑；docs 等兩位 backend 定稿再對照（brief 指定的順序），沒有互等；不重派、不催
+2026-12-26T18:59 note: shellcheck 0.12.0 本機可用（不在 PATH）；領導實跑 37_shellcheck 8 條紅 1 條：dk-wave-open:21 SC2013，已轉 backend-disp。結案前（最後一次結波後）再整份掃一次
+2026-12-26T19:05 idle subworker-backend-docs 20min
+2026-12-26T19:06 ruling: [自主] 兩條既有紅燈不修、不改測試、不拆 rm 保護或 git proxy：12_task_close「沒有 flock」（rm 保護包裝在假 PATH 下 exit 127）、45_ship「pushurl 是同一個倉」（git proxy 403）；結波先不帶 --force 跑，只紅這兩條、其他閘全過才 --force — 領導在基底 c6764e3 各自單獨重現（實測），由 PR 的 CI 驗這兩條 — 若錯代價：這兩條真被改壞要到 CI 才發現；--auto 會因此退回等人
+2026-12-26T19:06 note: [TIMEOUT] backend-docs 第二次仍是等兩位 backend 定稿，誤報；不重派、不催
+2026-12-26T19:19 ruling: [自主] 21_version 的 Claude Code 版號放行清單加 2.1.292，該檔劃給 backend-docs；README 維持寫明最低版本，不改寫法 — AC11 要求文件寫最低版本，該清單本來就是列 Claude Code 版號的（已有 277/281/285） — 若錯代價：多放行一個版號字串，改回一行
+2026-12-26T19:19 wave-refresh 1 members backend-flow(L) backend-disp(L) backend-docs(M)
+2026-12-26T19:20 review-note: backend-flow 報 09 兩條、26 一條、39 三條基底也紅；領導在基底 c6764e3 驗證中，未驗實前不算進可 --force 的清單
+2026-12-26T19:27 idle subworker-backend-disp 20min
+2026-12-26T19:29 ruling: [自主] 補充前一條紅燈裁定：可接受的既有紅燈共六條＝12「沒有 flock」、45「pushurl 是同一個倉」、26「dk-task-close 兩條都收」、39 三條「收掉綁在…」；09 兩條不接受，結波時設 LC_ALL=C.UTF-8 就該綠；清單外任何一條紅都不准 --force — 領導在基底 c6764e3 實測：26 紅 1、39 紅 3，09 不設語系紅 2、設了綠；26 與 39 的根因沒查 — 若錯代價：26、39 若被本任務改得更壞，本機看不出，要靠 CI 與審查
+2026-12-26T19:29 note: [TIMEOUT] backend-disp 誤報 — 補修後重跑受影響的 875 條測試中，跑完即交件；不重派、不催
+2026-12-26T19:39 idle subworker-backend-docs 20min
+2026-12-26T19:40 note: [TIMEOUT] backend-docs 誤報 — 19:30 已對照完兩位 backend 的定稿、報告已起草，19:31 起跑全員定稿後的整套測試（四片），跑完即交件；不重派、不催
+2026-12-26T19:51 dev-done wave 1 (3: backend-flow, backend-disp, backend-docs)
+2026-12-26T19:51 tier 1 heavy lines 767 files 22: 碰到危險類別；危險類別：專案指定路徑（.dkbo/bin/dk-task-close 等 4 個檔）、登入與權限（.dkbo/hooks/dk-guard）、併發與鎖（.dkbo/bin/dk-msg 等 2 個檔）、刪除或覆蓋資料（.dkbo/bin/dk-task-close 等 2 個檔）
+2026-12-26T19:51 spawn subworker-reviewer-a (claude L) isolated override-kind
+2026-12-26T19:51 model 1 subworker-reviewer-a review claude L opus/medium
+2026-12-26T19:51 tab 2 w1:t3 opened
+2026-12-26T19:51 spawn subworker-reviewer-b (claude L) isolated override-kind
+2026-12-26T19:51 model 1 subworker-reviewer-b review claude L opus/medium
+2026-12-26T19:51 review 1 spawned subworker-reviewer-a(claude) subworker-reviewer-b(claude)
+2026-12-26T19:55 minor 1: 拿不到 pane 與 session id 時任務共用 .sessions/none，後開的蓋掉前一個綁定 .dkbo/lib/common.sh:120
+2026-12-26T19:55 minor 1: 主樹警告不記 HEAD，直接 commit 進主樹的檔列不出 .dkbo/lib/workers.sh:165
+2026-12-26T19:55 minor 1: 已交件的 dev 被 --agent 移出名單後，本波不再記 dev-done（未實測） .dkbo/lib/workers.sh:122
+2026-12-26T19:55 minor 1: 訊息寫「開 tab 並交棒」，子代理任務不開 tab .dkbo/bin/dk-wave-open:14
+2026-12-26T19:59 review 1 verdict a: important 1 / b: important 3
+2026-12-26T19:59 ruling: [自主] 波 1 四條 Important 全修；其中「子代理冒充人或領導」在 guard 以 agent_id 擋，AC8、AC10 補條文，dk-session 與 47_session_hook 劃給 backend-flow — 前三條與 dk-session 都由 reviewer 實測重現，授權那條動到只認人親口的底線 — 若錯代價：guard 多擋到合理指令，改名單即可
+2026-12-26T19:59 ruling: [自主] Minor 處理：同檔順手修 7 件；延後 2 件＝dev-done 在 --agent 移出後不再記、dk-pending／dk-ship 在子代理任務仍叫 herdr 或記 undelivered — 前者只影響時間表（reviewer 讀碼、未實測），後者實測只多一行 undelivered，兩檔不在本任務所有權 — 若錯代價：dk-metrics 的送不到多算
+2026-12-26T19:59 minor 1: dk_waiting_qa 不看 .spawn，上一波的 done 會讓叫 qa 的提醒漏掉 .dkbo/lib/workers.sh:147
+2026-12-26T19:59 minor 1: dk-pending 在子代理任務仍叫 herdr notification、answer 記 undelivered .dkbo/bin/dk-pending:65
+2026-12-26T19:59 minor 1: 一位都沒派出時仍說 check herdr .dkbo/bin/dk-brief-review:152
+2026-12-26T19:59 minor 1: 不叫 herdr 的斷言在 no_herdr 之後查，抓不到回歸 tests/unit/07_spawn.bats:535
+2026-12-26T19:59 minor 1: --run 收下 --kind/--model/--effort 不用也不提示 .dkbo/bin/dk-leader:120
+2026-12-26T19:59 rework 1 backend-flow important
+2026-12-26T19:59 rework 1 backend-flow minor
+2026-12-26T19:59 rework 1 backend-disp important
+2026-12-26T19:59 rework 1 backend-disp minor
+2026-12-26T19:59 wave-refresh 1 members backend-flow(L) backend-disp(L) backend-docs(M)
+2026-12-26T20:07 ruling: [自主] guard 擋子代理的名單補 dk-review、dk-brief-review；dk-process 不擋 — 前兩支內部就是派人，與已擋的 dk-spawn 同類；dk-process 多窗格員工也能跑，模式間一致 — 若錯代價：子代理仍能寫 process 行，與多窗格現況相同
+2026-12-26T20:07 wave-refresh 1 members backend-flow(L) backend-disp(L) backend-docs(M)
+2026-12-26T20:13 dev-done wave 1 (3: backend-flow, backend-disp, backend-docs)
+2026-12-26T20:17 minor 1: sub_clear 會無聲刪掉半成品 worktree 裡被 gitignore 的檔（實測） .dkbo/bin/dk-leader:142
+2026-12-26T20:17 minor 1: sub_clear 不核對 worktree 是不是 dk/<短名> 分支，可能收到人自己的（實測） .dkbo/bin/dk-leader:142
+2026-12-26T20:17 minor 1: 依賴鉤子留下的常駐程式會一直拿著 --run 的鎖（實測） .dkbo/bin/dk-leader:180
+2026-12-26T20:17 minor 1: nice、setsid、前置重導向等寫法 guard 擋不到（實測） .dkbo/hooks/dk-guard:172
+2026-12-26T20:17 ruling: [自主] guard 名單改成「bin/ 每一支 dk-* 都必須分類為擋或放行」並用測試守住，補 dk-boss、dk-ws、dk-verify、dk-chore、dk-chore-close；仍由 backend-disp 改，不換人 — 漏的是返工單列的名單（領導的疏漏），不是同一個 bug 修不好；逐支補名單已漏兩次 — 若錯代價：日後新增腳本要多分類一次
+2026-12-26T20:20 review 1 verdict a: ok / b: important 1
+2026-12-26T20:20 rework 1 none important
+2026-12-26T20:20 rework 1 backend-disp minor
+2026-12-26T20:20 rework 1 backend-flow minor
+2026-12-26T20:20 minor 1: 文件寫 TaskStop 停子代理，依據只有工具說明、未實測；波 2 驗 .dkbo/SUBAGENTS.md:84
+2026-12-26T20:20 wave-refresh 1 members backend-flow(L) backend-disp(L) backend-docs(M)
+2026-12-26T20:31 note: 第 3 輪複看只派 reviewer-b（未結的 Important 是它提的，增量由它整份看）；reviewer-a 第 2 輪已是 ok
+2026-12-26T20:31 dev-done wave 1 (3: backend-flow, backend-disp, backend-docs)
+2026-12-26T20:32 review 1 verdict a: ok / b: important 1
+2026-12-26T20:32 rework 1 backend-flow important
+2026-12-26T20:32 minor 1: here-string（<<<）被當成 heredoc，後面幾行都不檢查；基底就有、多窗格也一樣 .dkbo/hooks/dk-guard:498
+2026-12-26T20:32 ruling: [自主] 第 3 輪這條仍由 backend-flow 修、不換人 — 是上一輪改名帶進的新問題，不是同一個 bug 沒修好，成因與修法都明確 — 若錯代價：再多一輪
+2026-12-26T20:32 ruling: [自主] guard 的 here-string 漏判本任務不修、記 BACKLOG — 基底就有（reviewer 實測），改它會動到「多窗格判定不變」的約束 — 若錯代價：兩種模式的員工都可能用這種寫法繞過，與現況相同
+2026-12-26T20:35 dev-done wave 1 (3: backend-flow, backend-disp, backend-docs)
+2026-12-26T20:36 review 1 verdict a: ok / b: ok
+2026-12-26T20:36 minor 1: sub_clear 在 worktree 不在時只比登記路徑、不看分支，極端情況會丟 index（實測） .dkbo/bin/dk-leader:172
+2026-12-26T20:36 ruling: [自主] 上面這條不修、記 BACKLOG — 要三件事湊在一起，檔案與分支都不會丟（reviewer 實測），reviewer 也建議不再返工 — 若錯代價：極少數人要重新 git add 一次
+2026-12-26T20:36 ruling: [自主] 改前一條結波裁定的做法：先用同一條測試指令分四份並行跑（同環境清洗、整套 2000 多條一條不少），紅的剛好是那六條才跑 dk-wave-close --force；它自己還會單線再跑一次整套，跑完再核對一次 — 不帶 --force 必被六條擋下，等於白跑一次整套 — 若錯代價：多等一次並行測試的時間
+2026-12-26T20:55 note: 結波前並行整套：2088 條、紅 6 條，與裁定清單逐條相同（12、26、45 各一、39 三條）；另有 1 條通過的行被 stderr 擠在同一行，已核對。60 檔所有權全數有主、與審查版相同
+2026-12-26T20:55 review-covered 1
