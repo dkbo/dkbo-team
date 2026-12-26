@@ -208,6 +208,23 @@ for w in $(printf '%s\n' "$waves" | cut -d'|' -f1 | grep -E '^[0-9]+$' | sort -u
   done
 done
 
+# ── 流程級別（標頭「級別：」；沒有這一行＝舊 brief，這段與驗收標準的檢查方法都不查）
+levelled=0
+if level=$(dk_brief_level "$brief"); then
+  levelled=1
+  case "$level" in 中|大|"中（人指定）"|"大（人指定）") ;;
+    *) fail 級別 "值須為 中、大、中（人指定）、大（人指定）四者之一，得到 '$level'";; esac
+  over=""; case "$level" in 中) over=fail;; "中（人指定）") over=warn;; esac   # 人指定的只提醒
+  if [ -n "$over" ]; then
+    n=$(printf '%s\n' "$waves" | cut -d'|' -f1 | sort -u | grep -c . || true)
+    [ "$n" -le 1 ] || "$over" 級別 "中 只能 1 波（波次表有 $n 波）；改成 大"
+    n=$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[3]}' | sort -u | grep -c . || true)
+    [ "$n" -le 3 ] || "$over" 級別 "中 最多 3 位成員（波次表的成員有 $n 位）；改成 大"
+    n=$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'c[5]=="L" {print c[3]}' | tr '\n' ' ')
+    [ -z "$n" ] || "$over" 級別 "中 不能有難度 L 的工作（${n% }）；改成 大"
+  fi
+fi
+
 # ── 全域約束（0.9.0 新增）
 # 判別器是「段落存不存在」：不存在＝0.9.0 之前建立的 brief，升級後不該把進行中的任務卡死；
 # 存在但沒填＝新範本產出來的，那是真的漏填。同一招 0.8.0 在 request.md 的空殼 sentinel 用過。
@@ -219,6 +236,16 @@ fi
 
 # ── 驗收與契約
 [ -n "$(dk_brief_acceptance "$brief")" ] || fail 驗收標準 "至少一條 '- [ ] …'"
+if [ "$levelled" = 1 ]; then   # 有級別行的 brief：每條 AC 的同一行要寫得出怎麼檢查
+  i=0
+  while IFS= read -r ac; do
+    [ -n "$ac" ] || continue
+    i=$((i+1)); how=""
+    case "$ac" in *檢查：*) how="${ac##*檢查：}";; esac   # 取最後一個：內文可能也提到這三個字
+    how="${how//[[:space:]]/}"; how="${how//　/}"
+    case "$how" in ""|"）"*|")"*) fail "驗收標準 第 $i 條" "同一行要有「（檢查：<怎麼看過或不過>）」";; esac
+  done <<< "$(dk_brief_acceptance "$brief")"
+fi
 ct=$(dk_brief_section "$brief" "## 共用契約")
 if [ -z "$(printf '%s\n' "$ct" | grep -v '^（' | grep -v '^[[:space:]]*$' || true)" ]; then
   fail 共用契約 "段落為空（無契約請保留表頭；舊格式請寫「無」）"

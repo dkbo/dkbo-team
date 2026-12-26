@@ -414,3 +414,102 @@ prompt_of() { grep "^agent prompt login-reviewer-$1 " "$HERDR_STUB_LOG"; }
   run dk-brief-review --kinds codex; [ "$status" -eq 0 ]
   [[ "$(prompt_of p3)" == *"報告檔是 $d/state/reviewer-p3.r2.report.md（"* ]]
 }
+
+# ---- lanes：流程級別（快照 AC4、窄版複查 AC5、審查切片的級別句 AC8）----------------------------
+lv() { # 級別值 — brief 加上級別行、每條驗收標準補檢查方法、只留第 1 波（中的數量條件才過得了 dk-brief-check）
+  sed -i "s/^分支：.*/&\n級別：$1   （說明）/; s/^- \[ \] .*/&（檢查：跑測試）/; /^| 2 | 實作/d" "$d/brief.md"
+}
+snap() { echo "$d/briefs/brief.r$1.md"; }
+narrow() { grep -q '只複查改過的地方' "$1"; }
+full() { grep -q '從頭讀' "$1" && refute narrow "$1"; }
+@test "lanes AC4: 第 1、2 輪各存一份該輪讀的 brief；輪內補派不覆寫" {
+  have_request; cp "$d/brief.md" v1; dk-brief-review --kinds claude >/dev/null; cmp v1 "$(snap 1)"
+  echo '補派前改了一句' >> "$d/brief.md"
+  dk-brief-review --kinds agy >/dev/null; cmp v1 "$(snap 1)"
+  rep p1 1 '要改 1 處'; rep p2 1 '可以開工'; bl "verdict p1: 要改 1 處 / p2: 可以開工"
+  echo '第 2 輪的內容' >> "$d/brief.md"; cp "$d/brief.md" v2
+  dk-brief-review --recheck >/dev/null 2>&1; cmp v2 "$(snap 2)"; cmp v1 "$(snap 1)"
+}
+@test "lanes AC4: 派工失敗（沒有 round 行）後改過 brief 再跑，快照更新" {
+  have_request; HERDR_STUB_FAIL="agent start" run dk-brief-review; [ "$status" -eq 1 ]
+  refute_grep ' brief-review round' "$d/process.md"
+  echo '失敗後改的' >> "$d/brief.md"; dk-brief-review --kinds claude >/dev/null; cmp "$d/brief.md" "$(snap 1)"
+  rep p1 1 '要改 1 處'; bl "verdict p1: 要改 1 處"
+  HERDR_STUB_MISSING="login-reviewer-p1 $(pane_of p1)" run dk-brief-review --recheck; [ "$status" -eq 1 ]
+  echo '第 2 輪送不出之後改的' >> "$d/brief.md"; dk-brief-review --recheck >/dev/null 2>&1; cmp "$d/brief.md" "$(snap 2)"
+}
+@test "lanes AC5: 續看的人第 2 輪拿到窄版：diff 在切片裡、列出前一輪報告、diff 裡的 {{…}} 不被換掉" {
+  lv 大; round1 claude
+  sed -i 's/空密碼回 400/空密碼回 422 {{REPORT}} {{DIFF}} a\&b/' "$d/brief.md"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]
+  s="$d/briefs/reviewer-p1.r2.md"; narrow "$s"; refute_grep '從頭讀' "$s"
+  grep -qF -- '-- [ ] POST /login 空密碼回 400（檢查：跑測試）' "$s"
+  grep -qF -- '+- [ ] POST /login 空密碼回 422 {{REPORT}} {{DIFF}} a&b（檢查：跑測試）' "$s"
+  grep -qF "$d/state/reviewer-p1.report.md" "$s"; grep -qF "$d/state/reviewer-p1.r2.report.md" "$s"
+  grep -qF "$d/brief.md" "$s"; grep -qF "$d/request.md" "$s"
+}
+@test "review b-I2: 窄版切片也附級別那一句，標的是現在的級別" {
+  lv 大; round1 claude; sed -i 's/^級別：.*/級別：中/' "$d/brief.md"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]
+  s="$d/briefs/reviewer-p1.r2.md"; narrow "$s"; [ "$(grep -c '^流程級別.*這份標的是 `中`.*算必改' "$s")" -eq 1 ]
+}
+@test "review b-I1: 佇列目錄已移除、.task.env 有佇列記號 → 整份重讀" {
+  lv 大; round1 claude; echo 'DK_QUEUED="1"' >> "$d/.task.env"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p1.r2.md"
+}
+@test "lanes AC5: 窄版範本的報告格式段（含結論）與第 1 輪範本逐字相同，並要求逐條核對" {
+  t="$DK_ROOT/templates/brief-reviewer-diff.md"
+  fmt() { sed -n '/^## 需求覆蓋$/,/^一行，只能是/p' "$1"; }
+  [ -n "$(fmt "$t")" ]; diff <(fmt "$DK_ROOT/templates/brief-reviewer-plan.md") <(fmt "$t")
+  grep -q '引用到' "$t"; grep -q '逐條核對' "$t"; grep -qF '[DONE] brief-review r{{ROUND}}' "$t"
+}
+@test "lanes AC5: 替補拿整份重讀的切片" {
+  lv 大; round1 claude; close_pane p1
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p2.md"; full "$d/briefs/reviewer-p2.r2.md"
+}
+@test "lanes AC5: 第 1 輪沒交過結論的人續看 → 整份重讀，交過的人照拿窄版" {
+  lv 大; round1 "claude codex"; rm "$d/state/reviewer-p2.report.md"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]
+  narrow "$d/briefs/reviewer-p1.r2.md"; full "$d/briefs/reviewer-p2.r2.md"
+}
+@test "lanes AC5: 已有 2 個有效輪 → 整份重讀" {
+  lv 大; round1 claude; dk-brief-review --recheck >/dev/null 2>&1; rep p1 2 '要改 1 處'; bl "verdict p1: 要改 1 處"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p1.r3.md"
+}
+@test "lanes AC5: 第 1 輪全員 skipped → 整份重讀" {
+  lv 大; have_request; dk-brief-review --kinds claude >/dev/null; bl "verdict p1: skipped (逾時)"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p1.r2.md"
+}
+@test "lanes AC5: 佇列任務 → 整份重讀" {
+  lv 大; round1 claude; mkdir -p "$DK_ROOT/.sessions/queue/login"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p1.r2.md"
+}
+@test "lanes AC5: 沒有級別行 → 整份重讀" {
+  round1 claude; [ -f "$(snap 1)" ]
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p1.r2.md"
+}
+@test "lanes AC5: 快照不在 → 整份重讀" {
+  lv 大; round1 claude; rm "$(snap 1)"
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]; full "$d/briefs/reviewer-p1.r2.md"
+}
+level_line() { # 切片比範本多出來的內容（只准多、不准少）
+  ( . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/brief.sh"
+    dk_render "$DK_ROOT/templates/brief-reviewer-plan.md" "DISPLAY=使用者登入" "REQUEST=$d/request.md" \
+      "BRIEF=$d/brief.md" "CONSTRAINTS=$(dk_brief_constraints "$d/brief.md")" "REPORT=$d/state/reviewer-p1.report.md" ) > plain.md
+  diff plain.md "$d/briefs/reviewer-p1.md" > slice.diff || true
+  refute_grep '^<' slice.diff; grep '^> .' slice.diff
+}
+@test "lanes AC8: 級別：中 → 第 1 輪切片多一句：該是大卻標中算必改、檢查方法沒有分界算必改" {
+  lv 中; have_request; dk-brief-review --kinds claude >/dev/null
+  l=$(level_line); [ "$(printf '%s\n' "$l" | wc -l)" -eq 1 ]
+  for w in '`中`' dk-tier DK_RISK_PATHS 時序 安全閘 合併 範圍大 必改 檢查方法; do [[ "$l" == *"$w"* ]] || { echo "缺 $w"; false; }; done
+  [ "$(grep -nF "$(printf '%s' "$l" | cut -c3-)" "$d/briefs/reviewer-p1.md" | cut -d: -f1)" -lt "$(grep -n '^## 報告寫到' "$d/briefs/reviewer-p1.md" | cut -d: -f1)" ]
+}
+@test "lanes AC8: 級別：中（人指定）→ 那一句寫明只進 Minor" {
+  lv '中（人指定）'; have_request; dk-brief-review --kinds claude >/dev/null
+  l=$(level_line); [[ "$l" == *'這份標的是 `中（人指定）`'* ]]; [[ "$l" == *'`中（人指定）` 只寫進 Minor'* ]]
+}
+@test "lanes AC8: 沒有級別行 → 第 1 輪切片沒有這一句" {
+  have_request; dk-brief-review --kinds claude >/dev/null
+  run level_line; [ -z "$output" ]; refute_grep '流程級別' "$d/briefs/reviewer-p1.md"
+}
