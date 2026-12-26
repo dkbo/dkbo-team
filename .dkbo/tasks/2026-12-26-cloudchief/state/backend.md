@@ -1,9 +1,14 @@
-status: working
+status: done
 wave: 1
-current: 讀完現有程式，先寫 AC1–AC6 的失敗測試
-touched: []
-todo:
-  - 紅→綠（18_wave_open.bats）
-  - README／BACKLOG／changes 小檔
-  - 測試閘、shellcheck、report
+current: review 返工 3 項改完，測試閘 exit 0
+touched:
+  - .dkbo/bin/dk-wave-open
+  - .dkbo/lib/brief.sh
+  - .dkbo/templates/brief-member.md
+  - .dkbo/templates/brief.md
+  - .dkbo/README.md
+  - .dkbo/tasks/BACKLOG.md
+  - tests/unit/18_wave_open.bats
+  - changes/2026-12-26-cloudchief.md
+todo: []
 report: state/backend.report.md

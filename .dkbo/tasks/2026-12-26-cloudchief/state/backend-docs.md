@@ -1,9 +1,11 @@
-status: working
+status: done
 wave: 1
-current: 讀現有 README 與文件測試
-touched: []
-todo:
-  - 25_docs_cloudchief.bats（先紅）
-  - .dkbo/CLOUD.md、README.md、README.en.md
-  - 驗 setup script、跑測試閘、report、通知 backend 條數
+current: 返工 6 項改完，測試閘 exit 0
+touched:
+  - .dkbo/CLOUD.md
+  - README.md
+  - README.en.md
+  - tests/unit/25_docs_cloudchief.bats
+todo: []
 report: state/backend-docs.report.md
+notes: 25_docs_cloudchief 現在 10 條（backend 要改 changes 測試行）
