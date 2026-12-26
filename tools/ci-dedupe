@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# tools/ci-dedupe — 同一個 git tree 的整套 bats 已經跑過了沒，由 ci.yml 的 test job 呼叫。
+# 往 $GITHUB_OUTPUT 寫一行 suite=skip 或 suite=full，理由印在 log。不帶參數；永遠 exit 0。
+#
+# 只有兩種情況會查，其他一律 full、不查詢：
+#   push 到 master             同一個 tree 有「有效證據」→ skip
+#   release/*、hotfix/* 到 master 的 PR（本倉的分支，且合併結果的 tree 等於分支的 tree）
+#                              分支那次正在排隊或進行，或有「有效證據」→ skip
+# 有效證據：本倉 ci.yml 的一次 run，事件是 push 或 workflow_dispatch、整次成功、commit 的 tree 相同，
+# 而且每一份 bats 都有「整套真的跑完且全綠」的記號步驟（精簡版與被跳過的沒有）。
+# 同一個 tree 有一次一樣新或更新的失敗，證據就作廢；較舊的失敗、之後綠了，不影響。
+# 不收 pull_request 的 run：它測的是合併後的 tree，API 給的卻是分支 commit 的 tree。
+# 查不到、查詢失敗、逾時、回應看不懂都是 full：多跑一次沒關係，沒跑過卻跳過不行。
+#
+# 環境：GitHub 給的 GITHUB_*，加上 ci.yml 給的 SHARD、HEAD_REPO、HEAD_SHA、GH_TOKEN。分支名是別人可控的字串，只拿來比對。
+set -uo pipefail
+# 與 ci.yml 的步驟名稱逐字相同，57_ci_dedupe.bats 會比對
+MARK='整套 bats 跑完且全綠'
+SECS=${CI_DEDUPE_TIMEOUT:-15}   # 每次查詢的秒數；乘上次數要小於 ci.yml 給這個步驟的 2 分鐘
+MAX_CALLS=6
+calls=0
+REPO=${GITHUB_REPOSITORY:-}
+
+answer() { echo "suite=$1" >> "${GITHUB_OUTPUT:-/dev/stdout}"; exit 0; }   # 最後才寫：中途死掉就沒有輸出，ci.yml 當作 full
+full() { echo "不跳過：$1"; answer full; }
+skip() { echo "::notice::這一份跳過整套 bats：$1 $(url "$2")"; answer skip; }
+
+url() { echo "${GITHUB_SERVER_URL:-https://github.com}/$REPO/actions/runs/$1"; }
+
+BODY=''
+get() { # <路徑>：查一次，回應放 BODY
+  [ "$calls" -lt "$MAX_CALLS" ] || full "要查的紀錄太多，查了 $calls 次還沒找到"
+  calls=$((calls + 1))
+  BODY=$(timeout -k 1 "$SECS" gh api "repos/$REPO/actions/$1") || full "查詢失敗或逾時（$1）"
+}
+pick() { # <jq 參數…>：從 BODY 取值，放 OUT
+  OUT=$(jq -r "$@" <<< "$BODY") || full "查詢失敗，回應看不懂"
+}
+# 本倉 ci.yml 由分支推送或手動執行的 run
+# shellcheck disable=SC2016  # $repo 是 jq 的變數
+OURS='def branch_run: .path == ".github/workflows/ci.yml" and (.event == "push" or .event == "workflow_dispatch");
+  def ours: branch_run and .head_repository.full_name == $repo;
+  def runs: if (.workflow_runs | type) == "array" then .workflow_runs[] else error("no workflow_runs") end;
+  def id: if (.id | type) == "number" then .id else error("no id") end;
+  def started: if (.run_started_at | type) == "string" and (.run_started_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")) then .run_started_at else error("no time") end;'
+
+running() { # 分支那次正在排隊或進行就 skip
+  get "workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100"
+  [ -n "$BODY" ] || full "查詢失敗，回應是空的"
+  # shellcheck disable=SC2016  # $repo 等是 jq 的變數
+  pick --arg repo "$REPO" --arg sha "$HEAD_SHA" --arg b "$GITHUB_HEAD_REF" "$OURS"'
+    first(runs | select(ours and .head_sha == $sha and .head_branch == $b)
+      | select(.status as $s | ["queued", "in_progress", "pending", "waiting", "requested"] | index([$s]) != null) | id)'
+  [ -z "$OUT" ] || skip "同一個 commit 在分支那次正在跑，合併前要看它也綠：" "$OUT"
+}
+
+proven() { # 同一個 tree 有有效證據就 skip
+  local t id ids seen bad='' at=''
+  get "workflows/ci.yml/runs?status=success&per_page=100"
+  [ -n "$BODY" ] || full "查詢失敗，回應是空的"
+  # shellcheck disable=SC2016
+  pick --arg repo "$REPO" --arg tree "$TREE" "$OURS"'
+    runs | select(ours and .status == "completed" and .conclusion == "success" and .head_commit.tree_id == $tree) | "\(started) \(id)"'
+  seen=$OUT
+  [ -n "$seen" ] || full "找不到同一個 tree（$TREE）成功的紀錄"
+  # 最新的一次失敗；欄位不齊就不知道算不算，當作查詢失敗。PR 的 run 先濾掉：fork 刪掉後它的 repo 本來就是 null
+  get "workflows/ci.yml/runs?status=failure&per_page=100"
+  [ -n "$BODY" ] || full "查詢失敗，回應是空的"
+  # shellcheck disable=SC2016
+  pick --arg repo "$REPO" --arg tree "$TREE" "$OURS"'
+    [runs | if (.path | type) == "string" and (.event | type) == "string" then . else error("no path or event") end | select(branch_run)
+      | if (.head_repository.full_name | type) == "string" then . else error("no repo") end | select(ours)
+      | if (.head_commit.tree_id | type) == "string" then . else error("no tree") end | select(.head_commit.tree_id == $tree) | "\(started) \(id)"] | max // empty'
+  [ -z "$OUT" ] || { at=${OUT% *}; bad=${OUT#* }; }
+  ids=''
+  while read -r t id; do [[ "$t" > "$at" ]] && ids="$ids $id"; done <<< "$seen"
+  [ -n "$ids" ] || full "同一個 tree 後來有一次失敗，之前的紀錄不算：$(url "$bad")"
+  for id in $ids; do
+    get "runs/$id/jobs?per_page=100"
+    [ -n "$BODY" ] || full "查詢失敗，回應是空的"
+    # shellcheck disable=SC2016
+    pick --arg mark "$MARK" --argjson n "$N" '
+      def good: .status == "completed" and .conclusion == "success" and any(.steps[]; .name == $mark and .conclusion == "success");
+      if (.jobs | type) == "array" then . else error("no jobs") end
+      | .jobs as $jobs
+      | all(range(1; $n + 1); . as $i | [$jobs[] | select(.name == "bats (\($i)/\($n))")] | length > 0 and all(.[]; good))'
+    [ "$OUT" != true ] || skip "同一個 tree 已經整套通過：" "$id"
+  done
+  full "同一個 tree 有成功的紀錄，但沒有一次是 $N 份都帶整套通過的記號"
+}
+
+TREE=$(git rev-parse -q --verify 'HEAD^{tree}') || full "讀不到目前的 tree"
+[ -n "$REPO" ] || full "沒有 GITHUB_REPOSITORY"
+[[ "${SHARD:-}" =~ ^[0-9]+/([1-9][0-9]?)$ ]] || full "SHARD 不是 I/N：${SHARD:-}"
+N=${BASH_REMATCH[1]}
+
+case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}" in
+  push:refs/heads/master) proven;;
+  pull_request:*)
+    [ "${GITHUB_BASE_REF:-}" = master ] || full "不是到 master 的 PR，不查紀錄（要跑什麼看下一步）"
+    [ "${HEAD_REPO:-}" = "$REPO" ] || full "PR 來自 fork"
+    case "${GITHUB_HEAD_REF:-}" in release/*|hotfix/*) ;; *) full "來源不是 release/* 或 hotfix/*";; esac
+    [[ "${HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || full "沒有 PR 的 head sha"
+    head_tree=$(git rev-parse -q --verify "$HEAD_SHA^{tree}") || full "讀不到分支的 tree"
+    [ "$head_tree" = "$TREE" ] || full "合併結果與分支的內容不同（master 比分支新）"
+    running
+    proven;;
+esac
+full "這種觸發不查紀錄（要跑什麼看下一步）"

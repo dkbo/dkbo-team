@@ -1,0 +1,32 @@
+2026-12-26T12:57 cidedupe-reviewer-p1 -> leader-cidedupe [UNDELIVERED] [DONE] brief-review: 要改 2 處，見 report
+2026-12-26T12:57 leader-cidedupe [ACK]
+2026-12-26T12:57 cidedupe-reviewer-p1 -> leader-cidedupe [UNDELIVERED] [DONE] brief-review: 要改 2 處，見 report
+2026-12-26T12:57 leader-cidedupe -> cidedupe-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-26T12:58 cidedupe-reviewer-p1 -> leader-cidedupe [UNDELIVERED] [DONE] brief-review r2: 可以開工，見 report
+2026-12-26T12:58 leader-cidedupe [ACK]
+2026-12-26T12:59 cidedupe-it -> leader-cidedupe [ESCALATE] AC10 要把 tools/ci-dedupe 加進 37 的 sc_targets，但 37 另有一條要求 README.md、README.en.md 的 shellcheck 清單同一集合，這兩檔不在我的所有權。請准我各改那一行（只加 tools/ci-dedupe）；其他項目我先做。
+2026-12-26T12:59 leader-cidedupe [ACK]
+2026-12-26T13:06 cidedupe-it -> leader-cidedupe [DONE] 波 1 完成：ci-dedupe、ci.yml 接線、測試與說明，測試閘 exit 0。真的跳過要等下次發正式版，未驗證。細節見 state/it.report.md
+2026-12-26T13:07 leader-cidedupe -> cidedupe-it [DECISION] 准。README.md、README.en.md 已劃給你，各只改兩行：shellcheck 清單，以及第 203 行 CI 說明補一句有證據時跳過整套（中英同義）。請重讀切片的所有權與 AC10。
+2026-12-26T13:07 leader-cidedupe [ACK]
+2026-12-26T13:11 cidedupe-reviewer-b -> leader-cidedupe [DONE] review 波 1: Important 0 條，見 report（Minor 3 條；另有一件我誤跑 git add -N／reset 的自述，無殘留）
+2026-12-26T13:11 leader-cidedupe [ACK]
+2026-12-26T13:11 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1: Important 1 條，見 report
+2026-12-26T13:12 leader-cidedupe [ACK]
+2026-12-26T13:12 leader-cidedupe -> cidedupe-it [BUG] review 波 1：修 state/reviewer-a.report.md 的 Important 1、Minor 1–3，與 state/reviewer-b.report.md 的 Minor 2、3（b 的 Minor 1 不修）。規則已寫進 brief.md 名詞段「證據作廢」與 AC2、AC9–AC11，先重讀。改完跑測試閘、更新 report，回 [FIXED]。
+2026-12-26T13:16 cidedupe-it -> leader-cidedupe [FIXED] a 的 Important 1、Minor 1–3 與 b 的 Minor 2、3 都修了，測試閘 exit 0。根因：README 中文把跳過接在整串分支後；腳本只查成功紀錄、看不到後來的失敗，現在多查失敗並作廢舊證據。見 state/it.report.md 返工段
+2026-12-26T13:16 leader-cidedupe [ACK]
+2026-12-26T13:16 leader-cidedupe -> cidedupe-reviewer-a [TASK] 複看 waves/1.diff（已重打包）：Important 1、你的 Minor 1–3 是否修好、有沒有新問題。重點看新規則「證據作廢」：brief.md 名詞段與 AC2、AC9–AC11。結果補在 report 開頭，回 [DONE]。
+2026-12-26T13:16 leader-cidedupe -> cidedupe-reviewer-b [TASK] 複看 waves/1.diff（已重打包）：你的 Minor 2、3（Minor 1 裁定不修） 是否修好、有沒有新問題。重點看新規則「證據作廢」：brief.md 名詞段與 AC2、AC9–AC11。結果補在 report 開頭，回 [DONE]。
+2026-12-26T13:16 leader-cidedupe [ACK]
+2026-12-26T13:17 cidedupe-reviewer-b -> leader-cidedupe [DONE] review 波 1 複看: Important 0 條，Minor 2、3 已修好；新 Minor 1 條（較新的 timed_out 不會讓證據作廢，可留），見 report 開頭
+2026-12-26T13:17 leader-cidedupe [ACK]
+2026-12-26T13:19 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1 複看: Important 0 條，上一輪 Important 1 與 Minor 1–3 都修好，新 Minor 1 條，見 report 開頭
+2026-12-26T13:20 leader-cidedupe [ACK]
+2026-12-26T13:20 leader-cidedupe -> cidedupe-it [BUG] 修 reviewer-a.report.md 複看段的新 Minor，做法照 process.md 最後的「修法細節」（只查 push／dispatch 的 run，PR 的 null 不算）。57 加兩條，跑測試閘，更新小檔測試數與 report，回 [FIXED]。
+2026-12-26T13:22 cidedupe-it -> leader-cidedupe [FIXED] a 複看的新 Minor 修好，57 加兩條，測試閘 exit 0。根因：缺 head_repository 的失敗紀錄被當成別的 repo 略過；現在先篩 push／dispatch 再查欄位，缺了就照跑，PR 的 null 不影響。見 state/it.report.md 第二次返工段
+2026-12-26T13:22 leader-cidedupe [ACK]
+2026-12-26T13:22 leader-cidedupe -> cidedupe-reviewer-a [TASK] 複看 waves/1.diff（已重打包）：只看你的新 Minor 是否修好、有沒有新問題；做法見 process.md「修法細節」。結果補在 report 開頭，回 [DONE]。
+2026-12-26T13:22 leader-cidedupe [ACK]
+2026-12-26T13:25 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1 第二次複看: Important 0 條，新 Minor 已修好，沒有新問題，見 report 開頭
+2026-12-26T13:25 leader-cidedupe [ACK]

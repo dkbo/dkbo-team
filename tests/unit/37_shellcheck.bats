@@ -9,7 +9,7 @@ need_shellcheck() {
 # 檔案集合只寫這一處（同全域約束那一行）。相對 REPO_ROOT 展開；沒命中的 glob 會原樣留下，
 # 由 sc_run 交給 shellcheck 報「不存在」—— 不會靜悄悄少掃一類檔。
 sc_targets() {
-  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh )
+  ( cd "$REPO_ROOT" && printf '%s\n' .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh )
 }
 # ②③ 共用的呼叫：零警告回 0，否則回非零並把 shellcheck 原文印出來（bats 失敗時會顯示）。
 sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
@@ -36,6 +36,7 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
   grep -qx '.dkbo/hooks/dk-session' <<< "$t"
   grep -qx '.dkbo/lib/boss-seat.sh' <<< "$t"; grep -qx '.dkbo/bin/dk-boss' <<< "$t"
   echo "$t" | grep -qx 'tools/changelog-release'
+  grep -qx 'tools/ci-dedupe' <<< "$t"
   echo "$t" | grep -qx 'tests/run.sh'
 }
 
@@ -75,8 +76,13 @@ sc_run() { # FILE…（相對 REPO_ROOT 或絕對路徑）
 
 # ci.yml 的 test job：失敗時把紅掉的測試名稱印成公開註記（未登入也看得到）。下面三條把那個步驟的腳本取出來實跑。
 ci_test_job() { sed -n '/^  test:$/,/^  shellcheck:$/p' "$REPO_ROOT/.github/workflows/ci.yml"; }
+# test job 有好幾個步驟，只取跑測試的那一個（id: bats）；它的內容必須真的是 tests/run.sh，且整個 job 只有它在跑。
+ci_bats_step() {
+  [ "$(ci_test_job | grep -vE '^ *#' | grep -c 'tests/run\.sh')" -eq 1 ] || { echo "test job 要剛好一處跑 tests/run.sh" >&2; return 1; }
+  ci_test_job | awk '/^      - / { on = ($0 == "      - id: bats") } on' | grep -vE '^      #'
+}
 ci_test_script() {
-  ci_test_job | awk '
+  ci_bats_step | awk '
     /^      (- |  )run: \|$/ { blk = 1; next }
     /^      (- |  )run: / { sub(/^      (- |  )run: /, ""); print; next }
     blk && (/^          / || /^$/) { sub(/^          /, ""); print; next }
@@ -92,7 +98,8 @@ run_ci_test_step() {
   chmod +x "$CI_DIR/tests/run.sh"
   ci_test_script > "$CI_DIR/step.sh"
   [ -s "$CI_DIR/step.sh" ]
-  sh=$(ci_test_job | sed -nE 's/^      (- |  )shell: //p')
+  grep -q 'tests/run\.sh' "$CI_DIR/step.sh"
+  sh=$(ci_bats_step | sed -nE 's/^      (- |  )shell: //p')
   case $sh in
     '') flags=(-e) ;;
     bash) flags=(--noprofile --norc -eo pipefail) ;;

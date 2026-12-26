@@ -30,3 +30,4 @@
 | 2026-12-25 | 流程分級與精簡審查 | task | done | merged 3f24d2d |
 | 2026-12-26 | 本機成果走 PR 交付 | task | done | merged 6d9bf99 |
 | 2026-12-26 | 雲端總管說明與派工測試指令 | task | done | merged 0be347b |
+| 2026-12-26 | CI 去重複 | task | done | merged 9d35f2d |
