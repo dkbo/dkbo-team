@@ -126,6 +126,10 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 `DK_RC="1"` 時，執行領導的 claude 會開 Remote Control，手機上看得到 `<產品>・<任務>`（需要 claude.ai 登入）。**開著的期間對話內容會存在 Anthropic 伺服器**；單一產品設 `DK_RC="0"` 就關掉，整台機器用 Claude Code 的 `disableRemoteControl`。既有專案升級後沒有這個鍵就是不開。每台機器第一次要先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。細節見 [.dkbo/README.md](.dkbo/README.md) 的「取名與遠端控制」。
 
+## Claude 雲端總管
+
+選用功能，目前只支援 Claude Code 雲端 session：一個雲端 session 當總管，把任務分給其他雲端 session。本地 herdr 用法不受影響。說明見 [.dkbo/CLOUD.md](.dkbo/CLOUD.md)。
+
 ## 指令一覽
 
 全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
@@ -201,5 +205,6 @@ shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.
 ## 文件
 
 - [.dkbo/README.md](.dkbo/README.md)：安裝、驗證、日常使用、更新、疑難排解
+- [.dkbo/CLOUD.md](.dkbo/CLOUD.md)：Claude 雲端總管（選用）
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
 - 設計文件不進版控（`docs/` 已 gitignore）：定案的結論寫進 `.dkbo/decisions.md`，待實作的寫成任務的 `plan.md`。

@@ -126,6 +126,10 @@ The task tab shows `<product>・<task>・<status>` and follows the task as it pr
 
 With `DK_RC="1"` the execution leader's claude starts Remote Control, so `<product>・<task>` shows up on your phone (requires a claude.ai login). **While it is on, the conversation is stored on Anthropic's servers.** Set `DK_RC="0"` to turn it off for one product, or use Claude Code's `disableRemoteControl` setting for the whole machine. An existing project without the key stays off after upgrading. The first time on each machine, run `/rc` by hand and accept the confirmation, otherwise the leader hangs on that dialog at start. Details are in the 「取名與遠端控制」 section of [.dkbo/README.md](.dkbo/README.md).
 
+## Claude cloud coordinator
+
+Optional, Claude Code cloud sessions only for now: one cloud session coordinates and hands tasks to other cloud sessions. Local herdr use is unaffected. See [.dkbo/CLOUD.md](.dkbo/CLOUD.md) (in Chinese).
+
 ## Commands
 
 All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
@@ -201,5 +205,6 @@ CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on
 ## Documents
 
 - [.dkbo/README.md](.dkbo/README.md): install, verify, daily use, upgrade, troubleshooting (Traditional Chinese)
+- [.dkbo/CLOUD.md](.dkbo/CLOUD.md): the optional Claude cloud coordinator (Chinese)
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
 - Design documents are not version-controlled (`docs/` is gitignored): settled conclusions go into `.dkbo/decisions.md`, and work still to be done becomes a task's `plan.md`.
