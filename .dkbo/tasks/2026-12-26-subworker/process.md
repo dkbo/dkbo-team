@@ -99,3 +99,15 @@
 2026-12-26T20:36 ruling: [自主] 改前一條結波裁定的做法：先用同一條測試指令分四份並行跑（同環境清洗、整套 2000 多條一條不少），紅的剛好是那六條才跑 dk-wave-close --force；它自己還會單線再跑一次整套，跑完再核對一次 — 不帶 --force 必被六條擋下，等於白跑一次整套 — 若錯代價：多等一次並行測試的時間
 2026-12-26T20:55 note: 結波前並行整套：2088 條、紅 6 條，與裁定清單逐條相同（12、26、45 各一、39 三條）；另有 1 條通過的行被 stderr 擠在同一行，已核對。60 檔所有權全數有主、與審查版相同
 2026-12-26T20:55 review-covered 1
+2026-12-26T21:21 timeout wave 1 (60min)
+2026-12-26T21:21 note: [TIMEOUT] wave 1 整波逾時屬預期 — 四輪審查與結波的整套單線測試佔時，沒有人卡住；不介入
+2026-12-26T21:57 wave-close 1 tests failed (tests/run.sh --changed origin/beta, forced) 5 agents closed
+2026-12-26T21:57 wave 1 耗時 216m（dev 90m、審查 45m）
+2026-12-26T21:57 tab 2 w1:t3 closed
+2026-12-26T21:57 commit 974a5f4 wave 1
+2026-12-26T21:57 ruling: [自主] 波 2 加一位待命的 backend-docs — qa 不能改檔，真跑後文件的「尚未驗證」要照結果改 — 若錯代價：多派一位
+2026-12-26T21:57 note: 結波單線整套 2088 條，紅 6 條與裁定清單逐條相同
+2026-12-26T21:58 wave-open 2 repo main base 974a5f4
+2026-12-26T21:58 wave-open 2 base 974a5f4 members qa(L) backend-docs(M)
+2026-12-26T21:58 spawn subworker-qa (claude L)
+2026-12-26T21:58 model 2 subworker-qa review claude L opus/medium

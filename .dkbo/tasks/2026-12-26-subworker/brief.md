@@ -79,4 +79,5 @@
 | 1 | 實作 | backend-flow | AC1、AC2、AC3(a)(d)、AC8、AC9、AC10 的定義檔、端到端 bats | L | 相關測試檔與 shellcheck 過 | 預設 |
 | 1 | 實作 | backend-disp | AC3(b)(c)、AC4–AC7、AC10 的 guard | L | 相關測試檔與 shellcheck 過 |  |
 | 1 | 實作 | backend-docs | AC11 | M | 25_docs_*.bats 過 |  |
-| 2 | 驗收 | qa | AC12 真跑，並抽驗 AC1–AC11 | L | report 逐條附證據 | 預設 |
+| 2 | 驗收 | qa | AC12 真跑，並抽驗 AC1–AC11；動手前先讀 $DK_TASK_DIR/briefs/qa.run.md | L | report 逐條附證據 | 預設 |
+| 2 | 待命 | backend-docs | qa 交件後照實測結果改 SUBAGENTS.md 與 changes 小檔的「端到端尚未驗證」、TaskStop 的依據、測試條數 | M | 25_docs_*、04_docs、21、35 過 |  |

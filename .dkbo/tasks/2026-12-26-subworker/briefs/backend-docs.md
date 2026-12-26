@@ -1,4 +1,4 @@
-# 員工可選子代理 — 給 backend-docs 的切片（波 1）
+# 員工可選子代理 — 給 backend-docs 的切片（波 2）
 由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/brief.md。
 
 ## 目標
@@ -19,7 +19,7 @@
 ## 你的波次
 | 波 | 型態 | 成員 | 做什麼 | 難度 | 完成條件 | 審查 |
 |---|---|---|---|---|---|---|
-| 1 | 實作 | backend-docs | AC11 | M | 25_docs_*.bats 過 |  |
+| 2 | 待命 | backend-docs | qa 交件後照實測結果改 SUBAGENTS.md 與 changes 小檔的「端到端尚未驗證」、TaskStop 的依據、測試條數 | M | 25_docs_*、04_docs、21、35 過 |  |
 
 ## 倉庫
 /home/user/dkbo-team/.worktrees/subworker
@@ -57,4 +57,4 @@
     tests/run.sh --changed origin/beta
 
 ## 同波成員
-backend-flow(L) backend-disp(L) backend-docs(M)
+qa(L) backend-docs(M)
