@@ -19,7 +19,7 @@ GitHub 上真的跳過要等下次發正式版，標「未驗證」，不要寫�
 
 ## 名詞
 - **整套記號**：test job 裡一個固定名稱的步驟，只有「這一份真的以整套模式跑完且成功」才會執行並成功。精簡版（帶 `--changed`）、整套步驟被跳過時，它的結果是 skipped。
-- **有效證據**：ci.yml 的一次 run，全部符合：本倉（`head_repository.full_name` 等於 `GITHUB_REPOSITORY`）、`path` 是 `.github/workflows/ci.yml`、`event` 是 `push` 或 `workflow_dispatch`（不收 `pull_request`：它測的是合併後的 tree，不是 head_sha 的 tree）、`status=completed` 且 `conclusion=success`、`head_commit.tree_id` 等於要比對的 tree、jobs（最新 attempt）裡 `bats (1/N)`…`bats (N/N)` 每一份都在、都成功、且各自的整套記號步驟 `conclusion=success`。N 取 ci.yml 目前的分片數。查 `status=success` 的最近 100 筆 run（API 每頁上限）就好，更早的當查不到。
+- **有效證據**：ci.yml 的一次 run，全部符合：本倉（`head_repository.full_name` 等於 `GITHUB_REPOSITORY`）、`path` 是 `.github/workflows/ci.yml`、`event` 是 `push` 或 `workflow_dispatch`（不收 `pull_request`：它測的是合併後的 tree，不是 head_sha 的 tree）、`status=completed` 且 `conclusion=success`、`head_commit.tree_id` 等於要比對的 tree、jobs（最新 attempt）裡 `bats (1/N)`…`bats (N/N)` 每一份都在、都成功、且各自的整套記號步驟 `conclusion=success`。N 取 ci.yml 目前的分片數。查 `status=success` 的最近 100 筆 run（API 每頁上限）就好，更早的當查不到；PR 找「正在跑」的那次另用 head sha 查，一併算進 AC8 的次數上限。
 
 ## 測試閘
 成員交件前在自己的 worktree 跑這一條；`dk-wave-close` 跑的也是它（寫在不進版控的 `.dkbo/settings.local.env`）。4 核約 90 秒，未改動時全綠。平常只跑自己動到的檔。
@@ -29,7 +29,7 @@ tests/run.sh --version && ls -U tests/unit/{56,57}_*.bats tests/unit/25_docs_*.b
 
 ## 驗收標準
 - [ ] AC1 master 的 push：有同 tree 的有效證據 → 4 份都跳過整套，publish 照常執行；test job 本身仍是 success 而不是 skipped（檢查：57 用假 gh 回應驗腳本輸出 skip；54 驗 job 沒有 job 層 `if`、`publish` 的 `needs`/`if` 未改）
-- [ ] AC2 不算有效證據的各種情況一律照跑：tree 不同、`pull_request` 事件、run 失敗／取消／進行中、少一份分片、某份記號是 skipped 或不存在（精簡版、beta push）、別的 repo、別的 workflow；證據不在第一筆也要找得到（檢查：57 每種各一條反例，輸出 full；另一條正例排在後面）
+- [ ] AC2 不算有效證據的各種情況一律照跑：tree 不同、`pull_request` 事件、run 失敗／取消／進行中（master）、少一份分片、某份記號是 skipped 或不存在（精簡版、beta push）、別的 repo、別的 workflow；證據不在第一筆也要找得到（檢查：57 每種各一條反例，輸出 full；另一條正例排在後面）
 - [ ] AC3 查詢失敗一律照跑且步驟不紅：gh 不存在、非零退出、逾時、空輸出、非 JSON、欄位缺漏、runs 查得到但 jobs 查詢失敗（檢查：57 每種各一條，腳本 exit 0、輸出 full）；ci.yml 端只有輸出明確等於 skip 值才跳過，判斷步驟失敗也照跑（檢查：54 斷言）
 - [ ] AC4 本倉 `release/*` 或 `hotfix/*` 到 `master` 的 PR：checkout 的合併結果 tree 等於 PR head 的 tree，而且同一個 head sha、同一個分支有一次 `push`／`workflow_dispatch` 的 ci.yml run 正在排隊或進行（status 只認 `queued`、`in_progress`、`pending`、`waiting`、`requested`，其他值一律照跑），或有有效證據 → PR 跳過整套（檢查：57 正例：release 與 hotfix 各至少一條，「進行中」與「有效證據」各至少一條）
 - [ ] AC5 AC4 以外的 PR 都不跳：tree 不同（master 比分支新）、fork 的同名分支、分支 run 失敗／被取消／不存在、其他分支到 master（檢查：57 各一條，輸出 full）；到 beta 的 PR 照舊跑精簡版、不查詢（檢查：57 與 54）

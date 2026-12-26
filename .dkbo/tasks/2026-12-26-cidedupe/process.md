@@ -11,3 +11,12 @@
 2026-12-26T12:57 brief-review verdict p1: 要改 2 處
 2026-12-26T12:57 ruling: p1 的 11 條 Minor 採納 1–9、11 的交付說明；10 不寫進驗收（README 可順帶提）；結案方式維持等人，由開任務的 session 依使用者原話結案與交付 — 本機測試指令有覆寫，本來就不能自動合併 — 若錯：人多看一次
 2026-12-26T12:57 brief-review round 2 p1
+2026-12-26T12:58 brief-review verdict p1: 可以開工
+2026-12-26T12:58 ruling: 計畫不再停下給人看、直接開工 — 使用者看過提案後的原話「開工，CI 全綠就合併並關掉」，兩輪審查沒有改變提案做法 — 若錯：人在 PR 或 beta 上看到再改
+2026-12-26T12:58 pane-close cidedupe-reviewer-p1
+2026-12-26T12:58 tab 2 w1:t2 closed
+2026-12-26T12:58 level 大
+2026-12-26T12:58 gate1 approved
+2026-12-26T12:58 finish wait
+2026-12-26T12:58 materialize repos main tab w1:t3
+2026-12-26T12:58 handoff run-leader pane w1:p3
