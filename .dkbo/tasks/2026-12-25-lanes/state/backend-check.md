@@ -1,6 +1,6 @@
-status: working
+status: done
 wave: 1
-current: AC1–AC3 完成，跑測試閘（AC15）
+current: AC1–AC3、AC15 完成
 touched:
   - .dkbo/lib/brief.sh
   - .dkbo/bin/dk-brief-check
@@ -9,7 +9,6 @@ touched:
   - tests/unit/15_brief_lib.bats
   - tests/unit/16_brief_check.bats
   - tests/unit/41_metrics.bats
-todo:
-  - 測試閘、report、通知 backend-docs 新增條數
+todo: []
 report: state/backend-check.report.md
-notes: 相關三檔綠（15+16 共 86、41 共 43）；舊紀錄輸出與 HEAD 版一致
+notes: 18 組測試閘 rc=0（613 ok）；閘外 09/11/26 的 5 紅在 HEAD 上一樣紅；shellcheck 未在本機跑

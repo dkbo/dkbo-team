@@ -48,3 +48,14 @@
 2026-12-26T06:14 model 1 lanes-backend-docs dev claude M sonnet/high
 2026-12-26T06:34 idle lanes-backend-check 20min
 2026-12-26T06:34 idle lanes-backend-docs 20min
+2026-12-26T07:14 timeout wave 1 (60min)
+2026-12-26T07:14 wave 1 逾 60 分鐘：只剩 backend-check 在跑正確的 18 組測試閘（先前誤跑 --changed，多花約 35 分鐘）；gate、docs 已 done。不重派，等它交件
+2026-12-26T07:25 dev-done wave 1 (3: backend-check, backend-gate, backend-docs)
+2026-12-26T07:25 tier-raise 1 heavy: 改到關卡①的放行條件（dk-task-new 收尾）與計畫審查規則，屬安全閘
+2026-12-26T07:25 tier 1 heavy lines 191 files 6: 領導上調（腳本判 medium）：改到關卡①的放行條件（dk-task-new 收尾）與計畫審查規則，屬安全閘；危險類別：無
+2026-12-26T07:25 spawn lanes-reviewer-a (claude L) isolated override-kind override-effort high
+2026-12-26T07:25 model 1 lanes-reviewer-a review claude L opus/high
+2026-12-26T07:25 tab 2 w1:t3 opened
+2026-12-26T07:25 spawn lanes-reviewer-b (claude L) isolated override-kind override-effort high
+2026-12-26T07:25 model 1 lanes-reviewer-b review claude L opus/high
+2026-12-26T07:25 review 1 spawned lanes-reviewer-a(claude) lanes-reviewer-b(claude)

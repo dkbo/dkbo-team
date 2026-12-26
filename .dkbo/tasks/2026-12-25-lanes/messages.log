@@ -16,3 +16,7 @@
 2026-12-26T06:38 lanes-backend-check -> lanes-backend-gate [ANSWER] 契約 dk_brief_level 已寫進 worktree 的 .dkbo/lib/brief.sh（未 commit），可以直接用：沒有該行回 1 印空，有就回 0 印值。
 2026-12-26T06:38 lanes-backend-check -> lanes-backend-docs [ANSWER] 契約 dk_brief_level 已在 worktree 的 .dkbo/lib/brief.sh；AC1、AC2 的 brief-check 與範本我接著做。
 2026-12-26T06:46 lanes-backend-docs -> leader-lanes [DONE] AC10–AC15 完成，測試閘 612 ok 0 紅；為壓位元組刪了些舊說明，清單見 state/backend-docs.report.md
+2026-12-26T07:25 lanes-backend-check -> leader-lanes [DONE] backend-check 波 1：AC1–AC3、AC15 過，18 組測試閘 rc=0。詳見 state/backend-check.report.md（含切片缺「測試閘」段的提醒）。
+2026-12-26T07:25 leader-lanes [ACK]
+2026-12-26T07:25 leader-lanes -> lanes-reviewer-a [TASK] 審查時多看一點：backend-docs 為壓位元組刪了 LEADER、brain、plan 三檔的舊說明（清單在 state/backend-docs.report.md），請逐條核對有沒有刪掉仍有效的規則
+2026-12-26T07:33 lanes-reviewer-b -> leader-lanes [DONE] review 波 1: Important 2 條（佇列任務移出佇列後可帶必改過關並自動合併；審查途中大改中就繞過兩輪），見 report
