@@ -31,3 +31,8 @@
 2026-12-26T06:11 model - lanes-reviewer-p3 review claude L opus/medium
 2026-12-26T06:11 brief-review spawned lanes-reviewer-p1(claude) lanes-reviewer-p2(claude) lanes-reviewer-p3(claude)
 2026-12-26T06:11 brief-review round 5 p3
+2026-12-26T06:13 brief-review verdict p3: 可以開工
+2026-12-26T06:13 ruling: 第 5 輪的 Minor 1–4 併進 AC5、AC8、AC13、AC14 當提醒；Minor 5（AC13 可能做不到）不預先放寬 — 人同意的是「不能比現在長」 — 若錯：backend-docs 會 ESCALATE 一次
+2026-12-26T06:13 pane-close lanes-reviewer-p3
+2026-12-26T06:13 gate1 approved
+2026-12-26T06:13 finish wait
