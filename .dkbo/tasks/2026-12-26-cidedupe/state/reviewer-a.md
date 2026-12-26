@@ -1,7 +1,7 @@
-status: done
+status: working
 wave: 1
-current: 複看完，Important 0 條，上一輪 4 條都修好
+current: 第二次複看：head_repository 那條 Minor
 touched: []
-todo: []
+todo:
+  - 核對修法、更新報告開頭
 report: state/reviewer-a.report.md
-notes: 新 Minor 1 條（失敗紀錄缺 head_repository 時仍會跳過，實際機會很小）。
