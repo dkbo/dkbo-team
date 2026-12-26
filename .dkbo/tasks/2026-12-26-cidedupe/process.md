@@ -20,3 +20,8 @@
 2026-12-26T12:58 finish wait
 2026-12-26T12:58 materialize repos main tab w1:t3
 2026-12-26T12:58 handoff run-leader pane w1:p3
+2026-12-26T12:59 wave-open 1 repo main base bbdb447
+2026-12-26T12:59 wave-open 1 base bbdb447 members it(L)
+2026-12-26T12:59 tab 2 w1:t4 opened
+2026-12-26T12:59 spawn cidedupe-it (claude L)
+2026-12-26T12:59 model 1 cidedupe-it dev claude L opus/medium
