@@ -50,3 +50,8 @@
 2026-12-26T13:12 wave-refresh 1 members it(L)
 2026-12-26T13:16 dev-done wave 1 (1: it)
 2026-12-26T13:17 minor 1: 較新的 timed_out 不會讓證據作廢，只認 failure tools/ci-dedupe:66
+2026-12-26T13:20 review 1 verdict a: ok / b: ok
+2026-12-26T13:20 minor 1: 失敗紀錄缺 head_repository 時被當成別的 repo，沒有照跑 tools/ci-dedupe:70
+2026-12-26T13:20 ruling: [自主] 修 a 的新 Minor（失敗紀錄缺 head_repository 要照跑），只請 a 複看；timed_out 不作廢證據維持不修 — 前者 reviewer 用假回應實測會誤放、違反 brief「看不懂都照跑」；後者符合開任務的 session 給的定義（只認 failure）— 若錯：前者多花一輪；後者要同內容重跑又剛好逾時才會誤放
+2026-12-26T13:20 rework 1 it minor
+2026-12-26T13:20 修法細節（a 的新 Minor）：ci.yml 的 push／workflow_dispatch 失敗紀錄缺 head_repository.full_name → 照跑，57 加反例；pull_request 的 run 在 fork 刪掉後本來就會是 null，不可因此照跑，57 也加一條
