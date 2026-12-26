@@ -22,7 +22,7 @@ description: 人說「叫 BOSS 起來」「開 BOSS」就用本篇（或明確�
 - 排順序：`dk-boss next <題> "<原話>"` 排到最前（不打斷在跑的）；`dk-boss remove <題>` 撤掉還沒跑的題。
 ## ③ 要另一句原話的事
 超出原話範圍的題、推送、刪除、搬專案、更新 dkbo、建遠端倉、產品入列，各要人另外講一句，拿到才做、逐字照抄：
-- 推送 `dk-boss run <產品> dk-ship push "<原話>"`；更新 `dk-boss upgrade "<原話>"`。
+- 推送 `dk-boss run <產品> dk-ship push "<原話>"`（設了 `DK_PR_BASE` 的產品改 `dk-ship deliver "<原話>"`；人給過長期同意的結案自動交付、只限到收件分支，停下的待決項照原因轉達）；更新 `dk-boss upgrade "<原話>"`。
 - 搬專案 `dk-ws add <產品> <來源> --move "<原話>"`；遠端紀錄倉 `dk-ws remote <產品> "<原話>"`。
 - 查細節（不用另外授權）：`dk-boss run <產品> dk-status --json <任務>`、`dk-timeline`、`dk-metrics`、`dk-title`；`dk-queue`、`dk-pending` 只能 `list`。不要帶任務名跑 `dk-resume`：它會把你的 pane 綁到那個任務。
 ## ④ 被叫醒時

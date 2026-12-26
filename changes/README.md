@@ -32,7 +32,8 @@ tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
 
 - 完整測試只在往正式版的路上跑：`release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag。
 - 到 `beta` 的 PR 跑精簡版 `tests/run.sh --changed <base>`：固定的快速檢查，加上提到被改檔案的測試檔；動到 `tests/helpers.bash`、`tests/stub/`、`tests/run.sh` 就是整套。合進 `beta` 後只跑 shellcheck 與版本測試就出 pre-release。
-- 想先測整套：本機跑 `tests/run.sh`，或在 Actions 對開發分支手動執行 `ci`。
+- 想先測整套：本機跑 `tests/run.sh`（結波與結案跑的是 `tests/run.sh --changed origin/beta`），或在 Actions 對開發分支手動執行 `ci`。
+- 本機怎麼交付：`settings.env` 設 `DK_PR_BASE="beta"`，在工作分支上做事，`dk-ship deliver "<原話>"` 開 PR 進 `beta`；`dk-ship auto-deliver on "<原話>"` 之後結案自動交付（見 `.dkbo/README.md` 的「PR 交付」）。
 - 緊急修正：從 `master` 開 `hotfix/<名稱>`，修好並附小檔（只能是修正，不能有 `- feat`），推上去後對那個分支執行 `prepare-release`。合進 `master` 之後同樣自動發布、自動合回 `beta`。
 - 自動合回有衝突，或 `beta` 有分支保護時，`beta` 不動，改開一個 `sync/…` 的 PR 等人處理。
 - 發布 PR 與 `sync/…` PR 都用一般合併，不要 squash。
