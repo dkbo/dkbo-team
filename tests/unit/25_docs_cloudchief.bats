@@ -35,9 +35,20 @@ setup_script() { # 印出環境設定段裡以 #!/bin/bash 開頭的那個 code 
   has "$DOC" 'https://code.claude.com/docs/en/claude-code-on-the-web' \
     'https://code.claude.com/docs/en/cloud-environments'
   section "$DOC" '流程' > flow.txt
-  for w in '回傳' '封存'; do
-    grep -F -- "$w" flow.txt | grep -qF '未驗證' || { echo "流程的「$w」沒標未驗證"; false; }
+  for w in '回傳一則訊息' '自己封存'; do
+    grep -F -- "$w" flow.txt | grep -qF '（已驗證）' || { echo "流程的「$w」沒標已驗證"; false; }
   done
+  grep -F '全自動：' flow.txt | grep -qF '（未驗證）'
+}
+
+@test "cloudchief: 在總管說一次就全自動，只認原話、要核對、範圍寫死" {
+  section "$DOC" '授權界線' > auth.txt
+  has auth.txt '逐字照抄' '不能代擬' '核對' '找不到、讀不到或對不上就停下來問你' '不換方法繞過'
+  grep -F '只涵蓋' auth.txt | grep -qF '合併進收件分支'
+  grep -F '每次都要另外問你' auth.txt > ask.txt
+  has ask.txt '發正式版' '`master`' '刪除' '權限'
+  section "$DOC" '交代範本' | awk '/^```/{n++; next} n == 1' > block.txt
+  has block.txt '總管 session 的連結' '逐字照抄' '對不上就停下來問使用者' '只涵蓋'
 }
 
 @test "cloudchief AC9: 環境設定寫了建環境、網路等級與起 herdr" {
