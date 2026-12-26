@@ -1,0 +1,1 @@
+- chore(settings): `.claude/settings.json` 加上只讀指令的允許清單（計畫檢查、`dk-kind`、`dk-whoami`、看 herdr 員工畫面、查雲端 session 狀態），在本倉開發時少按幾次允許；會寫入、推送、合併的指令照舊要問。
