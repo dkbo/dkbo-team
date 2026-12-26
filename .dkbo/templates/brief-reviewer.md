@@ -9,6 +9,7 @@
 ## 全域約束（全文，逐條當硬要求檢查）
 {{CONSTRAINTS}}
 
+{{FOCUS}}
 ## 本任務累積的 Minor
 {{MINORS}}
 

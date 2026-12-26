@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # dk-review [--kinds "k1 k2"] [--tier M|L] [--effort E] [N | --task] — spawn 1–3 isolated reviewers for wave N's (or the whole task's) diff pack.
 # --effort 只換 effort、檔位照實記（同 dk-spawn）；整枝評議用 --tier L --effort high（L 檔上限是 opus/medium）。
+# 沒給 --tier 就照 dk-tier 的等級派：small＝1 位 M 檔；medium＝DK_REVIEW_KINDS 那幾位、DK_REVIEW_TIER；heavy＝至少
+# 2 位、DK_REVIEW_TIER，一位核對驗收、一位找漏洞（切片不同）。給了 --tier 就完全照指定的，等級只記錄。
+# 整枝評議（--task，或只有一波的任務的那一波）沒給 --tier 時一律 L 檔 high effort，等級只決定人數。
 # 檔位預設取 settings.env 的 DK_REVIEW_TIER；--tier 逐次覆寫。刻意不做成「把 roles/reviewer.md 的 M
 # 改成 opus/high」——那會讓 --tier 的 M 與 L 解析到同一組旗標（靜默的 no-op）、讓結案評議的 --tier L
 # 失去加碼的意義，也讓 tier 這個字在 reviewer 身上跟其他角色不同義。
@@ -10,6 +13,7 @@ dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_sett
 kinds=""; tier=""; effort=""; n=""; task=0
 while [ $# -gt 0 ]; do case "$1" in
   --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --effort) [ -n "${2:-}" ] || dk_die "--effort needs a value"; effort="$2"; shift 2;; --task) task=1; shift;; --*) dk_die "unknown flag $1";; *) n="$1"; shift;; esac; done
+tier_arg="$tier"; kinds_arg="$kinds"; from_settings=0
 tier=$(dk_review_tier "$tier")
 if [ "$task" = 1 ]; then
   n=task; diff="$dir/waves/task.diff"; [ -f "$diff" ] || dk_die "no $diff; run dk-review-pack --task first"
@@ -17,16 +21,61 @@ else
   n="${n:-${DK_WAVE:-}}"; [[ "$n" =~ ^[0-9]+$ ]] || dk_die "usage: dk-review [--kinds \"a b\"] [--tier M|L] [--effort E] [N | --task]  (no wave is open)"
   diff="$dir/waves/$n.diff"; [ -f "$diff" ] || dk_die "no $diff; run dk-review-pack $n first"
 fi
-if [ -z "$kinds" ] && [ "$task" = 1 ]; then kinds="$DK_REVIEW_KINDS"; fi
+if [ -z "$kinds" ] && [ "$task" = 1 ]; then kinds="$DK_REVIEW_KINDS"; from_settings=1; fi
 if [ -z "$kinds" ]; then
   col=$(dk_brief_wave_review "$dir/brief.md" "$n")
   case "$col" in
     kinds:*) kinds="${col#kinds:}";;
     skip:*)  dk_die "wave $n review column is '$col'; record it with: dk-process \"review $n skipped: ${col#skip: }\"";;
-    *)       kinds="$DK_REVIEW_KINDS";;
+    *)       kinds="$DK_REVIEW_KINDS"; from_settings=1;;
   esac
 fi
 use=$(dk_review_kinds "$kinds" dk-review "review $n") || exit 1
+# 等級。判不出來一律當 heavy
+if [ "$task" = 1 ]; then targ=--task; else targ="$n"; fi
+if tout=$("$DK_ROOT/bin/dk-tier" "$targ" 2>&1); then
+  tf() { sed -n "s/^$1：//p" <<< "$tout" | tail -1; }
+  level=$(tf 等級); why=$(tf 理由); risks=$(tf 危險類別); lines=$(tf 行數); lines="${lines%%（*}"; files=$(tf 程式檔)
+else
+  level=heavy; why="判不出等級，當 heavy"; risks="$(tail -n 1 <<< "$tout")"; lines="?"; files="?"
+fi
+prev=$(dk_review_prev "review $n")
+whole="$task"   # 只有一波的任務，這次審查就是整枝評議
+if [ "$task" = 0 ] && [ "$(dk_brief_waves "$dir/brief.md" | awk "$DK__BRIEF_SPLIT"'c[1] != "" {print c[1]}' | sort -u)" = "$n" ]; then whole=1; fi
+focus=""
+if [ -z "$tier_arg" ]; then
+  if [ "$whole" = 1 ]; then tier=L; effort="${effort:-high}"
+  elif [ "$level" = small ]; then
+    tier=M
+    if [ "$from_settings" = 1 ]; then   # 只收設定檔的預設名單；--kinds 與 brief 審查欄是人指定的，不動
+      keep="$DK_REVIEW_MIN"; [[ "$keep" =~ ^[1-3]$ ]] || keep=1
+      # shellcheck disable=SC2086  # split kinds on purpose
+      use=$(printf '%s\n' $use | head -n "$keep" | tr '\n' ' ')
+    fi
+  fi
+  if [ "$level" = heavy ]; then
+    # 分工：先派還沒人做的。前面派過、pane 還在的 reviewer 手上的分工算有人做；被關掉的（逾時、額度）不算
+    focus="verify break"
+    for tok in $prev; do
+      tok="${tok%%(*}"; grep -q "^$tok " "$dir/.panes" 2>/dev/null || continue
+      case "$(grep '^## 你的分工：' "$dir/briefs/${tok#"$DK_SHORT"-}.md" 2>/dev/null || true)" in
+        *驗收*) focus="${focus/verify/}";; *漏洞*) focus="${focus/break/}";; esac
+    done
+    # 人數：第一次派至少 2 位（kind 不夠就重複）。補派時指定了 --kinds 就派那幾位；沒指定就補到兩種分工都有人
+    # shellcheck disable=SC2086
+    set -- $focus; need=$#
+    # shellcheck disable=SC2086
+    set -- $use
+    if [ "$need" = 1 ] && [ -z "$kinds_arg" ]; then use="$1"
+    elif [ "$need" = 2 ] && [ $# -lt 2 ] && { [ -z "$prev" ] || [ -z "$kinds_arg" ]; }; then use="$1 $1"; fi
+  fi
+fi
+focus_text() { # verify|break → 切片的「你的分工」段；空字串＝一個人看全部，不印
+  case "$1" in
+    verify) printf '%s\n' "## 你的分工：照驗收標準逐條核對" "這一波有兩位 reviewer 分開看。你逐條對 brief 的驗收標準與共用契約：每一條找到實作它的那幾行與測到它的測試，找不到就是 ❌。漏洞與異常情況由另一位專看，你順手看到照樣寫。" "";;
+    break) printf '%s\n' "## 你的分工：專找漏洞與會壞掉的情況" "這一波有兩位 reviewer 分開看，驗收標準由另一位逐條核對；你的「規格合規」段寫「由另一位核對」即可。假設這份改動會出事，去找怎麼出事：繞過授權或檢查、沒測過就合併或放行、誤刪或覆蓋資料、兩個行程同時跑、做到一半失敗後的殘留、空值與查詢失敗時被當成通過。每一條寫出觸發步驟與後果。" "碰到的危險類別：$risks" "";;
+  esac
+}
 members=$(dk_brief_wave_members "$dir/brief.md" "$n" | tr '\n' ' ' | sed 's/ $//')
 constraints=$(dk_brief_constraints "$dir/brief.md")
 if [ "$task" = 1 ]; then   # 整枝評議才 triage：一條風格意見不該在每一波都被重讀一次
@@ -38,8 +87,13 @@ fi
 aliases=$(dk_review_aliases "a b c d e f" "$use" "review $n")
 mkdir -p "$dir/briefs"
 for a in $aliases; do
-  sname="reviewer-$a"
+  sname="reviewer-$a"; fo=""
+  # shellcheck disable=SC2086  # split focus on purpose
+  set -- $focus; if [ $# -gt 0 ]; then fo="$1"; shift; focus="$*"; fi
   dk_render "$DK_ROOT/templates/brief-reviewer.md" "DISPLAY=$DK_DISPLAY" "WAVE=$n" "DIFF=$diff" "BRIEF=$dir/brief.md" \
-    "MEMBERS=$members" "CONSTRAINTS=$constraints" "MINORS=$minors" "REPORT=$dir/state/$sname.report.md" > "$dir/briefs/$sname.md"
+    "MEMBERS=$members" "CONSTRAINTS=$constraints" "FOCUS=$(focus_text "$fo")" "MINORS=$minors" "REPORT=$dir/state/$sname.report.md" > "$dir/briefs/$sname.md"
 done
+picked=""; [ -z "$tier_arg" ] || picked="；檔位照指定的 $tier"
+dk_process "tier $n $level lines $lines files $files: $why；危險類別：$risks$picked"
+echo "dk-review: 等級 $level（$why；程式 $lines 行；危險類別：$risks$picked）" >&2
 dk_review_spawn "$use" "$aliases" "$tier" dk-review "review $n" "$effort"

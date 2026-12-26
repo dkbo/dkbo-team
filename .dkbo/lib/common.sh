@@ -180,6 +180,7 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
   DK_PR_BASE=""; DK_PRIVATE_WORDS=""   # PR 交付的收件分支（空＝不走）與私有字，見 dk-ship deliver
   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
+  export DK_RISK_PATHS=""   # 專案自己的危險路徑，見 dk-tier
   if [ -f "$DK_ROOT/settings.env" ]; then
     # shellcheck disable=SC1091
     . "$DK_ROOT/settings.env"
