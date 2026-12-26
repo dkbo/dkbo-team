@@ -1,7 +1,8 @@
-status: done
+status: working
 wave: 1
-current: 逐條核對完，AC10 的中英同義不符，其餘 AC 都過
+current: 複看重打包的差異包（證據作廢新規則、Important 1、Minor 1–3）
 touched: []
-todo: []
+todo:
+  - 核對新規則與 AC2、AC9–AC11
+  - 更新報告開頭
 report: state/reviewer-a.report.md
-notes: Important 1 條（README.md:203 中文讀起來連分支與 tag 都會跳過）；Minor 3 條。
