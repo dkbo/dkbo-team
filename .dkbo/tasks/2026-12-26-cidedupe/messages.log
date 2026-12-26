@@ -28,3 +28,5 @@
 2026-12-26T13:22 leader-cidedupe [ACK]
 2026-12-26T13:22 leader-cidedupe -> cidedupe-reviewer-a [TASK] 複看 waves/1.diff（已重打包）：只看你的新 Minor 是否修好、有沒有新問題；做法見 process.md「修法細節」。結果補在 report 開頭，回 [DONE]。
 2026-12-26T13:22 leader-cidedupe [ACK]
+2026-12-26T13:25 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1 第二次複看: Important 0 條，新 Minor 已修好，沒有新問題，見 report 開頭
+2026-12-26T13:25 leader-cidedupe [ACK]

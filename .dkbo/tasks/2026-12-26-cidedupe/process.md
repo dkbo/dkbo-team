@@ -56,3 +56,6 @@
 2026-12-26T13:20 rework 1 it minor
 2026-12-26T13:20 修法細節（a 的新 Minor）：ci.yml 的 push／workflow_dispatch 失敗紀錄缺 head_repository.full_name → 照跑，57 加反例；pull_request 的 run 在 fork 刪掉後本來就會是 null，不可因此照跑，57 也加一條
 2026-12-26T13:22 dev-done wave 1 (1: it)
+2026-12-26T13:25 review 1 verdict a: ok / b: ok（b 審到 13:16 那份，之後只多 head_repository 檢查與兩條測試，由 a 複看）
+2026-12-26T13:25 review-covered 1
+2026-12-26T13:25 tests-local: DK_TEST_CMD

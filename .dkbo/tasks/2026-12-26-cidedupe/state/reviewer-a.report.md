@@ -1,5 +1,19 @@
 # cidedupe-reviewer-a 報告（波 1，逐條核對驗收）
 
+## 第二次複看（2026-12-26T13:22 重打包的 waves/1.diff）
+結論：**Important 0 條，Minor 0 條新增**。上次複看的新 Minor 已修好，做法與 process.md「修法細節」一致。只看這次的改動，其餘結論沿用下一段。
+
+- ✅ 失敗紀錄看不出是哪個 repo 就照跑：tools/ci-dedupe:71-72 先篩出 ci.yml 的 `push`／`workflow_dispatch`，再檢查 `head_repository.full_name` 是字串，不是就當查詢失敗。57 的反例把兩種事件各配四種缺法（null、沒有欄位、空物件、名稱是 null）。
+- ✅ PR 的失敗紀錄是 null（fork 刪掉了）不影響：在檢查之前就濾掉，57 有正例，結果是 skip。
+- ✅ 沒有新問題：`ours` 拆出 `branch_run` 後條件不變（:41-42），成功紀錄與「正在跑」的查詢行為相同；成功那筆缺這個欄位仍是不算證據、照跑。查詢次數上限沒變。
+- ✅ 小檔 `+24` 核對過（57 有 21 條，54 加 3 條）。
+
+測試（/tmp 的獨立 clone，9 個檔與 worktree 逐位元組相同）：
+- 測試閘同一組 26 個檔、-P4、shellcheck 在 PATH：全部 exit 0，328 條 ok、0 條 not ok，9 條 skip 都是「小檔已在出版時合成」。
+- `shellcheck tools/ci-dedupe`：零警告。不該動的檔（publish.yml、prepare-release.yml、`tests/run.sh`、`tests/helpers.bash`、`tests/stub/`、`.dkbo/`、CHANGELOG.md）仍是零差異。
+- 改壞檢查 2 種，都只有對應的那條新測試變紅：拿掉 repo 檢查 → 反例紅；不先濾掉 PR → 正例紅。
+- 沒跑：整套 `tests/run.sh`、真的 GitHub API。GitHub 上真的跳過仍未驗證。
+
 ## 複看（2026-12-26T13:16 重打包的 waves/1.diff）
 結論：**Important 0 條**。上一輪的 Important 1 與 Minor 1–3 都修好；新規則「證據作廢」符合 brief，只有 1 條新 Minor。這一段取代下面第一輪的結論，第一輪的行號是舊版的。
 

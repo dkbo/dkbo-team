@@ -1,7 +1,6 @@
-status: working
+status: done
 wave: 1
-current: 第二次複看：head_repository 那條 Minor
+current: 第二次複看完，Important 0 條，新 Minor 已修好
 touched: []
-todo:
-  - 核對修法、更新報告開頭
+todo: []
 report: state/reviewer-a.report.md
