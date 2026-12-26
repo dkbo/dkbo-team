@@ -321,6 +321,30 @@ owners() { sed -i "s#^| backend | src/api/\*\* |#| backend | $1 |#" "$d/brief.md
   g1; run dk-task-new login --gate1 --auto --over-cap 好; [ "$status" -eq 1 ]
   run dk-task-new cart x --auto; [ "$status" -eq 1 ]; refute test -d "$(tdir cart)"
 }
+settled_queue() { # 佇列任務：級別：中、第 1 輪必改 1、settled 齊全、dk-brief-check 會過 —— 人開的任務這樣就能收尾
+  g1; sed -i 's/^分支：.*/&\n級別：中/; s/^- \[ \] .*/&（檢查：跑測試）/' "$d/brief.md"; dk-brief-check
+  printf '## 結論\n要改 1 處\n' > "$d/state/reviewer-p1.report.md"
+  dk-process "brief-review verdict p1: 要改 1 處"; dk-process "brief-review settled 1: p1#1: 改了"
+  mkdir -p "$d/briefs"; cp "$d/brief.md" "$d/briefs/brief.r1.md"
+}
+@test "lanes AC6: 佇列任務 settled 齊全，--gate1 不放行；dk-queue remove 移出佇列後照樣不放行" {
+  settled_queue; run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"沒收斂"* ]]
+  refute_grep -E 'gate1 approved| level ' "$d/process.md"
+  qput login state stopped; dk-queue remove login; refute test -d "$Q/login"
+  run dk-task-new login --gate1; [ "$status" -eq 1 ]; [[ "$output" == *"沒收斂"* ]]; refute_grep -E 'gate1 approved| level ' "$d/process.md"
+  sed -i '/^DK_QUEUED=/d' "$d/.task.env"; run dk-task-new login --gate1; [ "$status" -eq 0 ]   # 對照：擋下的只有那個記號
+}
+@test "review b-I1: 人開的任務（沒進過佇列）.task.env 沒有佇列記號" {
+  dk-task-new login 使用者登入 >/dev/null; refute_grep DK_QUEUED "$(tdir login)/.task.env"
+}
+@test "lanes AC6: 佇列任務 settled 齊全，--gate1 --auto 不放行" {
+  settled_queue; auto; [ "$status" -eq 1 ]; [[ "$output" == *"沒收斂"* ]]
+  refute_grep -E 'gate1 approved|gate1-auto:| level ' "$d/process.md"
+}
+@test "lanes AC7: 佇列任務自動放行時 level 行在 gate1-auto 之前" {
+  g1; sed -i 's/^分支：.*/&\n級別：中/' "$d/brief.md"; auto; [ "$status" -eq 0 ]
+  [ "$(tail -4 "$d/process.md" | cut -d' ' -f2-)" = $'level 中\ngate1-auto: 開始自動修 issue\ngate1 approved\nfinish merge-close' ]
+}
 @test "AC7: 兩個設定鍵的出貨值" {
   grep -q '^DK_GATE1_AUTO="1"' "$REPO_ROOT/.dkbo/settings.env"
   grep -qF 'DK_GATE1_HOLD=".github/** .dkbo/roles/**"' "$REPO_ROOT/.dkbo/settings.env"

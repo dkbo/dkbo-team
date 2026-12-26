@@ -22,13 +22,15 @@ dk__brief_rows() { # BRIEF HEADING → data rows as trimmed "|"-joined cells (ou
     } print out }' \
     | tail -n +2 | grep -v '^（範例）' || true
 }
-dk_brief_finish() { # BRIEF → 標頭（第一個 `## ` 之前）「結案方式：」的值：到三個連續空白或行尾、去頭尾空白。
+dk__brief_head() { # BRIEF KEY → 標頭（第一個 `## ` 之前）「KEY：」的值：到三個連續空白或行尾、去頭尾空白。
   # 沒有那一行印空、回非零；有那一行而值是空的印空、回 0。值合不合法由呼叫端判斷。
   local line
-  line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$1")
+  line=$(awk -v k="$2：" '/^## /{exit} index($0, k)==1 {print; exit}' "$1")
   [ -n "$line" ] || return 1
-  printf '%s\n' "${line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//'
+  printf '%s\n' "${line#"$2："}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//'
 }
+dk_brief_finish() { dk__brief_head "$1" 結案方式; }
+dk_brief_level()  { dk__brief_head "$1" 級別; }
 dk_brief_owners() { dk__brief_rows "$1" "## 檔案所有權"; }   # member|globs|readonly[|exclusive]
 dk_brief_waves()  { dk__brief_rows "$1" "## 波次表"; }       # wave|type|member|what|tier|done|review
 # 上面兩支的輸出仍把欄內的字面管線留成 \|，所以下游不能再拿裸 awk -F'|' 切 —— 「做什麼」欄

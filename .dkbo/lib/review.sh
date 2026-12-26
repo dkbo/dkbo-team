@@ -95,7 +95,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
 DK_BRIEF_CAP=4   # 有效輪上限：到了還沒收斂就停下來交人決定
 
 dk_brief_events() { # DIR → 每條 brief-review 行一列 "<輪> <類型> <brief-review 之後的原文>"
-  # 類型：round｜spawned｜verdict｜skipped｜over-cap｜other（走勢之類的自由註記）
+  # 類型：round｜spawned｜verdict｜skipped｜over-cap｜settled｜other（走勢之類的自由註記）
   local p="$1/process.md"
   [ -f "$p" ] || return 0
   awk '$2 == "brief-review" {
@@ -104,6 +104,7 @@ dk_brief_events() { # DIR → 每條 brief-review 行一列 "<輪> <類型> <bri
     else if (t == "spawned" || t == "verdict") { }
     else if (t == "skipped:") t = "skipped"
     else if (t == "over-cap:") t = "over-cap"
+    else if (t == "settled" && $4 ~ /^[0-9]+:$/) { }
     else t = "other"
     print (cur ? cur : 1), t, rest
   }' "$p"
@@ -156,6 +157,10 @@ dk_brief_report() { # DIR N ALIAS → 第 N 輪報告路徑（第 1 輪沿用舊
   else printf '%s' "$1/state/reviewer-$3.r$2.report.md"; fi
 }
 
+dk_brief_snap() { # DIR N → 第 N 輪 reviewer 讀的那一份 brief（dk-brief-review 開輪時存）
+  printf '%s' "$1/briefs/brief.r$2.md"
+}
+
 dk_brief_conclusion() { # REPORT → 必改數（可以開工＝0）；檔不在、沒有 ## 結論、或比對不上印空
   local line re='^(可以開工|要改 *([0-9]+) *處)'
   [ -f "$1" ] || return 0
@@ -203,6 +208,41 @@ dk_brief_trend() { # DIR → 「必改數走勢：第1輪 4 → 第2輪 0」；�
 dk_brief_tally() { # stdin＝dk_brief_rounds 的輸出 → "<有效輪數> <最後有效輪必改數|-> <最後一輪 N|0>"
   # 收斂＝有效輪數 0 或最後有效輪必改數 0
   awk '{ last = $1 } $2 != "skip" { v++; m = $2 } END { print v + 0, (v ? m : "-"), last + 0 }'
+}
+
+dk_brief_queued() { # DIR SHORT — 佇列（含 BOSS）派的題嗎：佇列目錄在，或建任務時留了記號。
+  # 只看目錄不夠：held、stopped 的項目可以 dk-queue remove，任務還在，不能因此就能收尾。
+  [ -d "$(dk_queue_dir "$2")" ] || grep -q '^DK_QUEUED="1"$' "$1/.task.env" 2>/dev/null
+}
+
+dk_brief_settled() { # DIR N → 第 N 輪最後一條 verdict 之後的 settled 交代，一列一條「<別名>#<i>: <怎麼處理>」
+  # 錨定同 dk_brief_mentions：緊接在 `settled <N>:` 或 `/` 之後的 <別名>#<i>: 才算；怎麼處理是空白、或照抄範例的「<怎麼處理>」不算。
+  dk_brief_events "$1" | awk -v n="$2" '
+    function emit(k, v) { sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v); if (k != "" && v != "" && index(v, "<怎麼處理>") == 0) out = out k ": " v "\n" }
+    $2 == "verdict" && $1 == n { seen = 1; out = ""; next }
+    $2 == "settled" && seen && $4 + 0 == n + 0 {
+      s = $0; sub(/^[^ ]+ settled settled [0-9]+:/, "", s); s = "/" s; key = ""
+      while (match(s, /\/[ \t]*p[0-9]+#[0-9]+:/)) {
+        emit(key, substr(s, 1, RSTART - 1))
+        key = substr(s, RSTART + 1, RLENGTH - 2); gsub(/[ \t]/, "", key); s = substr(s, RSTART + RLENGTH)
+      }
+      emit(key, s)
+    }
+    END { printf "%s", out }'
+}
+
+dk_brief_unsettled() { # DIR N SETTLED 別名… → 第 N 輪還沒交代的必改「p1#2、p2#1」；都交代了印空
+  local dir="$1" n="$2" have="$3" a m i miss=""; shift 3
+  for a in "$@"; do
+    m=$(dk_brief_alias_must "$dir" "$n" "$a")
+    case "$m" in skip|none) continue;; esac
+    i=1
+    while [ "$i" -le "$m" ]; do
+      [[ $'\n'"$have" == *$'\n'"$a#$i: "* ]] || miss="$miss${miss:+、}$a#$i"
+      i=$((i + 1))
+    done
+  done
+  printf '%s' "$miss"
 }
 
 dk_brief_overcap_check() { # TEXT — 人的原話：不得為空、不得含換行或 " $ ` \（它要原樣落進 process.md 的一行）

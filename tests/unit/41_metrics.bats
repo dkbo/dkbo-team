@@ -712,3 +712,84 @@ P
   local i; for i in $(seq 10 29); do printf '2026-09-01T10:02 tier 1 small lines 5 files 1: a\n2026-09-01T10:10 task-close merged abc\n' | mk "2026-09-$i-t$i"; done
   metrics --all; section 審查等級 | grep -qxF '| small | 20 | 0 | 0 |  |'
 }
+
+# ── 流程級別（lanes AC3）────────────────────────────────────────────────────────
+planned() { # 任務資料夾名 級別值（空字串＝不記 level 行） 必改數… — 每個必改數一輪；skip＝該輪全員略過
+  local name="$1" level="$2" n=0 m; shift 2
+  { echo "2026-09-01T10:00 task-new x"
+    for m in "$@"; do
+      n=$((n + 1)); echo "2026-09-01T10:01 brief-review round $n p1"
+      if [ "$m" = skip ]; then echo "2026-09-01T10:02 brief-review skipped: 逾時"
+      else echo "2026-09-01T10:02 brief-review verdict p1: 要改 $m 處"; fi
+    done
+    [ -z "$level" ] || echo "2026-09-01T10:05 level $level"
+  } | mk "$name"
+}
+flows() { section 彙總 | grep '^流程級別' ; }
+
+@test "lanes AC3: 單一任務多印流程級別；取最後一條 level 行、自由文字不算" {
+  planned 2026-09-01-mid "中（人指定）" 2
+  metrics mid; [ "$status" -eq 0 ]
+  section 計畫審查 | grep -qx '流程級別：中（人指定）'
+  printf '%s\n' "2026-09-01T10:06 level 大" "2026-09-01T10:07 ruling: level 中 是先前的判斷" >> "$M1/tasks/2026-09-01-mid/process.md"
+  metrics mid; [ "$(section 計畫審查 | grep '^流程級別')" = "流程級別：大" ]
+  planned 2026-09-01-bare 中
+  metrics bare; [ "$(section 計畫審查 | grep -c .)" = 2 ]
+  section 計畫審查 | grep -qx '—'; section 計畫審查 | grep -qx '流程級別：中'
+}
+
+@test "lanes AC3: --all 中／大／未分級 的任務數與有效輪平均（人指定併入、沒有有效輪不進平均）" {
+  planned 2026-09-01-m1 中 2
+  planned 2026-09-02-m2 "中（人指定）" 3 0
+  planned 2026-09-03-m3 中 0
+  planned 2026-09-04-b1 大 4 skip 0
+  planned 2026-09-05-b2 "大（人指定）"
+  planned 2026-09-06-old "" 2 1 0
+  mkdir -p "$M1/tasks/2026-09-07-noproc"
+  metrics --all; [ "$status" -eq 0 ]
+  eq "$(flows)" "流程級別 中：3 個任務，計畫審查有效輪平均 1.3
+流程級別 大：2 個任務，計畫審查有效輪平均 2.0
+流程級別 未分級：2 個任務，計畫審查有效輪平均 3.0"
+}
+
+@test "lanes AC3: 某一級沒有任何有效輪 → —" {
+  planned 2026-09-01-m1 中 skip
+  metrics --all
+  eq "$(flows)" "流程級別 中：1 個任務，計畫審查有效輪平均 —
+流程級別 大：0 個任務，計畫審查有效輪平均 —
+流程級別 未分級：0 個任務，計畫審查有效輪平均 —"
+}
+
+@test "lanes AC3: 收尾任務（settled 行）輪數與走勢照實算，不多算一輪" {
+  planned 2026-09-01-settle 中 2
+  printf '%s\n' "2026-09-01T10:06 brief-review settled 1: p1#1: 已改 / p1#2: 已改" >> "$M1/tasks/2026-09-01-settle/process.md"
+  metrics settle; [ "$status" -eq 0 ]
+  [ "$(section 計畫審查 | grep -c '^- ')" = 1 ]
+  section 計畫審查 | grep -qx '必改數走勢：第1輪 2'
+  metrics --all
+  flows | grep -qx '流程級別 中：1 個任務，計畫審查有效輪平均 1.0'
+}
+
+@test "lanes AC3: 全無 level 行時不印流程級別" {
+  planned 2026-09-01-old "" 2 0
+  metrics old; [ "$status" -eq 0 ]; refute_grep '流程級別' <<< "$output"
+  metrics --all; [ "$status" -eq 0 ]; refute_grep '流程級別' <<< "$output"
+  [ "$(section 彙總 | tail -n 4 | grep -c .)" -ge 3 ]
+  section 彙總 | grep -qx '修復波總數：0'
+}
+
+@test "lanes AC3: tier 與 level 行並存，審查等級與流程級別各算各的" {
+  mk 2026-09-01-both <<'P'
+2026-09-01T10:00 level 中
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:02 tier 1 heavy lines 900 files 1: a
+2026-09-01T10:10 task-close merged abc
+P
+  metrics both; [ "$status" -eq 0 ]
+  section 計畫審查 | grep -qx '流程級別：中'
+  section 波審查 | grep -qx '審查等級：波 1 heavy（900 行）'
+  metrics --all
+  section 審查等級 | grep -qxF '| heavy | 1 | 0 | 0 | 樣本不足 |'
+  section 審查等級 | grep -qxF '| 未記錄 | 0 | 0 | 0 | 樣本不足 |'
+  flows | grep -qx '流程級別 中：1 個任務，計畫審查有效輪平均 —'
+}

@@ -57,7 +57,9 @@ section() { # FILE HEADING
 
 @test "clearchore AC7: brain 篇講何時用雜務、先測才合併、exit 7、進度寫雜務檔，仍 ≤40 行" {
   f="$DK_ROOT/skills/brain/SKILL.md"
-  has "$f" '會先跑完整測試才合併' '原因清楚' '同一模組' '三處以內' 'guard' '授權' '合併這類安全閘' \
+  # 什麼算小改只寫在 LEADER.md「流程級別」，brain 篇引用不重寫
+  has "$DK_ROOT/LEADER.md" '原因清楚' '同一模組' '三處以內' 'guard' '授權' '安全閘' '合併'
+  has "$f" '會先跑完整測試才合併' \
     'exit 7' 'exit 3' '--skip-tests' '把進度寫進雜務檔' '主樹不能合併' '有未 commit 改動' '別 commit' 'cherry-pick' '已追蹤檔' '分支有新 commit' 'detached HEAD' '找不到雜務分支的 worktree'
   [ "$(wc -l < "$f")" -le 40 ]
 }
