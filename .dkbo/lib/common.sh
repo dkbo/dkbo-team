@@ -66,6 +66,7 @@ dk_slug() {
 # (dk_layout_even || true, agent list || return 0), so a wrong herdr shows up as a crooked
 # layout or a watcher that silently never fires. These two say what has actually been verified.
 DK_HERDR_MIN="0.9.0"        # below this dkbo refuses to run
+DK_CLAUDE_MIN="2.1.292"     # 子代理模式要的 Claude Code：Agent 工具從這一版起收 effort
 DK_HERDR_VERIFIED="0.9"     # the series tests/integration/herdr-real.sh confirmed the JSON shapes of
 dk_ver_ge() { # A B → 0 when version A >= B. Pure bash: `sort -V` is a GNU extension macOS's sort may lack,
   # and a lexical compare would call 0.10.0 older than 0.9.0. Deliberately unlike sort -V, 0.9 equals
@@ -105,6 +106,19 @@ dk_herdr_check() { # version floor + a one-shot warning above the verified serie
   esac
 }
 dk_require_herdr() { [ "${HERDR_ENV:-}" = 1 ] || dk_die "not running inside herdr (HERDR_ENV!=1)"; dk_herdr_check; }
+# 子代理模式（.task.env 的 DK_TASK_WORKERS=subagents）的任務不需要 herdr。直接讀綁定任務的檔，不看環境變數：
+# 這支在腳本最前面、還沒 dk_task_env 時就要能用。沒綁任務、讀不到檔、舊任務沒有這個鍵＝多窗格。
+dk_subagents() {
+  local d; d=$(dk_task_dir 2>/dev/null) || return 1
+  [ "$(sed -n 's/^DK_TASK_WORKERS="\(.*\)"$/\1/p' "$d/.task.env" 2>/dev/null | tail -1)" = subagents ]
+}
+dk_require_host() { dk_subagents || dk_require_herdr; }
+# .sessions/ 底下「這個 session 綁哪個任務」的檔名。hooks/dk-guard 照同一個順序找，改這裡要一起改。
+dk_session_key() {
+  if [ -n "${HERDR_PANE_ID:-}" ]; then echo "$HERDR_PANE_ID"
+  elif [[ "${CLAUDE_CODE_SESSION_ID:-}" =~ ^[A-Za-z0-9_-]+$ ]]; then echo "cc-$CLAUDE_CODE_SESSION_ID"
+  else echo none; fi
+}
 dk_json() { jq -r "$1"; }
 
 dk_task_dir() {
@@ -112,12 +126,13 @@ dk_task_dir() {
   # 那個狀態」，不是函式最後一個指令的狀態。dk_env_set 的第一行是 `d=$(dk_task_dir) || return 1`，
   # 所以掛了 rollback 型 trap EXIT 的失敗路徑上，每一次 dk_env_set 都在第一行靜默退出。
   if [ -n "${DK_TASK_DIR:-}" ]; then echo "$DK_TASK_DIR"; return 0; fi
-  local f="$DK_ROOT/.sessions/${HERDR_PANE_ID:-none}"
+  local f; f="$DK_ROOT/.sessions/$(dk_session_key)"
   [ -f "$f" ] || dk_die "no task bound to this pane; run dk-task-new or dk-resume <task>"
   echo "$DK_ROOT/tasks/$(cat "$f")"
 }
 dk_task_env() {
   local d; d=$(dk_task_dir) || return 1
+  unset DK_TASK_WORKERS   # 舊任務沒有這個鍵：不能吃到環境繼承值
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
 }
@@ -174,7 +189,7 @@ dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同
 }
 dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
-  DK_LAYOUT="grid"
+  DK_LAYOUT="grid"; DK_WORKERS="panes"
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
@@ -194,7 +209,7 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
     DK_PRIVATE_WORDS=""
   fi
   dk__settings_local "${1:-}"
-  export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
+  export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_WORKERS DK_SETTINGS_WARNED
   export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL DK_PR_BASE DK_PRIVATE_WORDS
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。

@@ -59,7 +59,8 @@ dk-status 只讀：不寫、不建、不刪任何檔，不呼叫 herdr，不需�
 | `index_note` | str | 可 | `tasks/INDEX.md` | 那一列的「一句結論」原文（常見 `—`、`merged <sha>`）；沒有那一列就 `null` |
 | `branch` | str | 可 | `.task.env` `DK_BRANCH` | 任務分支 |
 | `worktree` | str | 可 | `.task.env` `DK_WORKTREE` | 主 repo 的 worktree 路徑（結案後已刪） |
-| `task_tab` | str | 可 | `.task.env` `DK_TASK_TAB` | 任務根 tab 的 herdr id，給 dashboard 對上即時狀態 |
+| `task_tab` | str | 可 | `.task.env` `DK_TASK_TAB` | 任務根 tab 的 herdr id，給 dashboard 對上即時狀態；子代理任務沒有 tab |
+| `workers` | str | 否 | `.task.env` `DK_TASK_WORKERS` | 派工方式：`panes`（多窗格）或 `subagents`（子代理模式）；舊任務沒有這個鍵＝`panes` |
 | `repo_names` | [str] | 否 | `.repos` 第 1 欄 | 本任務的 repo 名，主 repo 在第一個；單 repo 是 `["main"]` |
 | `current_wave` | int | 可 | `.task.env` `DK_WAVE` | 目前開著的波號；沒有開著的波就 `null` |
 | `waves_planned` | int | 否 | `brief.md` 波次表 | 波次表裡不同波號的個數 |

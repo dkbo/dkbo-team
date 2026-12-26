@@ -388,3 +388,56 @@ hold_panes_lock() {
   run dk-wave-close; [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *settings.local.env* ]]; grep -q '^[^ ]* tests-local: DK_TEST_CMD$' "$d/process.md"; grep -q ' tests ok (true) ' "$d/process.md"
 }
+
+# ── 子代理模式 ────────────────────────────────────────────────────────────────
+sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR_* 全 unset、在 Claude Code 裡
+  no_herdr; claude_host sess-a; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+}
+sub_close() { # 名單換成子代理的兩列，記下主樹此刻的樣子（同 dk-wave-open）
+  sub_mode; printf 'login-backend subagent 1 dev 0 0\nlogin-qa subagent 1 review 0 0\n' > "$d/.panes"
+  sed -i 's/^DK_WAVE=.*/DK_WAVE=""/' "$d/.task.env"; sed -i '/ wave-open 1 /d' "$d/process.md"; mv "$d/.panes" "$d/p"; : > "$d/.panes"
+  dk-wave-open 1 >/dev/null; mv "$d/p" "$d/.panes"; echo "$(date +%Y-%m-%dT%H:%M) review 1 verdict a: ok" >> "$d/process.md"
+}
+@test "subworker AC7: 沒有 herdr 也結得了波，四道閘照舊，process 行格式相同" {
+  echo "DK_TEST_CMD=\"test -e $BATS_TEST_TMPDIR/pass\"" >> "$DK_ROOT/settings.env"   # 開波前就寫好：波中改它會被算成主樹有變
+  sub_close; sed -i 's/^status: done/status: working/' "$d/state/qa.md"
+  run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"not done: login-qa"* ]]
+  sed -i 's/^status: working/status: done/' "$d/state/qa.md"; sed -i '/review 1 verdict/d' "$d/process.md"
+  run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"review 1 verdict"* ]]; echo "2026-01-01T00:00 review 1 verdict a: ok" >> "$d/process.md"
+  mkdir -p "$WORKTREE_PATH/zzz"; echo x > "$WORKTREE_PATH/zzz/x"; run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"unowned change: zzz/x"* ]]; rm "$WORKTREE_PATH/zzz/x"
+  run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"tests failed"* ]]; touch "$BATS_TEST_TMPDIR/pass"
+  run dk-wave-close; [ "$status" -eq 0 ]; [[ "$output" == *"closed 2"* ]]; [[ "$output" != *主樹* ]]
+  grep -q ' wave-close 1 tests ok (test -e .*) 2 agents closed$' "$d/process.md"; [ ! -s "$d/.panes" ]; [ -z "$(stub_calls)" ]
+  refute_grep ' main-drift ' "$d/process.md"; [ ! -e "$d/.blocked/wave-1.main" ]
+}
+@test "subworker AC7: --agent 只移除名單" {
+  sub_close; run dk-wave-close --agent login-qa; [ "$status" -eq 0 ]; [ "$output" = "closed login-qa" ] || [[ "$output" == *"closed login-qa"* ]]
+  refute_grep '^login-qa ' "$d/.panes"; grep -q '^login-backend ' "$d/.panes"; grep -q ' pane-close login-qa$' "$d/process.md"; [ -z "$(stub_calls)" ]
+}
+@test "subworker AC7: 主樹多出來或內容變了的檔列出來警告：改檔、新增檔、開波前就髒的檔" {
+  cd "$PROJECT"; echo 1 > tracked.txt; echo 1 > reverted.txt; git add tracked.txt reverted.txt; git -c user.name=t -c user.email=t@t commit -qm t
+  echo mine > "was dirty.txt"; echo mine > untouched.txt; echo mine > reverted.txt; echo mine > later-committed.txt
+  sub_close
+  echo 2 > tracked.txt; echo x > 新檔.txt; echo more >> "was dirty.txt"; git checkout -q -- reverted.txt
+  git add later-committed.txt; git -c user.name=t -c user.email=t@t commit -qm later; echo z > "$DK_ROOT/tasks/zzz.md"
+  run dk-wave-close; [ "$status" -eq 0 ]; line=$(grep ' main-drift 1: ' "$d/process.md")
+  for s in tracked.txt 新檔.txt 'was dirty.txt' reverted.txt; do [[ "$output" == *"$s"* ]] && [[ "$line" == *"$s"* ]] || { echo "缺 $s"; echo "$output"; false; }; done
+  for s in untouched.txt zzz.md; do [[ "$output" != *"$s"* ]] || { echo "多 $s"; false; }; done
+}
+@test "subworker AC7: 多 repo 時每個 repo 各比一份，帶前綴；閘沒過也看得到警告" {
+  teardown_project; setup_project; setup_multirepo; d=$(fixture_task login 使用者登入); fixture_brief "$d"; sub_close; echo x > "$REPO_API/oops.txt"
+  run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"api:oops.txt"* ]]; refute_grep ' main-drift ' "$d/process.md"
+}
+@test "subworker fix2: --force 清名單時對名單上的子代理印要停掉的 id" {
+  sub_close; dk-process "agent-id login-qa a7"; sed -i 's/^status: done/status: working/' "$d/state/qa.md"
+  run dk-wave-close --force; [ "$status" -eq 0 ]; [[ "$output" == *"login-qa"*"先用 TaskStop 停掉舊的 a7，確認停了再派"* ]]
+}
+@test "subworker fix2: 開波後直接 commit 進主樹的檔也警告；只動到任務紀錄的 commit 不算" {
+  c() { git -C "$PROJECT" add -A "$1"; git -C "$PROJECT" -c user.name=t -c user.email=t@t commit -qm x; }
+  sub_close; echo r > "$DK_ROOT/tasks/note.md"; c .dkbo/tasks; run dk-wave-close; [ "$status" -eq 0 ]; [[ "$output" != *主樹* ]]
+  teardown_project; setup_project; d=$(fixture_task login 使用者登入); fixture_brief "$d"
+  printf 'login-backend wC:p2 0 dev 1 1\nlogin-qa wC:p3 0 review 1 2\n' > "$d/.panes"; sub_close
+  echo x > "$PROJECT/oops 1.txt"; c "oops 1.txt"
+  run dk-wave-close --force; [ "$status" -eq 0 ]; [[ "$output" == *"新 commit"*"oops 1.txt"* ]]; grep -q ' main-commits 1: oops 1.txt' "$d/process.md"
+}

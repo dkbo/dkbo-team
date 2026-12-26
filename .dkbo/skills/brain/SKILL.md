@@ -7,6 +7,7 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指�
 先讀 `.dkbo/LEADER.md`，再照本篇。
 
 ## 收到人的請求時分流
+- 子代理模式只用在任務：雜務固定用多窗格（`dk-chore` 要 herdr）；評議波開在子代理任務裡就照 `.dkbo/SUBAGENTS.md` 派（只有 claude）。
 - 跨產品的進度、派工、待決是 BOSS 的事（`/dkbo-boss`，`ws` 底下所有產品的常駐總管）：人要的是這個就告訴他叫它。
 - 是進行中任務的一部分 → 調波次表（記 process.md），不改 brief 的需求與驗收。
 - 獨立、不改程式（翻譯、畫圖、整理） → `dk-chore <角色> "<交代>"`。對雜務員工回話要先等它閒：`herdr agent wait <agent> --until idle --timeout 300000 && herdr agent prompt <agent> "..."`（忙的時候直接 prompt 可能被吃掉；領導不用 dk-msg，員工用 `dk-msg leader`）；收到它的 `[DONE] from chore-…` 後看結果，再 `dk-chore-close <agent>`（`--code` 的會先跑完整測試才合併回 main，見「程式雜務的測試關卡」）。懷疑漏收就看 `tasks/_chores/messages.log` 的 `[DONE]`；雜務檔一天一夾（`_chores/<日期>/`），堆多了在沒有雜務在跑時跑 `dk-chore-tidy` 歸檔。還活著的雜務是 `.dkbo/.sessions/chores/` 裡剩下的那些；雜務檔的 `status:` 不是完成訊號。

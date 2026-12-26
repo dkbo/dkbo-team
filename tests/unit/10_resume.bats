@@ -240,3 +240,39 @@ stop_procs() { local p; [ ! -f "$PROJECT/procs" ] || while read -r p; do kill "$
   [ "$(cat "$DK_ROOT/.sessions/wB:p1")" = "$(basename "$d")" ]
   grep -qx 'watch: disabled (DK_NO_WATCH)' <<< "$output"
 }
+
+# --- subworker AC8 ---------------------------------------------------------------------
+sub() { # 把 setup 的任務換成子代理模式、沒有 herdr
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"; rm -f "$DK_ROOT/.sessions/wB:p1"
+  no_herdr; claude_host sess-b
+}
+@test "subworker: dk-resume <短名> 沒有 herdr 也能用，重綁到目前 session" {
+  sub; run dk-resume; [ "$status" -ne 0 ]
+  run dk-resume login; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$DK_ROOT/.sessions/cc-sess-b")" = "$(basename "$d")" ]
+  run dk-resume; [ "$status" -eq 0 ]; [[ "$output" == *"## 你是 leader-login"* ]]; [ "${#lines[@]}" -le 150 ]
+  [ -z "$(stub_calls)" ]
+}
+@test "subworker: 在線員工印 state 與最後一條 agent-id，提醒換過 session 要用 --resume 重派" {
+  sub; now=$(date +%s)
+  printf 'login-frontend subagent %s dev 0 0\nlogin-qa subagent %s review 0 0\n' "$((now - 90))" "$now" > "$d/.panes"
+  printf '2026-09-10T12:00 agent-id login-frontend aaa1\n2026-09-10T12:01 agent-id login-frontend bbb2\n' >> "$d/process.md"
+  run dk-resume login; [ "$status" -eq 0 ]
+  on=$(sed -n '/^## 在線員工/,/^## BACKLOG/p' <<< "$output")
+  grep -qx 'login-frontend state=working agent-id=bbb2 等了 1 min' <<< "$on" || { echo "$on"; false; }
+  grep -qx 'login-qa state=（沒有 state） agent-id=（沒有記錄） 等了 0 min' <<< "$on" || { echo "$on"; false; }
+  grep -q -- '--resume' <<< "$on"; refute_grep '^tab ' <<< "$on"; [[ "$output" != *"tab:"* ]]
+}
+@test "subworker: 還沒交棒的子代理任務，倉庫段不說開 tab" {
+  sub; rm "$d/.repos"
+  run dk-resume login; [ "$status" -eq 0 ]; [[ "$output" == *"尚未交棒"* ]]; [[ "$output" != *"開 tab"* ]]
+}
+@test "subworker: A 開題到 gate1、交棒，B 跑 dk-resume <短名> 後 dk-wave-open 1 成功" {
+  no_herdr; claude_host sess-a
+  p=$(dk-task-new pay "付款" --workers subagents); dk-process "brief-review skipped: 測試"; dk-task-new pay --gate1 >/dev/null
+  fixture_brief "$p"; dk-leader pay --run >/dev/null
+  export CLAUDE_CODE_SESSION_ID=sess-b
+  run dk-wave-open 1; [ "$status" -ne 0 ]
+  dk-resume pay >/dev/null
+  run dk-wave-open 1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+}

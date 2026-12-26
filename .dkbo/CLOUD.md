@@ -7,6 +7,7 @@
 - 這是選用功能，不用它，dkbo 照常運作。
 - 目前只支援 Claude Code 雲端 session（Claude）。
 - 本地的 herdr 用法不受影響，仍支援 Claude、Codex、agy。
+- 執行 session 用子代理模式（`--workers subagents`）就可以不裝 herdr：下面的 setup script 裝 herdr 那段與「起 herdr」都用不到。見 [SUBAGENTS.md](SUBAGENTS.md)。（雲端未驗證）
 - 其他工具目前透過 PR 協作：各自推分支、開 PR。
 - 雲端 session 要有 Pro、Max、Ultra、Team 方案，或含 Claude Code 席次的 Enterprise（[官方說明](https://code.claude.com/docs/en/claude-code-on-the-web)）。
 
@@ -15,7 +16,7 @@
 | 角色 | 做什麼 |
 |---|---|
 | 總管 session | 跟你討論、查狀態、開雲端 session。自己不寫程式。 |
-| 執行 session | 一個任務一台。裡面照樣用 herdr 帶員工。 |
+| 執行 session | 一個任務一台。裡面照樣用 herdr 帶員工（子代理模式改用 Agent 工具）。 |
 | GitHub | 放分支、PR、CI。 |
 
 ## 流程

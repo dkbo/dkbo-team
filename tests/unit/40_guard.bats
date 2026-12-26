@@ -322,3 +322,98 @@ denies() { # CMD [樣式名片段]
   chmod u+w "$DK_TASK_DIR"
   [ ! -e "$DK_TASK_DIR/guard.log" ]
 }
+
+# ── 子代理模式：hook 的環境沒有 DK_*，從 CLAUDE_PROJECT_DIR 與輸入找回專案、任務與員工 ──────────
+sub_guard() { # BIND_KEY — 假專案：任務綁在 BIND_KEY，agent-id 記過 login-backend=a1
+  unset DK_ROOT DK_TASK_DIR DK_AGENT HERDR_PANE_ID
+  export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/proj"; T="$CLAUDE_PROJECT_DIR/.dkbo/tasks/2026-01-01-login"
+  mkdir -p "$T" "$CLAUDE_PROJECT_DIR/.dkbo/.sessions"; echo 2026-01-01-login > "$CLAUDE_PROJECT_DIR/.dkbo/.sessions/$1"
+  echo 'DK_GUARD_DENY_RE="^make nuke"' > "$CLAUDE_PROJECT_DIR/.dkbo/settings.env"
+  printf '%s\n' '2026-01-01T00:00 agent-id login-qa a1' '2026-01-01T00:01 agent-id login-backend a1' > "$T/process.md"
+}
+gs() { # CMD [AGENT_ID] [SESSION_ID]
+  jq -n --arg c "$1" --arg a "${2-a1}" --arg s "${3-sess-a}" '{session_id:$s,agent_id:$a,agent_type:"dkbo-worker",tool_name:"Bash",tool_input:{command:$c}}' | "$GUARD"
+}
+@test "subworker AC10: 沒有 DK_* 時照 session_id 找到任務，guard.log 記員工名；專案自訂樣式也生效" {
+  sub_guard cc-sess-a
+  run gs 'git push'; [ "$status" -eq 2 ]; grep -Eq '^[0-9T:-]+ login-backend git push$' "$T/guard.log"
+  run gs 'make nuke'; [ "$status" -eq 2 ]
+  run gs 'git push' a9; [ "$status" -eq 2 ]; tail -1 "$T/guard.log" | grep -Eq ' a9 git push$'   # 還沒記 agent-id
+  run gs 'git status'; [ "$status" -eq 0 ]; [ "$(wc -l < "$T/guard.log")" -eq 3 ]
+}
+@test "subworker AC10: 有 HERDR_PANE_ID 就用它當鍵，不看 session_id" {
+  sub_guard w1:p2; export HERDR_PANE_ID=w1:p2
+  run gs 'git push'; [ "$status" -eq 2 ]; grep -Eq ' login-backend git push$' "$T/guard.log"
+}
+@test "subworker AC10: 任何一步找不到都不寫紀錄、不報錯，判定照舊" {
+  sub_guard cc-other
+  run gs 'git push'; [ "$status" -eq 2 ]; [ "${#lines[@]}" -eq 1 ]; run gs ls; [ "$status" -eq 0 ]
+  run gs 'git push' a1 '../../x'; [ "$status" -eq 2 ]; [ ! -e "$T/guard.log" ]
+  echo '../../../etc' > "$CLAUDE_PROJECT_DIR/.dkbo/.sessions/cc-sess-a"; run gs 'git push'; [ "$status" -eq 2 ]; [ "${#lines[@]}" -eq 1 ]
+  unset CLAUDE_PROJECT_DIR; run gs 'git push'; [ "$status" -eq 2 ]; [ "${#lines[@]}" -eq 1 ]; run gs 'make nuke'; [ "$status" -eq 0 ]
+}
+@test "subworker AC10: 雜務員工（有 DK_AGENT、沒有 DK_TASK_DIR）照舊不寫紀錄" {
+  sub_guard cc-sess-a; export DK_AGENT=chore-it-1 DK_ROOT="$CLAUDE_PROJECT_DIR/.dkbo"
+  run gs 'git push'; [ "$status" -eq 2 ]; [ ! -e "$T/guard.log" ]
+}
+# ── 有 agent_id＝一定是子代理：只准人或領導做的事一律擋 ─────────────────────────
+E1="export DK_ROOT='/p/.dkbo' DK_TASK_DIR='/p/t' DK_AGENT='login-backend' DK_ISOLATED='0'"
+@test "subworker fix2: 子代理跑領導的指令一律擋，各種寫法都算，帶了身分也一樣；guard.log 記員工名" {
+  sub_guard cc-sess-a; local c n=0
+  for c in 'dk-pending answer 1A' 'dk-pending grant 1' 'dk-pending drop 1' 'dk-ship push "x"' 'dk-queue status' 'dk-task-new a "b"' dk-task-close \
+           'dk-wave-open 1' 'dk-wave-close --force' 'dk-spawn qa' 'dk-leader login --run' 'dk-review --task' 'bash /p/.dkbo/bin/dk-brief-review --recheck' \
+           '/p/.dkbo/bin/dk-spawn qa' '"$DK_ROOT/bin/dk-spawn" qa' 'bash /p/.dkbo/bin/dk-ship push' 'bash -x ./.dkbo/bin/dk-pending answer 1A' \
+           'cd /p && dk-wave-close' "$E1"$'\n''"$DK_ROOT/bin/dk-task-close"' "$E1 && dk-spawn qa" 'FOO=1 env BAR=2 dk-spawn qa' "bash -c 'cd /p; dk-spawn qa'"; do
+    run gs "$c"; [ "$status" -eq 2 ] || { echo "沒擋：$c"; false; }; [ "${#lines[@]}" -eq 1 ]; n=$((n + 1))
+  done
+  [ "$(grep -c ' login-backend dk-' "$T/guard.log")" -eq "$n" ]
+}
+@test "subworker fix2: 子代理的 dk-msg 沒給 DK_AGENT 就擋，叫他貼派工檔那段 export；有給就放行" {
+  sub_guard cc-sess-a; local c
+  for c in 'dk-msg leader "[DONE] x"' '/p/.dkbo/bin/dk-msg qa "[TASK] x"' 'bash /p/.dkbo/bin/dk-msg leader "[DONE] x"' "DK_AGENT= dk-msg leader x" \
+           'DK_AGENT=a dk-whoami; dk-msg leader x' 'echo DK_AGENT=a; dk-msg leader x' 'DK_AGENT=a; dk-msg leader x' "$E1; unset DK_AGENT; dk-msg leader x"; do
+    run gs "$c"; [ "$status" -eq 2 ] || { echo "沒擋：$c"; false; }; [[ "$output" == *派工檔*export* ]]
+  done
+  for c in "$E1"$'\n''"$DK_ROOT/bin/dk-msg" leader "[DONE] 改了 dk-spawn"' "$E1 && cd /w && dk-msg leader x" 'DK_AGENT=a dk-msg leader x' 'env DK_AGENT=a dk-msg leader x' \
+           'DK_AGENT=a; export DK_AGENT; dk-msg leader x' "$E1; bash /p/.dkbo/bin/dk-msg leader x"; do
+    run gs "$c"; [ "$status" -eq 0 ] || { echo "誤擋：$c"; echo "$output"; false; }
+  done
+}
+@test "subworker fix2: 只是提到名字、唯讀的指令不誤擋；沒有 agent_id 的判定完全不變" {
+  sub_guard cc-sess-a; local c
+  for c in 'echo "dk-spawn qa"' 'grep -n dk-ship .dkbo/bin/dk-ship' 'cat /p/.dkbo/bin/dk-wave-close' 'git commit -m "修 dk-msg 與 dk-spawn"' 'bash -n .dkbo/bin/dk-spawn' \
+           'tests/run.sh tests/unit/07_spawn.bats' dk-whoami dk-resume 'dk-pending list' 'dk-process "minor: x"' 'dk-review-pack 1' 'ls # dk-spawn'; do
+    run gs "$c"; [ "$status" -eq 0 ] || { echo "誤擋：$c"; echo "$output"; false; }
+  done
+  for c in 'dk-spawn qa' 'dk-ship push x' 'dk-pending answer 1A' 'dk-msg leader "[DONE] x"' 'bash /p/.dkbo/bin/dk-task-close'; do
+    allows "$c"; run gs "$c" ''; [ "$status" -eq 0 ]
+  done
+}
+@test "subworker fix3: BOSS、產品、雜務、驗收、熔斷、標題這幾支也照子指令擋；查詢放行" {
+  sub_guard cc-sess-a; local c v
+  for v in answer grant drop order add go next remove start stop resume run upgrade enroll unenroll --tick; do set -- "$@" "dk-boss $v x"; done
+  for c in "$@" dk-boss 'dk-ws init a' 'dk-ws add a b' 'dk-ws upgrade "x"' 'dk-ws remote x' dk-verify 'dk-chore it "x"' 'dk-chore-close x' dk-chore-tidy \
+           'dk-kind up codex' 'dk-kind down codex' 'dk-title set "x"' 'dk-title auto'; do
+    run gs "$c"; [ "$status" -eq 2 ] || { echo "沒擋：$c"; false; }
+    allows "$c"
+  done
+  for c in 'dk-boss status' 'dk-boss pending' dk-ws 'dk-ws list' 'dk-ws check a' 'dk-ws 2>&1 | head' 'dk-ws > /tmp/x' dk-kind 'dk-kind status' dk-title 'dk-title login' dk-newthing; do
+    run gs "$c"; [ "$status" -eq 0 ] || { echo "誤擋：$c"; echo "$output"; false; }
+  done
+}
+@test "subworker fix3: nice、setsid、重導向寫在前面或中間也認得；沒有 agent_id 時這幾種照舊不管" {
+  sub_guard cc-sess-a; local c
+  for c in 'nice dk-ship push x' 'nice -n 5 dk-ship push x' 'nice -5 dk-spawn qa' 'setsid -w dk-ship push x' '2>&1 dk-ship push x' '>/dev/null dk-spawn qa' \
+           '> /tmp/x 2>&1 dk-spawn qa' 'dk-pending 2>/dev/null answer 1A' 'nice bash /p/dk-ship push' '2>&1 git push'; do
+    run gs "$c"; [ "$status" -eq 2 ] || { echo "沒擋：$c"; false; }
+    allows "$c"
+  done
+  run gs '2>&1 grep dk-ship x'; [ "$status" -eq 0 ]; run gs 'nice tests/run.sh dk-ship'; [ "$status" -eq 0 ]
+}
+@test "subworker fix3: .dkbo/bin/ 每一支 dk-* 都在 guard 的分類表恰好一次，表上沒有不存在的腳本" {
+  local rules have want
+  rules=$(sed -n "/^SUB_RULES='/,/^'/p" "$GUARD" | sed '1d;$d'); [ -n "$rules" ]
+  refute_grep -vE '^(擋|放行|身分) dk-[a-z-]+$|^(只准|不准) dk-[a-z-]+( [a-z-]+)+$' <<< "$rules"
+  have=$(awk '{print $2}' <<< "$rules" | sort); want=$(cd "$REPO_ROOT/.dkbo/bin" && printf '%s\n' dk-* | sort)
+  [ "$have" = "$want" ] || { echo "分類表（<）與 bin/（>）不一致，新腳本要在 hooks/dk-guard 的 SUB_RULES 分類："; diff <(echo "$have") <(echo "$want"); false; }
+}

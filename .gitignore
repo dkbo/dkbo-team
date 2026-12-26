@@ -10,6 +10,7 @@ example/node_modules/
 docs/
 # 原始碼倉自裝 dkbo 的產物（.dkbo/install.sh 產生；本倉不發佈這些）
 .claude/skills/
+.claude/agents/dkbo-worker.md
 .agents/
 AGENTS.md
 CLAUDE.md

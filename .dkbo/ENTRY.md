@@ -1,6 +1,6 @@
 # dkbo 入口
 
-執行 `.dkbo/bin/dk-whoami`。
+執行 `.dkbo/bin/dk-whoami`。被派工檔叫起來的子代理以派工檔的身分為準（不帶派工檔的環境變數跑 `dk-whoami` 會得到 `leader`，不算數）。
 
 - 輸出 `employee <角色> <名字> <任務目錄>` → 讀 `$DK_ROOT/roles/<角色>.md` 與 `$DK_ROOT/PROTOCOL.md`（`DK_ROOT` 是你 pane 的環境變數，指向主工作樹的 .dkbo/），照它們行事。你不是領導。
 
