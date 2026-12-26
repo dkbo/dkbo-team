@@ -24,17 +24,59 @@ load ../helpers
   [ "$(ls -A "$BATS_TEST_TMPDIR/d/tasks/old")" = brief.md ]
 }
 
+# test job 的一個步驟（從 `      - <第一行>` 到下一個步驟），去掉註解
+ci_job() { sed -n '/^  test:$/,/^  shellcheck:$/p' "$REPO_ROOT/.github/workflows/ci.yml"; }
+ci_step() { ci_job | grep -vE '^ *#' | awk -v h="      - $1" '/^      - / { on = ($0 == h) } on'; }
 @test "ci.yml 往正式版的路上都跑整套 bats，跳過的是步驟不是 job" {
-  local job w
-  job=$(sed -n '/^  test:$/,/^  shellcheck:$/p' "$REPO_ROOT/.github/workflows/ci.yml")
-  [ "$(grep -cE '^ +(- )?if: ' <<< "$job")" = 1 ]
-  grep -qxF '      - if: >-' <<< "$job"
+  local job s w
+  job=$(ci_job)
+  # 只有兩個 if，都在步驟裡：跑整套、整套記號。job 層一個都不能有，不然 publish 會跟著 skip
+  [ "$(grep -cE '^ +(- )?if: ' <<< "$job")" = 2 ]
+  [ "$(grep -cE '^    if:' <<< "$job")" = 0 ]
+  s=$(ci_step 'id: bats'); grep -qxF '        if: >-' <<< "$s"
   for w in "github.ref == 'refs/heads/master'" "github.event_name == 'pull_request'" "github.ref_type == 'tag'" \
            "startsWith(github.ref, 'refs/heads/release/')" "startsWith(github.ref, 'refs/heads/hotfix/')"; do
-    grep -qF "$w ||" <<< "$job"
+    grep -qF "$w ||" <<< "$s"
   done
+  # beta 不跑整套：手動執行那一項排除它，其他項都沒提到它
+  grep -qxF "          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta'))" <<< "$s"
+  [ "$(grep -c beta <<< "$s")" = 1 ]
   # 到 master 的 PR 不給 BASE，才會是整套
-  grep -qF "BASE: \"\${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}\"" <<< "$job"
+  grep -qF "BASE: \"\${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}\"" <<< "$s"
+}
+@test "ci.yml：只有 ci-dedupe 成功且明確輸出 skip 才跳過整套；那一步壞掉不會紅，也不會拖住" {
+  local s
+  s=$(ci_step 'id: bats')
+  [ "$(grep -A1 -xF '        if: >-' <<< "$s" | tail -1)" = "          (steps.dedupe.outcome != 'success' || steps.dedupe.outputs.suite != 'skip') && (" ]
+  [ "$(ci_job | grep -c 'steps\.dedupe')" = 1 ]
+  s=$(ci_step 'id: dedupe')
+  grep -qxF '        continue-on-error: true' <<< "$s"
+  grep -qxF '        timeout-minutes: 2' <<< "$s"
+  grep -qxF '        run: tools/ci-dedupe' <<< "$s"     # 外人可控的字串只走 env
+  grep -qxF '          GH_TOKEN: ${{ github.token }}' <<< "$s"
+  grep -qxF '          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}' <<< "$s"
+  grep -qxF '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' <<< "$s"
+  [ "$(grep -c '\${{' <<< "$s")" = 3 ]
+}
+@test "ci.yml：整套記號只在整套那一步成功時才有，精簡版不算" {
+  local s
+  s=$(ci_step 'name: 整套 bats 跑完且全綠'); [ -n "$s" ]
+  grep -qxF "        if: steps.bats.outcome == 'success' && (github.event_name != 'pull_request' || github.base_ref == 'master')" <<< "$s"
+  [ "$(grep -c 'continue-on-error' <<< "$s$(ci_step 'id: bats')")" = 0 ]   # 有的話，紅了也會往下走
+  # 記號排在整套後面
+  [ "$(ci_job | grep -E '^      - (id: bats|name: 整套)' | head -1)" = '      - id: bats' ]
+}
+@test "ci.yml：權限只有 test job 多 actions: read；publish 與 prepare-release 的接線沒變" {
+  local y="$REPO_ROOT/.github/workflows/ci.yml" p
+  [ "$(sed -n '/^permissions:$/,/^$/p' "$y" | grep -c .)" = 2 ]; grep -qx '  contents: read' "$y"
+  [ "$(grep -c 'permissions:' "$y")" = 3 ]
+  ci_job | grep -qE '^    permissions: \{ contents: read, actions: read \}( |$)'
+  [ "$(grep -v '^ *#' "$y" | grep -c 'actions: read')" = 1 ]
+  p=$(sed -n '/^  publish:$/,$p' "$y")
+  grep -qxF "    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/beta')" <<< "$p"
+  grep -qxF '    needs: [test, shellcheck]' <<< "$p"
+  # 機器人開的 PR 不觸發 CI，整套靠這一行跑到
+  grep -qE '^ +gh workflow run ci\.yml --ref "release/\$v"( |$)' "$REPO_ROOT/.github/workflows/prepare-release.yml"
 }
 
 # --changed：在暫存倉裡改一個檔、commit，看挑了哪些測試檔

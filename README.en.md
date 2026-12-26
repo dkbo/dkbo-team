@@ -191,7 +191,7 @@ tests/run.sh                          # full unit suite; clones bats-core into t
 tests/run.sh --changed origin/beta    # trimmed: quick checks plus tests related to your changes (uncommitted and untracked included)
 tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
 tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh   # target: zero warnings
+shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh   # target: zero warnings
 ```
 
 This repo's `DK_TEST_CMD` is `tests/run.sh --changed origin/beta`: closing a wave or a task locally runs only the trimmed set, and CI runs the full suite on the way to a release. The trade-off is that a local green only covers tests related to your changes, so a miss shows up late; run `tests/run.sh` for the full suite locally.
@@ -200,7 +200,7 @@ This repo's `DK_TEST_CMD` is `tests/run.sh --changed origin/beta`: closing a wav
 
 New CHANGELOG entries go into `changes/<task-folder>.md` (one fragment per task; nothing is added to `## Unreleased` any more) and `tools/changelog-release <version> --tests <N>` merges them into one version section at release time; documentation tests live in `25_docs_<task-short>.bats` and read their own entries through `changes_text`.
 
-CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on every push and pull request. The full unit test suite runs only for `release/*`, `hotfix/*`, `master`, pull requests into `master` and `v*` tags; pull requests into `beta` run a quick set plus the tests related to the changed files. Run the workflow manually to test a development branch. Version-string consistency is one of the bats tests and is also checked before each beta. Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
+CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on every push and pull request. The full unit test suite runs only for `release/*`, `hotfix/*`, `master`, pull requests into `master` and `v*` tags, and `master` and those pull requests skip it when the same content already passed on the branch (for pull requests, a branch run still in progress also counts); pull requests into `beta` run a quick set plus the tests related to the changed files. Run the workflow manually to test a development branch. Version-string consistency is one of the bats tests and is also checked before each beta. Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
 
 ## Documents
 
