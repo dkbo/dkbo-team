@@ -1,0 +1,56 @@
+# cidedupe-it 報告（波 1）
+## 做了什麼
+- `tools/ci-dedupe`（新）：判斷同一個 git tree 的整套 bats 跑過了沒，寫 `suite=skip|full` 到 `$GITHUB_OUTPUT`，理由印在 log，永遠 exit 0。只在「push 到 master」與「本倉 release/*、hotfix/* 到 master 的 PR」查詢，其他一律 full、不呼叫 gh。每次呼叫 gh 都包 `timeout`：15 秒 × 最多 6 次 = 90 秒。
+- `ci.yml`：test job 加 `actions: read`、判斷步驟（`id: dedupe`，`continue-on-error`、`timeout-minutes: 2`）、整套步驟加上「不是明確 skip 才跑」、記號步驟「整套 bats 跑完且全綠」；shellcheck 清單加新腳本。
+- 測試：57（新，16 條）、54（+3 條）、37（清單與步驟抽取）。
+- 文件：`changes/README.md`、小檔；README.md 與 README.en.md 各改 shellcheck 清單與 CI 說明一行（依 process.md 12:59 的裁決）。
+
+### 改到的既有斷言（新舊對照）
+| 檔 | 舊 | 新 |
+|---|---|---|
+| 54「往正式版的路上都跑整套」 | test job 剛好 1 個 `if` | 剛好 2 個（整套、記號），另加 job 層 0 個 |
+| 54 同上 | `      - if: >-` | 限定在 `id: bats` 那一步裡的 `        if: >-`；五個條件與 BASE 也改在那一步裡找（原本是整個 job） |
+| 54 同上 | 沒有 beta 的斷言 | 新增：手動執行那項排除 beta，且整套步驟只提到 beta 一次 |
+| 37 `ci_test_script` | 抽出 test job 所有 `run:` | 只抽 `id: bats` 那一步；另要求整個 job 剛好一處跑 `tests/run.sh`，抽出的內容也要有它 |
+| 37 `sc_targets` 與涵蓋清單 | 沒有新腳本 | 加 `tools/ci-dedupe` |
+
+37 實跑步驟的三條測試本身沒改。
+## 測試
+- 測試閘（brief 那一條原樣）：exit 0，323 條 ok、0 條 not ok；9 條 skip 都是既有的「小檔已在出版時合成」，37 沒有被 skip。
+- `shellcheck tools/ci-dedupe`：零警告。
+- `git diff bbdb447 -- .github/workflows/publish.yml .github/workflows/prepare-release.yml`：空；`tests/run.sh`、`tests/helpers.bash`、`tests/stub/` 也零差異。
+- 改壞檢查：在 /tmp 的複本把腳本與 ci.yml 各改壞一處，共 15 種（拿掉 tree、repo、workflow、event、conclusion、status、記號、分支、sha、fork 等條件），每一種都有測試變紅。第一輪「拿掉 status」沒有紅，補一條反例後變紅。
+- 真的 GitHub API（只讀）：用 0.23.0 的 master commit f36e348 跑腳本，約 4 秒，輸出 full，理由是同 tree 有成功紀錄但沒有記號，符合預期。
+- 整套 `tests/run.sh` 沒有跑，照 brief 只跑測試閘。
+### 紅
+```
+$ tests/run.sh tests/unit/57_ci_dedupe.bats          # 還沒有 tools/ci-dedupe
+not ok 1 … not ok 16（16 條全紅）；sed: can't read …/tools/ci-dedupe: No such file or directory
+$ bats -f 'ci.yml' tests/unit/54_shard.bats          # 新的 54 對 bbdb447 的 ci.yml，在 /tmp 的 git archive 複本
+ok 1 ci.yml 的分片編號 1..N 與分母一致
+not ok 2 ci.yml 往正式版的路上都跑整套 bats，跳過的是步驟不是 job
+not ok 3 ci.yml：只有 ci-dedupe 成功且明確輸出 skip 才跳過整套；那一步壞掉不會紅，也不會拖住
+not ok 4 ci.yml：整套記號只在整套那一步成功時才有，精簡版不算
+not ok 5 ci.yml：權限只有 test job 多 actions: read；publish 與 prepare-release 的接線沒變
+$ tests/run.sh tests/unit/37_shellcheck.bats         # 兩份 README 還沒加新腳本
+not ok 5 README.md 與 README.en.md 的 shellcheck 清單與 sc_targets 同一個集合
+```
+57 的紅是因為腳本不存在；54 是事後補取的。
+### 綠
+```
+$ tests/run.sh tests/unit/57_ci_dedupe.bats
+ok 1 … ok 16
+$ tests/run.sh tests/unit/54_shard.bats
+ok 1 … ok 13
+$ tests/run.sh tests/unit/37_shellcheck.bats
+ok 1 … ok 8（shellcheck 在 PATH，沒有 skip）
+```
+## 自我審查
+- 除錯紀錄：第一次實作後 57 的 1、2、11、16 紅。根因是 `MARK=` 那行後面接了註解，測試的 sed 取不到名稱，假回應的記號變成空字串。註解移到上一行就過；反例在 `MARK` 有值之後全部重跑過。
+- 手動對 master 執行 `ci`：照跑整套、不查詢（AC1 只寫 push；這樣人想重跑時有辦法）。
+- 候選超過查詢上限時照跑（master 最多看 5 次 run，PR 最多 4 次）。
+- 只重跑失敗的那幾份時，若 API 沒列全四份就照跑，不會誤放。
+- 測試的假回應照真實 run 的欄位，但只留用得到的，不是整份原文。
+## 疑慮
+- **未驗證**：GitHub 上真的跳過。要等下次發正式版；目前沒有任何 run 帶記號，只驗到「不該跳過時不跳過」。
+- PR 因分支那次正在跑而跳過時，PR 會先綠；分支那次之後紅了，PR 不會變紅。master 仍會照跑整套擋住發布，說明已寫進 `changes/README.md`。

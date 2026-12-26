@@ -27,3 +27,12 @@
 2026-12-26T12:59 model 1 cidedupe-it dev claude L opus/medium
 2026-12-26T12:59 ruling: [自主] README.md、README.en.md 劃給 it，只准改 shellcheck 清單與 CI 說明各一行 — 37 要求清單同一集合，且 CI 說明寫 master 都跑整套，改完會過時 — 若錯：退回兩檔各兩行
 2026-12-26T12:59 wave-refresh 1 members it(L)
+2026-12-26T13:07 dev-done wave 1 (1: it)
+2026-12-26T13:07 tier 1 heavy lines 117 files 2: 碰到危險類別；危險類別：專案指定路徑（.github/workflows/ci.yml 等 2 個檔）、CI 設定（.github/workflows/ci.yml）、登入與權限（.github/workflows/ci.yml）、密鑰（.github/workflows/ci.yml 等 2 個檔）
+2026-12-26T13:07 tab 3 w1:t5 opened
+2026-12-26T13:07 spawn cidedupe-reviewer-a (claude L) isolated override-kind override-effort high
+2026-12-26T13:07 model 1 cidedupe-reviewer-a review claude L opus/high
+2026-12-26T13:07 tab 4 w1:t6 opened
+2026-12-26T13:07 spawn cidedupe-reviewer-b (claude L) isolated override-kind override-effort high
+2026-12-26T13:07 model 1 cidedupe-reviewer-b review claude L opus/high
+2026-12-26T13:07 review 1 spawned cidedupe-reviewer-a(claude) cidedupe-reviewer-b(claude)

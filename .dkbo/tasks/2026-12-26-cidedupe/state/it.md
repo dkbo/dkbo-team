@@ -1,9 +1,16 @@
-status: working
+status: done
 wave: 1
-current: 讀完規格，取真實 run 欄位、寫 57 的紅測試
-touched: []
-todo:
-  - tools/ci-dedupe、ci.yml 接線、57/54/37、changes/README.md、小檔
-  - 測試閘、報告
-blocked_by: README.md、README.en.md 的 shellcheck 清單要加 tools/ci-dedupe（37 綁同一集合），不在所有權內，已 ESCALATE
+current: AC1–AC13 做完，測試閘 exit 0
+touched:
+  - .github/workflows/ci.yml
+  - tools/ci-dedupe
+  - tests/unit/57_ci_dedupe.bats
+  - tests/unit/54_shard.bats
+  - tests/unit/37_shellcheck.bats
+  - changes/README.md
+  - changes/2026-12-26-cidedupe.md
+  - README.md
+  - README.en.md
+todo: []
 report: state/it.report.md
+notes: GitHub 上真的跳過要等下次發正式版，未驗證。
