@@ -1,4 +1,0 @@
-- fix(watch): 「全員完成」推過之後有人返工（自己改回 `working`，或兩輪守望之間改掉又改回 `done` 並重送 `[DONE]`），他再交件就再推一次；還沒送達的那一則在返工時作廢。
-- fix(watch): 排隊的 `[TASK]`／`[BUG]` 在員工寫好 `done` 之後才送達時，他回 `[DONE]`／`[FIXED]` 給 leader 就算這一輪交件，state 不必再改；不再漏推「全員完成」、誤報閒置，也不再把已回覆的 reviewer 判逾時並熔斷 kind。
-- fix(watch): 同樣晚到而 reviewer 一直沒回覆時，`[TIMEOUT]` 只請領導核對最後一則指派，不熔斷 kind；畫面真的有額度字樣仍照 `[LIMIT]` 熔斷。
-- 測試：+20（06_msg 2、09_watch 18）

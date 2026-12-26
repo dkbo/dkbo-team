@@ -1,3 +1,0 @@
-- feat(release): 版號與發布改由 GitHub Actions 處理：合進 `beta` 自動出 pre-release，`prepare-release` 產生發布 PR，合進 `master` 自動發布並合回 `beta`；hotfix 走同一條路。流程見 `changes/README.md`。
-- test: `21_version` 的 CHANGELOG 首節檢查改成每一版都成立的形狀，不再逐版手寫關鍵字。
-- 測試：+10（53_release_flow 10）

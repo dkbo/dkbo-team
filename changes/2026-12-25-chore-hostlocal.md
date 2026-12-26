@@ -1,4 +1,0 @@
-- feat(settings): 新增 `.dkbo/settings.local.env`：這台主機專用、不進版控，蓋在 `settings.env` 上面；只當資料讀，只認清單裡的鍵，審查人數、guard、關卡①不能從這裡放寬。沒有這個檔行為不變。
-- feat(ship): 新增 `DK_GH`（`auto`／`api`／`off`）與 `DK_PUSH_MAIN`，描述這台主機的 GitHub 能力；經過代理的雲端主機 `gh auth status` 會誤報沒登入，設 `DK_GH="api"` 就能照用 `gh api` 查 CI。
-- 升級（hostlocal）：重跑 `install.sh`，它會把 `.dkbo/settings.local.env` 加進 `.gitignore`。測試指令被本機設定換過的任務不會自動合併。
-- 測試：+14（52_settings_local 6、08_wave_close 1、11_chore 1、12_task_close 2、45_ship 2、47_session_hook 1、48_ws 1）
