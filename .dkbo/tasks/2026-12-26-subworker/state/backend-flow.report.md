@@ -85,3 +85,25 @@ bats -f 'subworker fix' tests/unit/13_leader.bats
 59 rc=0 1..1 ok=1 not_ok=0
 37 rc=0 1..8 ok=8 not_ok=0
 35 rc=0 1..5 ok=5 not_ok=0
+
+# 波 2（整枝評議修復：reviewer-b Important 1）
+## 做了什麼
+- `dk-resume`：`DK_AGENT` 非空、自己的任務（`DK_TASK_DIR`）是子代理模式、又帶名字 → 只印那個任務的恢復包，stderr 一句「dk-resume: 你是子代理 <名>，只看不改綁定」。不寫 `.sessions`、不起守望、不動任何檔。
+- `dk-guard`：`SUB_RULES` 的 `dk-resume` 從放行改成 `只准 dk-resume -`。沒有 `agent_id` 時判定不變。
+- 根因：子代理與領導共用 session（在 herdr 裡共用 pane），`dk-resume <短名>` 照 `dk_session_key` 寫到的是領導的綁定。
+- 另外發現：帶著派工檔環境變數時，舊碼印的是自己任務的內容（`DK_TASK_DIR` 蓋過綁定），綁定卻改到別的任務，畫面上看不出異狀。只看的路徑改成印指名的任務。
+- 領導（`DK_AGENT` 空）與多窗格員工的行為不變，有對照測試。
+## 測試
+### 紅
+tests/run.sh tests/unit/10_resume.bats -f 'subworker review' ／ tests/run.sh tests/unit/40_guard.bats -f 'subworker review'
+10：not ok 1、2（沒有只看：綁定照舊路徑改掉、印的是自己任務）；40：not ok 1「沒擋：dk-resume other」
+（10 的第 3 條對照當時也紅，是我比對的字串「只看」撞到 brief 範本內文，改成「只看不改綁定」）
+### 綠
+tests/run.sh tests/unit/10_resume.bats -f 'subworker review' ／ tests/run.sh tests/unit/40_guard.bats -f 'subworker review'
+10 3/3、40 1/1
+整檔（LC_ALL=C.UTF-8，五檔同時跑；37 的 PATH 加上 shellcheck）：10 30/30、40 46/46（1 條 skip：root 不受唯讀目錄限制）、37 8/8、35 5/5、59 1/1
+照返工單沒有跑整套。
+## 自我審查
+- 10 的輸出有 `sh: 0: getcwd() failed` 雜訊；`git archive HEAD` 的基底跑同一檔也有，與這次無關。
+## 疑慮
+- 資料夾沒信任（guard 不跑）且子代理沒帶派工檔環境變數時，`dk-resume <短名>` 仍會改綁：腳本分不出他和領導（兩者 `DK_AGENT` 都空）。

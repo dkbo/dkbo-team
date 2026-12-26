@@ -107,3 +107,24 @@
 - 這次照返工單只改一句，沒有替它加 bats 斷言，紅綠用一次性的 grep。
 ## 疑慮
 - `brief.md`「子代理的事實」的 `claude -p` 那條仍是同一個概括寫法；那是領導的檔，我沒動。
+
+# 波 2 第二批（backend-docs.w2b.md）
+## 做了什麼
+1. `SUBAGENTS.md` guard 段：`dk-resume` 從「其他照常」拿出來，寫明子代理只能跑不帶名字的；guard 沒跑時，帶著派工檔的 `DK_*` 跑，腳本自己也只看不綁。殘留風險那條同步補例外。對照 backend-flow 波 2 的 diff（`dk-guard`、`dk-resume`）寫。
+2. `25_docs_subworker` 的 TaskStop 斷言改成只看含 `TaskStop` 的行。
+3. changes 測試條數 +112 → +117（`git grep '^@test'`：c6764e3 是 1978、現在 2095）。
+## 測試
+### 紅
+    第 1 項：LC_ALL=C.UTF-8 tests/run.sh tests/unit/25_docs_subworker.bats -f '不帶名字的 dk-resume'
+    not ok 1（`dk-resume` 仍列在「其他照常」）
+    第 2 項（暫存目錄副本，加一行與 TaskStop 無關的「未實測」）：舊斷言 not ok 1
+### 綠
+    第 2 項同一份副本換新斷言：ok 1；再加一行含 TaskStop 的「未實測」仍 not ok
+    LC_ALL=C.UTF-8 tests/run.sh tests/unit/25_docs_*.bats tests/unit/04_docs.bats tests/unit/21_version.bats tests/unit/35_test_hygiene.bats
+    1..197，ok=197、not ok=0、skip 9（別的任務的小檔已在出版時合成）
+照返工單沒有跑整套。
+## 自我審查
+- 根因：上一版照當時 guard 的放行表寫「`dk-resume` 照常」，沒去看帶名字時它會寫綁定。
+- 腳本那一層只在帶著派工檔環境變數時生效，文件照這個條件寫，沒有寫成一定擋得住。
+## 疑慮
+- 無。

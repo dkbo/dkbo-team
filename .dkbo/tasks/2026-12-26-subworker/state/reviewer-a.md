@@ -1,7 +1,9 @@
-status: done
-wave: 2
-current: 波 2 審查完成，Important 0 條、Minor 1 條
+status: working
+wave: task
+current: 整枝評議第 2 輪複看：讀增量 2.r1-r2.diff
 touched: []
-todo: []
-report: state/reviewer-a.report.md
-notes: 打包後 SUBAGENTS.md:96 改過一次，已一併看過
+todo:
+  - 核對 AC8、AC10 新條文、dk-resume 多窗格不變、+117
+  - 寫 reviewer-a.task2.report.md、送 DONE
+report: state/reviewer-a.task2.report.md
+notes: 第 1 輪報告在 reviewer-a.report.md

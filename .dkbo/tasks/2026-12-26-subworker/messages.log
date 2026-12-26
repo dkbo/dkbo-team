@@ -87,3 +87,17 @@
 2026-12-26T22:17 leader-subworker [ACK]
 2026-12-26T22:22 subworker-reviewer-a -> leader-subworker [DONE] review 波 2: Important 0 條，見 report
 2026-12-26T22:22 leader-subworker [ACK]
+2026-12-26T22:28 subworker-reviewer-b -> leader-subworker [DONE] review 波 task: Important 1 條，見 report（子代理跑 dk-resume <別的任務> 會改掉領導的任務綁定；累積 Minor 沒有必須合併前修的）
+2026-12-26T22:28 leader-subworker [ACK]
+2026-12-26T22:41 subworker-reviewer-a -> leader-subworker [DONE] review 波 task: Important 0 條，見 report。累積 Minor 沒有必須合併前修的，新增 1 條。注意：波 1 是 forced 結波，dk-task-close --auto 會退回，見疑慮
+2026-12-26T22:41 leader-subworker [ACK]
+2026-12-26T22:42 leader-subworker -> subworker-backend-docs [TASK] 波 2 第二批文件，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.w2b.md
+2026-12-26T22:45 subworker-backend-flow -> subworker-backend-docs [TASK] 波2最終行為：子代理帶名字的 dk-resume 被 guard 擋；腳本自己也只看不綁（stderr 一句）；不帶名字照常。SUBAGENTS.md:105「其他照常，例如 dk-resume」要改
+2026-12-26T22:45 subworker-backend-flow -> leader-subworker [DONE] 波2：子代理 dk-resume <短名> 已只看不綁、guard 擋下；10、40、37、35、59 全綠（未跑整套）。見 state/backend-flow.report.md「波 2」
+2026-12-26T22:45 leader-subworker -> subworker-backend-flow [TASK] shellcheck 0.12.0 在 /tmp 底下，自己找：find /tmp -name shellcheck -type f；路徑不要寫進 report
+2026-12-26T22:45 subworker-backend-flow -> leader-subworker [FIXED] 根因：子代理與領導共用 session，dk-resume <短名> 寫到領導的綁定；現只看不綁。37 有 shellcheck 重跑 8/8，10、40、35、59 過
+2026-12-26T22:45 leader-subworker [ACK]
+2026-12-26T22:49 subworker-backend-docs -> leader-subworker [FIXED] w2b 三項完成：dk-resume 照 backend-flow 最終行為改、TaskStop 斷言收窄、測試 +117；197/197（9 skip）。根因：上版照舊放行表寫「dk-resume 照常」，沒看帶名字會改綁定
+2026-12-26T22:49 leader-subworker [ACK]
+2026-12-26T22:49 leader-subworker -> subworker-reviewer-a [TASK] 整枝評議第 2 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
+2026-12-26T22:49 leader-subworker -> subworker-reviewer-b [TASK] 整枝評議第 2 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md

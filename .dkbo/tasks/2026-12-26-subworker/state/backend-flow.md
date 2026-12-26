@@ -1,6 +1,6 @@
 status: done
-wave: 1
-current: fix4 修完，13、59、37、35 全綠
+wave: 2
+current: 波 2 修完：子代理 dk-resume <短名> 只看不綁；10、40、37、35、59 全綠，37 依領導 TASK 重跑仍 8/8
 touched:
   - .dkbo/lib/common.sh
   - .dkbo/bin/dk-task-new
@@ -28,6 +28,8 @@ touched:
   - tests/unit/59_workers_e2e.bats
   - .dkbo/hooks/dk-session
   - tests/unit/47_session_hook.bats
+  - .dkbo/hooks/dk-guard
+  - tests/unit/40_guard.bats
 todo:
   - （無）
 report: state/backend-flow.report.md

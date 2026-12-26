@@ -131,3 +131,20 @@
 2026-12-26T22:23 spawn subworker-reviewer-b (claude L) isolated override-kind override-effort high
 2026-12-26T22:23 model 2 subworker-reviewer-b review claude L opus/high
 2026-12-26T22:23 review task spawned subworker-reviewer-b(claude)
+2026-12-26T22:23 pane-close subworker-reviewer-a
+2026-12-26T22:23 tier task heavy lines 995 files 23: 碰到危險類別；危險類別：專案指定路徑（.dkbo/bin/dk-task-close 等 4 個檔）、登入與權限（.dkbo/hooks/dk-guard 等 2 個檔）、刪除或覆蓋資料（.dkbo/bin/dk-leader 等 3 個檔）、併發與鎖（.dkbo/bin/dk-leader 等 3 個檔）
+2026-12-26T22:23 tab 2 w1:t4 opened
+2026-12-26T22:23 spawn subworker-reviewer-a (claude L) isolated override-kind override-effort high
+2026-12-26T22:23 model 2 subworker-reviewer-a review claude L opus/high
+2026-12-26T22:23 review task spawned subworker-reviewer-b(claude) subworker-reviewer-a(claude)
+2026-12-26T22:29 minor 2: dk-ws upgrade 失敗還原後留下斷掉的 .claude/agents 連結（實測） .dkbo/bin/dk-ws:482
+2026-12-26T22:29 note: 整枝評議 b 提 1 條 Important（dk-resume 改掉領導綁定），會改程式；停掉評議前起的並行整套，改完重跑
+2026-12-26T22:42 review task verdict b: important 1 / a: ok
+2026-12-26T22:42 rework 2 none important
+2026-12-26T22:42 minor 2: 在 herdr 裡開、從 herdr 外結案的子代理任務，.sessions/<pane id> 會留著（實測） .dkbo/bin/dk-task-close:636
+2026-12-26T22:42 ruling: [自主] 整枝評議的 Important 併進波 2 修，加 backend-flow（M）一位，同時持有 dk-resume、dk-guard 與兩支測試 — 兩層防護是同一件事，一個人改才一致 — 若錯代價：多一輪複看
+2026-12-26T22:42 ruling: [自主] 累積 Minor：已修的不提，「未實測」那條測試順手修，其餘與兩條新的記 BACKLOG — 兩位 reviewer 都判沒有必須合併前修的 — 若錯代價：見各條
+2026-12-26T22:42 wave-refresh 2 members qa(L) backend-flow(M) backend-docs(M)
+2026-12-26T22:42 spawn subworker-backend-flow (claude M)
+2026-12-26T22:42 model 2 subworker-backend-flow dev claude M sonnet/high
+2026-12-26T22:45 dev-done wave 2 (1: backend-flow) standby: backend-docs
