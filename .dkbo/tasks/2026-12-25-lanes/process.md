@@ -85,3 +85,7 @@
 2026-12-26T08:01 review task skipped: 單波，波 1 審查即整枝評議
 2026-12-26T08:01 review-covered 1
 2026-12-26T08:01 tests-local: DK_TEST_CMD
+2026-12-26T08:08 wave-close 1 tests ok (tests/run.sh --version && ls tests/unit/{04,05,10,15,16,18,24,25,28,29,30,35,36,37,41,44,46,47}_*.bats | LC_ALL=C.UTF-8 xargs -P4 -I{} tests/run.sh {}) 5 agents closed
+2026-12-26T08:08 wave 1 耗時 114m（dev 71m、審查 36m）
+2026-12-26T08:08 tab 2 w1:t3 closed
+2026-12-26T08:08 commit 476354e wave 1
