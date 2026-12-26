@@ -76,3 +76,12 @@
 2026-12-26T07:37 rework 1 backend-gate important
 2026-12-26T07:37 rework 1 backend-docs minor
 2026-12-26T07:37 wave-refresh 1 members backend-check(M) backend-gate(L) backend-docs(M)
+2026-12-26T07:53 dev-done wave 1 (3: backend-check, backend-gate, backend-docs)
+2026-12-26T08:01 review 1 verdict a: ok / b: ok
+2026-12-26T08:01 ruling: 波 1 複看通過，照結波 — 兩位都 Important 0，b 用原步驟重跑確認兩條漏洞擋得住 — 若錯：由 PR 的 CI 與關卡③再抓
+2026-12-26T08:01 minor 1: 大改中後拿整份重讀切片的人沒有級別那一句 .dkbo/bin/dk-brief-review:93
+2026-12-26T08:01 minor 1: 先移出佇列才建任務就不留佇列記號 .dkbo/bin/dk-task-new:256
+2026-12-26T08:01 minor 1: settled 交代只寫 … 仍算交代 .dkbo/lib/review.sh:221
+2026-12-26T08:01 review task skipped: 單波，波 1 審查即整枝評議
+2026-12-26T08:01 review-covered 1
+2026-12-26T08:01 tests-local: DK_TEST_CMD

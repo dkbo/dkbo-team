@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: AC4–AC9 完成，自己的三個測試檔全綠
+current: reviewer-b Important 1、2 與 settled 範例 Minor 已修
 touched:
   - .dkbo/lib/review.sh
   - .dkbo/bin/dk-brief-review
@@ -11,4 +11,4 @@ touched:
   - tests/unit/44_queue.bats
 todo: []
 report: state/backend-gate.report.md
-notes: 測試閘 612 ok、1 紅（25_docs_lanes AC14，等 backend-docs 補 changes 測試行；條數已送出），以結波那次為準。shellcheck 沒在本機跑。
+notes: 測試閘 exit 0（622 ok）。佇列記號是 .task.env 的 DK_QUEUED="1"。新增測試共 43 條。shellcheck 沒在本機跑。

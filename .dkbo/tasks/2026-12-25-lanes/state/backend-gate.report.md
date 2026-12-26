@@ -49,3 +49,28 @@ $ tests/run.sh tests/unit/44_queue.bats         → rc=0，1..45，0 條 not ok
 ## 疑慮
 - 收尾只驗「有逐條交代」，驗不出 brief 是不是真的改了；這由關卡①給人看的清單補（AC12）。
 - settled 的錨定沿用 verdict 的規則：`/` 後面緊接 `p1#2:` 就算交代，路徑裡剛好寫成這樣會被誤認，機率很低。
+
+# 第二次交付（修 reviewer-b 的 Important 1、2 與一條 Minor）
+以下取代上文相衝突的部分：新增測試現在共 43 條（05 +23、28 +16、44 +4），測試閘已達到 AC15。
+## 做了什麼
+- Important 1。根因：「是不是佇列任務」只看 `dk_queue_dir` 目錄，而 `dk-queue remove` 會刪掉它。`dk-task-new` 建任務時若佇列目錄存在，就在 `.task.env` 記 `DK_QUEUED="1"`；收尾與窄版複查改用 `dk_brief_queued`（目錄或記號有一個就算）。
+- Important 2。根因：收尾只看現在的級別，沒比審查當時的級別。現在標 `中` 而該輪快照不是 `中`／`中（人指定）`（是大、沒有級別行、快照不在）時要 2 個有效輪；`中（人指定）` 照舊 1 輪。窄版切片也插入 AC8 那一句。
+- Minor：交代內容含 `<怎麼處理>` 的不算交代。
+- `44_queue` 原本「離開佇列就收得了尾」是我這波自己寫的錯誤預期，已反過來，並用真的 `dk-queue remove` 跑；最後拿掉記號再跑一次會過，證明擋下的只有那個記號。
+- 我這波新寫的測試夾具（`lvtask`、`settled_queue`）補上第 1 輪快照，否則會被新規則擋下。base 既有的測試沒有動。
+## 測試
+### 紅
+`tests/run.sh --filter 'review b-|佇列任務 settled' <檔>`，實作前 5 條 not ok：
+```
+05_task_new      not ok review b-I2: 審的時候是大、沒有級別行或快照不在，審完改標中 → 要 2 個有效輪（status=0）
+05_task_new      not ok review b-Minor: 照抄範例的 <怎麼處理> 不算交代（status=0）
+28_brief_review  not ok review b-I2: 窄版切片也附級別那一句，標的是現在的級別
+28_brief_review  not ok review b-I1: 佇列目錄已移除、.task.env 有佇列記號 → 整份重讀
+44_queue         not ok lanes AC6: 佇列任務 settled 齊全，--gate1 不放行；dk-queue remove 移出佇列後照樣不放行
+```
+另兩條（中（人指定）／已審 2 輪可收尾、人開的任務沒有記號）實作前就綠，守的是不要擋過頭。
+### 綠
+測試閘那條指令：exit 0，622 條 ok、0 條 not ok。shellcheck 仍沒在本機跑（沒裝），由 CI 判。
+## 疑慮
+- 人把題移出佇列自己接手時也不能收尾，要多審一輪或到上限用 `--over-cap`（ruling 已接受）。
+- reviewer-b 其餘的 Minor（必改 0 過關時不跑 dk-brief-check、派工後未記 round 就中斷會覆寫快照）ruling 沒有叫我修，沒動。

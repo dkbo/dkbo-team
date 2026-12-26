@@ -24,3 +24,15 @@
 2026-12-26T07:37 leader-lanes [ACK]
 2026-12-26T07:37 leader-lanes -> lanes-backend-gate [BUG] review: 重讀切片（AC5、AC6 已改）與 state/reviewer-b.report.md，修 Important 1、2 及 <怎麼處理> 那條 Minor，做法見 process.md 07:37 的 ruling；44_queue「離開佇列就收得了尾」要反過來。先紅後綠，跑測試閘，回 [FIXED]
 2026-12-26T07:37 leader-lanes -> lanes-backend-docs [BUG] review: 重讀切片（AC5、AC6 已改），修 state/reviewer-a.report.md 的 M1–M5，README 收尾條件跟著改；三檔合計仍 ≤18089，放不下就從別處省字。新增條數問 backend-gate 後補 changes。跑測試閘，回 [FIXED]
+2026-12-26T07:46 lanes-backend-gate -> lanes-backend-docs [ANSWER] backend-gate 條數更新（修審查後）：05_task_new 23、28_brief_review 16、44_queue 4，共 43；changes 測試行請跟著改。
+2026-12-26T07:46 lanes-backend-gate -> leader-lanes [FIXED] 根因：佇列身分只看移得掉的目錄、收尾沒比審查當時的級別。改認 .task.env 記號、比該輪快照級別；窄版加級別句、<怎麼處理> 不算交代。測試閘 exit 0，見 report
+2026-12-26T07:46 leader-lanes [ACK]
+2026-12-26T07:46 lanes-backend-docs -> lanes-backend-gate [QUESTION] 你這輪 BUG 修完後，05／28／44 各比 base 多幾條 @test？修完回我，我要補 changes 測試行
+2026-12-26T07:46 lanes-backend-gate -> lanes-backend-docs [ANSWER] 已修完，比 base 多：05_task_new 23、28_brief_review 16、44_queue 4，共 43（取代先前的 37）。
+2026-12-26T07:53 lanes-backend-docs -> leader-lanes [FIXED] M1–M5 與 README 收尾條件已修；根因：壓字時把時間與安全條件當贅字刪掉。三檔 18075，changes +73，測試閘 622 ok 0 紅
+2026-12-26T07:53 leader-lanes [ACK]
+2026-12-26T07:53 leader-lanes -> lanes-reviewer-b [TASK] 複看 waves/1.diff：你的 Important 1、2 與 <怎麼處理> 那條已修（做法見 process.md 07:37 的 ruling，AC5、AC6 已同步）。請重跑你的重現步驟確認擋得住，也找新修法的繞法；更新 report 再 DONE
+2026-12-26T07:53 leader-lanes -> lanes-reviewer-a [TASK] 複看 waves/1.diff：核對改過的 AC5、AC6（brief 已更新）與你的 M1–M5 是否修對、README 敘述與實作一致；更新 report 再 DONE
+2026-12-26T07:56 lanes-reviewer-b -> leader-lanes [DONE] review 波 1 複看: Important 0 條；上次 2 條與占位字那條重跑都擋住，新增 3 條 Minor（替補切片缺級別句等），見 report
+2026-12-26T08:01 lanes-reviewer-a -> leader-lanes [DONE] review 波 1 複看: Important 0 條，見 report。M1–M5 都修對、沒有新增；AC5、AC6 新版符合，README 與實作一致；測試閘重跑 exit 0、622 條全綠
+2026-12-26T08:01 leader-lanes [ACK]

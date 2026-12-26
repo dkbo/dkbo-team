@@ -30,3 +30,25 @@ AC13：`cat .dkbo/LEADER.md .dkbo/skills/{brain,plan}/SKILL.md | wc -c` → 1803
 - shellcheck：這台沒裝，沒在本機跑，由 GitHub CI 判。
 - plan 篇寫「第 2 輪只複查改過的地方」是簡寫；腳本要五條件成立才給窄版切片（完整條件在 `.dkbo/README.md`）。
 - `LEADER.md` 不再逐鍵列 `settings.env`。`dk-ws upgrade` 不換下游的 `settings.env`，舊安裝的該檔若缺註解，領導要靠 `.dkbo/README.md` 查。
+
+## 複審修正（leader 的 BUG，reviewer-a M1–M5、AC6 新增收尾條件）
+### 做了什麼
+- M1 `LEADER.md` 補回「任務結束前」。根因：壓字時把時間條件當贅字刪掉。
+- M2 `.dkbo/README.md`：大「有必改時」至少審 2 輪。
+- M3 plan 篇：「新的一輪照同一套規則」（原句是「照樣要收斂」，現在有收尾，改用 README 同一句）。
+- M4 plan 篇：「過關前」→「審查沒過時」。
+- M5 brain 篇：`git clean -xdf` 後雜務本身沒事，先救出成果再 `--abandon`。
+- AC6：三份 README 的收尾條件加「由大改中仍要 2 輪」「佇列任務移出佇列後仍不收尾」，`.dkbo/README.md` 另加「照抄範例不算」與完整快照條件。
+- 省字（只刪解釋、沒刪規則）：plan 篇第 7 步「只給 brief，人看不出…」的理由、第 2 步 `--from` 那句縮短。三檔合計 18075（≤18089）。
+- plan 篇沒寫「由大改中要 2 輪」：AC12 文字沒改，`--gate1` 擋下時訊息會講。
+### 紅
+`tests/run.sh tests/unit/25_docs_lanes.bats`（改文件之前，新增兩條）
+`not ok 11 lanes 複審修正: 三檔沒把仍有效的規則刪掉或改反`（`LEADER.md 缺 任務結束前那個 tab 不用手動關`）、`not ok 12 lanes 複審修正: 三份 README 的收尾條件`。
+### 綠
+`tests/run.sh tests/unit/25_docs_lanes.bats`
+`1..12` 全 ok，exit 0。
+### 測試閘（修正後）
+`tests/run.sh --version && ls tests/unit/{04,05,10,15,16,18,24,25,28,29,30,35,36,37,41,44,46,47}_*.bats | LC_ALL=C.UTF-8 xargs -P4 -I{} tests/run.sh {}`
+exit 0；622 ok、0 not ok（11 skip）。跑的時候 backend-check、backend-gate 都已收工。
+- `changes/2026-12-25-lanes.md` 測試行改成 +73（05 23、15 2、16 10、25_docs_lanes 12、28 16、41 6、44 4），與 diff 一致；收尾那句補上由大改中與移出佇列兩點。
+- 收尾敘述已對過 `dk-task-new` 的 `settle_check`、`.task.env` 的 `DK_QUEUED` 與 `dk_brief_settled`。

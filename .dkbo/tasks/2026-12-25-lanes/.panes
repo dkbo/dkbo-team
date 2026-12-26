@@ -1,5 +1,5 @@
 lanes-backend-check w1:p4 1798265661 dev 1 1
 lanes-backend-gate w1:p5 1798270637 dev 1 2
 lanes-backend-docs w1:p6 1798270638 dev 1 3
-lanes-reviewer-a w1:p7 1798269944 review 1 4
-lanes-reviewer-b w1:p8 1798269940 review 2 1
+lanes-reviewer-a w1:p7 1798271626 review 1 4
+lanes-reviewer-b w1:p8 1798271626 review 2 1

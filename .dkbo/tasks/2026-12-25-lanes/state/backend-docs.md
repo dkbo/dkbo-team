@@ -1,6 +1,6 @@
-status: working
+status: done
 wave: 1
-current: 修 review M1–M5（leader 的 BUG）
+current: 複審的 M1–M5 與 README 收尾條件已修
 touched:
   - .dkbo/LEADER.md
   - .dkbo/skills/plan/SKILL.md
@@ -13,4 +13,4 @@ touched:
   - changes/2026-12-25-lanes.md
 todo: []
 report: state/backend-docs.report.md
-notes: 三檔合計 18038 bytes（上限 18089）。測試閘 exit 0（612 ok、11 skip）。shellcheck 沒在本機跑
+notes: 三檔合計 18075 bytes（上限 18089）。測試閘 exit 0（622 ok、11 skip）。shellcheck 沒在本機跑
