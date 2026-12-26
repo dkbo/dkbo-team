@@ -179,6 +179,7 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
+  export DK_RISK_PATHS=""   # 專案自己的危險路徑，見 dk-tier
   if [ -f "$DK_ROOT/settings.env" ]; then
     # shellcheck disable=SC1091
     . "$DK_ROOT/settings.env"
