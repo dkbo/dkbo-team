@@ -1,4 +1,33 @@
 # cidedupe-reviewer-b 報告（波 1，專找漏洞）
+## 複看（13:16 重打包的差異包）
+**結論：Minor 2、3 都修好了；Important 0 條，新的 Minor 1 條，不修也可以合。**
+
+- Minor 1（PR 可能先綠）：裁定不修，`running` 沒動。
+- Minor 2（舊的成功仍算數）：✅ 修好。`tools/ci-dedupe:65-75` 多查一次失敗紀錄，同 tree 有一樣新或更新的失敗就照跑。上次重現的「先綠後紅」現在 master 與 PR 都輸出 full；「先紅後綠」仍會跳過。
+- Minor 3（說明重疊）：✅ 修好。`changes/README.md:39-40` 改成「推送到 `master`」，手動那列註明含 `master`。
+
+「證據作廢」規則逐項看：
+- AC2：反例與正例都有（57 第 6–8 條）。比的是 `run_started_at`，重跑後才紅的也抓得到。失敗查詢壞掉、時間或欄位缺漏都照跑。
+- AC8：失敗查詢算在 6 次上限內，最壞仍是 90 秒。代價是可檢查的候選少一筆（master 4 筆、PR 3 筆），不夠時照跑。
+- AC9：理由改成「不跳過：」，作廢時附那次失敗的連結。
+- AC10：中文 README 已寫明只有 `master` 與到 `master` 的 PR 會跳過，與英文同義。
+- AC11：作廢規則、PR 在分支那次正在跑時會跳過，都寫進說明或小檔；小檔的 +22 與實際（57 有 19 條、54 加 3 條）相符。
+
+新的 Minor：
+1. `tools/ci-dedupe:66`：只認 `failure`。較新的一次若結論是 `timed_out`，不會讓舊證據作廢，仍會跳過。這符合 brief 的字面定義，而且要有人對同一份內容再跑一次、又剛好逾時才會遇到。可以留著。
+
+只會多跑、不會誤放的情況（不用改）：
+- shellcheck 或 publish 失敗也會讓整次 run 變成 failure，同樣讓證據作廢。
+- 最近 100 筆失敗裡，只要有一筆本倉的 run 缺 `head_commit`，就一律照跑，直到它排出 100 筆之外。
+
+複看的測試（都在 /tmp 複本，內容由差異包套到 bbdb447 產生，9 個檔與 worktree 逐位元相同）：
+- 57：19 條、54：13 條、37：8 條、42：24 條，全綠，沒有 skip。
+- 改壞檢查 4 種都有測試變紅：一樣新不作廢、改比 `created_at`、不取最新的失敗、不看失敗的 tree。
+- `publish.yml`、`prepare-release.yml`、`tests/run.sh`、`tests/helpers.bash`、`tests/stub/`、`.dkbo/`、`CHANGELOG.md` 對 bbdb447 零差異。
+- 沒跑：測試閘整條、整套、真的 GitHub API。GitHub Actions 上真的跳過仍**未驗證**。
+
+以下是第一次審查的原文，行號對應舊的差異包。
+
 ## 規格合規
 由另一位核對。
 

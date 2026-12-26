@@ -1,7 +1,7 @@
-status: working
+status: done
 wave: 1
-current: 複看重打包的差異包（證據作廢規則）
+current: 波 1 複看完成，Minor 2、3 已修好，Important 0、新 Minor 1
 touched: []
 todo: []
 report: state/reviewer-b.report.md
-notes: 兩條 Minor 是 brief 允許的取捨（PR 因分支正在跑而先綠、舊的成功證據仍算數），一條是文件用詞。曾在共用 worktree 誤跑 git add -N 與 git reset -q，無殘留，見 report。
+notes: 新 Minor 是較新的 timed_out 不會讓證據作廢，符合 brief 字面，可留。複看結果在 report 開頭。
