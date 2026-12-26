@@ -93,7 +93,7 @@ harmless() { rm -rf "$W/src"; put "$1" 1 "$2"; tier; is small 1; [ "$(field 危�
 @test "tier 本倉的 DK_RISK_PATHS 列出每一支會放行、合併、推送、刪東西的檔" {
   local f; cp "$REPO_ROOT/.dkbo/settings.env" "$DK_ROOT/settings.env"
   . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/tier.sh"; dk_settings
-  for f in .dkbo/hooks/dk-guard .dkbo/bin/dk-{task-close,chore-close,wave-close,ship,pending,queue,boss,ws,tier} .dkbo/lib/tier.sh tools/release .github/workflows/ci.yml; do
+  for f in .dkbo/hooks/dk-guard .dkbo/bin/dk-{task-close,chore-close,wave-close,ship,pending,queue,boss,ws,tier} .dkbo/lib/tier.sh .dkbo/settings.env tools/release .github/workflows/ci.yml; do
     [ -e "$REPO_ROOT/$f" ]; dk_risk_path main "$f" || { echo "沒列 $f"; false; }
   done
   refute dk_risk_path main .dkbo/bin/dk-timeline
