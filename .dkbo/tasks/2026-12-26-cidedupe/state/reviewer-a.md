@@ -1,8 +1,7 @@
-status: working
+status: done
 wave: 1
-current: 差異包讀完，在 /tmp 的 clone 重跑測試閘並核對 workflow 接線
+current: 逐條核對完，AC10 的中英同義不符，其餘 AC 都過
 touched: []
-todo:
-  - 逐條驗收標準核對
-  - 寫報告
+todo: []
 report: state/reviewer-a.report.md
+notes: Important 1 條（README.md:203 中文讀起來連分支與 tag 都會跳過）；Minor 3 條。

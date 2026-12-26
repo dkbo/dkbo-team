@@ -11,3 +11,4 @@
 2026-12-26T13:07 leader-cidedupe [ACK]
 2026-12-26T13:11 cidedupe-reviewer-b -> leader-cidedupe [DONE] review 波 1: Important 0 條，見 report（Minor 3 條；另有一件我誤跑 git add -N／reset 的自述，無殘留）
 2026-12-26T13:11 leader-cidedupe [ACK]
+2026-12-26T13:11 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1: Important 1 條，見 report
