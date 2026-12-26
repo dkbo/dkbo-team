@@ -1,4 +1,33 @@
 # cidedupe-reviewer-a 報告（波 1，逐條核對驗收）
+
+## 複看（2026-12-26T13:16 重打包的 waves/1.diff）
+結論：**Important 0 條**。上一輪的 Important 1 與 Minor 1–3 都修好；新規則「證據作廢」符合 brief，只有 1 條新 Minor。這一段取代下面第一輪的結論，第一輪的行號是舊版的。
+
+上一輪的意見：
+- ✅ Important 1：README.md:203 改成「其中只有 `master` 與到 `master` 的 PR…不重跑」，與 README.en.md:203 同義。AC10 改判 ✅。兩份 README 仍各只改 2 行。
+- ✅ Minor 1：tools/ci-dedupe:25 改用「不跳過：」，57 的 `full` 跟著改，沒有放寬。
+- ✅ Minor 2：小檔寫了 PR 在分支那次正在跑時也會跳過。
+- ✅ Minor 3：it.report.md 的對照表補上 37 的 `run_ci_test_step`。
+
+新規則與有改字的驗收標準：
+- ✅ 名詞段「證據作廢」：同 tree、本倉、ci.yml、`push`／`workflow_dispatch` 的失敗在 tools/ci-dedupe:66-71 取最新一筆；:74 要證據嚴格比它新才算，所以一樣新也作廢；用的是 `run_started_at`（:44）。
+- ✅ AC2 反例 57:99（一樣新、較新、重跑後才紅，master 與 PR 都有）、57:121（查詢壞掉、缺時間或欄位）；正例 57:112（較舊的失敗）、57:108-110（失敗之後又綠）。
+- ✅ AC8 上限仍是 6 次 × 15 秒 = 90。失敗查詢佔 1 次，所以 master 最多看 4 筆候選、PR 3 筆，超過就照跑。
+- ✅ AC9 作廢時的理由附那次失敗的連結（tools/ci-dedupe:75），57:99 有驗。
+- ✅ AC11 changes/README.md:39 是「推送到 `master`」，手動執行那列註明含 `master`，:43 說明作廢規則，與其他敘述沒有矛盾。小檔 `+22` 核對過（57 有 19 條，54 加 3 條）。
+- ✅ 其餘 AC 沒有退步；publish.yml、prepare-release.yml、`tests/run.sh`、`tests/helpers.bash`、`tests/stub/`、`.dkbo/`、CHANGELOG.md 仍是零差異。
+
+新的 Minor：
+1. tools/ci-dedupe:70：失敗那筆缺 `path`、`event`、`tree_id` 或時間都會照跑，但缺 `head_repository` 時被當成別的 repo 而略過，結果是 skip（用假回應重現過 null、缺欄位、空物件三種）。brief 寫的是看不懂就照跑。本倉的 push 與手動執行正常都有這個欄位，實際碰到的機會很小，可以留著；要修就在 :70 的型別檢查加上 `.head_repository.full_name`，並在 57:128 加一條反例。
+
+複看的測試（/tmp 的獨立 clone，9 個檔與 worktree 逐位元組相同）：
+- 測試閘同一組 26 個檔、-P4、shellcheck 在 PATH：全部 exit 0，326 條 ok、0 條 not ok，9 條 skip 都是「小檔已在出版時合成」。
+- `shellcheck tools/ci-dedupe`：零警告。
+- 改壞檢查 8 種，每種都有測試變紅：不看失敗時間、取最舊的失敗、不比 repo／事件／workflow、不比 tree、一樣新不作廢、改用 `created_at`、不套用作廢、上限改成 7 次。
+- 沒跑：整套 `tests/run.sh`、真的 GitHub API。GitHub 上真的跳過仍未驗證。
+
+---
+# 第一輪（13:07 的差異包）
 審的是 waves/1.diff（base bbdb447）；套到 /tmp 的 clone 後，9 個檔與 worktree 逐位元組相同。
 
 ## 規格合規
