@@ -27,7 +27,7 @@
   - `dk-brief-check`：`級別：` 只收 中、大、中（人指定）、大（人指定）；`中` 超過 1 波、3 位成員或有難度 L 就 FAIL（人指定只 WARN）；有 `級別：` 行時每條驗收標準同一行要寫 `（檢查：<方法>）`
   - 計畫審查：第 2 輪只複查改過的地方（每輪存 `briefs/brief.r<N>.md`）；仍有必改時逐條記 `brief-review settled` 就能收尾過關卡①（`中` 至少 1 個有效輪、`大` 至少 2 個，審途中由大改中的也要 2 個；佇列任務含已移出佇列的不收尾）；第 1 輪切片請 reviewer 一併複核級別
   - `dk-task-new --gate1` 把級別記成 process 的 `level` 行；`dk-metrics` 多印流程級別，`--all` 彙總分 中、大、未分級
-- 升級（流程級別）：沒有 `級別：` 行的舊任務行為不變。新開的任務 brief 範本帶 `級別：大`，照判出的級別改。尚未在真的任務上實跑
+- 升級（流程級別）：沒有 `級別：` 行的舊任務行為不變。新開的任務 brief 範本帶 `級別：大`，照判出的級別改。「中」已在真的任務上實跑一次，「大」尚未
 - feat(review): 審查分級。新增 `dk-tier [N|--task]`，看 diff 判 `small`／`medium`／`heavy`，印等級、理由、行數、程式檔數、危險類別。行數只算程式的增＋刪，測試、文件、`changes/`、`.dkbo/tasks/` 不算；≤130 行且沒碰到危險類別是 small，碰到危險類別、>400 行或 >20 個程式檔是 heavy，其他是 medium。判不出來回非零，呼叫端當 heavy。`--raise medium|heavy "<理由>"` 只能往上調。規則只在 `.dkbo/lib/tier.sh` 一份
 - feat(review): `dk-review` 沒指定 `--tier` 就照等級派：small 1 位 M 檔，medium 照設定，heavy 2 位、切片分工不同（一位照驗收標準逐條核對，一位專找漏洞與會壞掉的情況）。指定了就照指定的；只有一波的任務維持 L 檔 high effort
 - feat(review): 審查之後只改了 `changes/*.md`、`README*`、`docs/` 的一般文件，`dk-wave-close` 改記 `review-docs`、列出檔名，`dk-task-close --auto` 不再退回。`SKILL.md`、角色、範本這類會影響 AI 的文件、測試、程式，以及混在一起的，照舊記 `review-drift` 退回
