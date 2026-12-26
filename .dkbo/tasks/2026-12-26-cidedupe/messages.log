@@ -10,3 +10,4 @@
 2026-12-26T13:07 leader-cidedupe -> cidedupe-it [DECISION] 准。README.md、README.en.md 已劃給你，各只改兩行：shellcheck 清單，以及第 203 行 CI 說明補一句有證據時跳過整套（中英同義）。請重讀切片的所有權與 AC10。
 2026-12-26T13:07 leader-cidedupe [ACK]
 2026-12-26T13:11 cidedupe-reviewer-b -> leader-cidedupe [DONE] review 波 1: Important 0 條，見 report（Minor 3 條；另有一件我誤跑 git add -N／reset 的自述，無殘留）
+2026-12-26T13:11 leader-cidedupe [ACK]

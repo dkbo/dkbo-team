@@ -36,3 +36,7 @@
 2026-12-26T13:07 spawn cidedupe-reviewer-b (claude L) isolated override-kind override-effort high
 2026-12-26T13:07 model 1 cidedupe-reviewer-b review claude L opus/high
 2026-12-26T13:07 review 1 spawned cidedupe-reviewer-a(claude) cidedupe-reviewer-b(claude)
+2026-12-26T13:11 minor 1: PR 只看分支那次還在跑，不看是否已有分片紅了，會先綠 tools/ci-dedupe:46
+2026-12-26T13:11 minor 1: 同一個 tree 一次綠、後來另一次紅，仍以綠的那次當證據 tools/ci-dedupe:57
+2026-12-26T13:11 minor 1: master 那列與手動執行那列對「手動對 master 執行」說法重疊，應寫成推送到 master changes/README.md:39
+2026-12-26T13:11 需求補充（開任務的 session）：reviewer-a 交件後，Minor 2、3 併同一輪修再複看；Minor 2 收緊為同 tree 的 push／workflow_dispatch run 有 conclusion=failure 且比證據新就照跑整套，57 加反例與正例（較舊失敗、之後綠了可跳過），查詢仍守 AC8 上限；report 寫「真實 API 唯讀試跑過，GitHub Actions 上真的跳過仍未驗證」
