@@ -168,10 +168,11 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 ## 每台主機自己的設定
 `settings.env` 進版控、每台機器共用。某一台要不一樣（自己的電腦、VPS、雲端 session）就放一份 `.dkbo/settings.local.env`，只寫要改的行；沒有這個檔行為完全不變。範本在 `templates/settings.local.env`，`install.sh` 會把它加進 `.gitignore`。
 
-- 能設的鍵：`DK_RC`、`DK_LAYOUT`、`DK_TAB1_SLOTS`、`DK_LEADER_KIND`、`DK_REVIEW_KINDS`、`DK_REVIEW_TIMEOUT_MIN`、`DK_WAVE_TIMEOUT_MIN`、`DK_CTX_WARN`、`DK_TEST_CMD`、`DK_SETUP_CMD`（含 `_<名>`），以及下面兩個描述這台 GitHub 能力的鍵。
+- 能設的鍵：`DK_RC`、`DK_LAYOUT`、`DK_TAB1_SLOTS`、`DK_LEADER_KIND`、`DK_REVIEW_KINDS`、`DK_REVIEW_TIMEOUT_MIN`、`DK_WAVE_TIMEOUT_MIN`、`DK_CTX_WARN`、`DK_TEST_CMD`、`DK_SETUP_CMD`（含 `_<名>`），兩個描述這台 GitHub 能力的鍵，以及 `DK_PRIVATE_WORDS`。
 - 不能設的：審查人數與檔位、員工 guard、關卡①、`DK_REPOS` 等其餘的鍵。那是專案的規矩，寫了會被略過並警告一次。
-- `DK_GH`：`"auto"`（預設）照 `gh auth status` 判斷；`"api"` 是這台只有 `gh api` 能用（例如經過代理的雲端主機，`gh auth status` 會誤報沒登入），查 CI 照用、PR 指令直接拒絕；`"off"` 完全不用 `gh`，查 CI 改走 `curl`。
-- `DK_PUSH_MAIN="0"`：這台不能動遠端主分支，`dk-ship push` 與 `dk-ship pr-merge` 一開始就 exit 2。
+- `DK_GH`：`"auto"`（預設）照 `gh auth status` 判斷；`"api"` 是這台只有 `gh api` 能用（例如經過代理的雲端主機，`gh auth status` 會誤報沒登入），查 CI 照用、PR 指令與 `deliver` 直接拒絕；`"off"` 完全不用 `gh`，查 CI 改走 `curl`。
+- `DK_PUSH_MAIN="0"`：這台不能動遠端主分支，`dk-ship push`、`dk-ship pr-merge` 與 `dk-ship deliver` 一開始就 exit 2。
+- `DK_PRIVATE_WORDS`：交付前要擋下的私有字，只能寫在這個檔（見「PR 交付」）。
 - 換掉測試指令：綠燈只代表這台跑的那幾條。結波時 process 記 `tests-local:`，那個任務的 `dk-task-close --auto` 一律退回等人，之後刪掉本機檔也一樣。程式雜務（`dk-chore-close`）測完就合併，所以只認專案那份測試指令。
 - 檔案只當資料讀：一行一條 `KEY="值"`，不執行、不展開 `$`，值不得含雙引號。`dk-ws` 不會把它帶到別的產品。
 
@@ -222,7 +223,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 關卡①自動過（預設關閉）：`settings.env` 的 `DK_GATE1_AUTO`（`"1"` 才開，預設 `"0"`）與 `DK_GATE1_HOLD`（空白分隔的 glob，任務的可改範圍碰到就停下等人；seed 是 `.github/** .dkbo/roles/** .dkbo/PROTOCOL.md .dkbo/LEADER.md`）。只有佇列任務、被 `start` 的原話涵蓋、計畫審過（`skipped` 不算）且必改 0、結案方式是自動合併、只有一波且成員 ≤3、沒碰到 `DK_GATE1_HOLD` 時才放行，其餘進待決清單。可改範圍與 `DK_GATE1_HOLD` 都只認完整路徑與 `目錄/**`：可改範圍是 `**` 或含其他萬用字元、`./`、`..` 之類判不了的寫法，一樣停下（`DK_GATE1_HOLD` 寫了判不了的樣式，每個任務都會停下）。舊專案的 `settings.env` 沒有這兩個鍵：讀不到時視為 `"0"` 與空，要開就兩個一起加。
 
 ## 推送與等 CI
-任務合併回主分支之後，推送與看 CI 用 `dk-ship`。推送只認人親口的一句話。員工 pane 不能跑 `push`、`fix-request`、`pr`、`pr-watch`、`pr-merge`（exit 2）；`ci`、`pr-findings` 與狀態是唯讀、可以跑。
+任務合併回主分支之後，推送與看 CI 用 `dk-ship`（設了 `DK_PR_BASE` 的專案改走下面的「PR 交付」）。推送只認人親口的一句話。員工 pane 不能跑 `push`、`fix-request`、`pr`、`pr-watch`、`pr-merge`（exit 2）；`ci`、`pr-findings` 與狀態是唯讀、可以跑。
 - `dk-ship push "<人的原話>"`：要在主樹、目前分支是主分支且有 upstream。git 實際會推的每個網址（`pushurl`、`pushInsteadOf`、多個 `url`）要和抓取的是同一個倉，否則 exit 2、不推（同一個倉的 https 與 ssh 寫法視為相同；`ssh.github.com:443` 與 ssh config 的主機別名會被當成不同倉而不推，要自己 `git push`）。先 `git fetch`，遠端有本機沒有的 commit 就停下、不自動合併；推之前印出要推的 commit；只推主分支這一個 ref，不 force push。推送成功後在背景等 CI（零 token，紀錄在 `.dkbo/.sessions/ship.log`），指令立刻返回。
 - 多 repo 專案：`dk-ship push "<人的原話>"` 一次推整個產品。先把每個 repo 查一遍（上一條的前置逐 repo 適用），列出各 repo 要推幾個 commit、推到哪個 remote 與分支，沒有新 commit 或沒有 remote 的寫明略過；任一 repo 前置不過就一個都不推。通過後子 repo 依 `DK_REPOS` 順序、主 repo 最後逐一推，某個推失敗就停下、列出已推與未推，exit 1；排除後重跑同一個指令，已推的會略過。推成功的 `github.com` repo 各自起 CI 監看，紅的待決項題目帶 repo 名（`CI 紅：<名>:<短 sha> …`）。`dk-ship` 逐 repo 列狀態；`ci`、`fix-request` 的 sha 寫 `<名>:<sha>`（只給 sha → exit 2），省略就逐 repo 查：`ci` 有紅 3、否則有不知道 4、全綠 0（remote 不是 `github.com` 的 repo 算不知道，`--watch` 逐個等、`--max-min` 是每個 repo 各自的上限）；`fix-request` 每個紅的 repo 各一份需求檔。PR 子指令不支援多 repo。
 - `dk-ship ci [<sha>]`：查一次並印每個 job 的結果（省略 sha＝upstream 的 HEAD）；`--watch` 等到有結論，`--interval <秒>`（預設 120）、`--max-min <分>`（預設 60）。只認 `github.com` 的 remote。
@@ -232,6 +233,24 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 退出碼：0 成功／全綠；1 執行失敗（例：fetch 或推送失敗）；2 用法、權限或前置不過；3 CI 紅或條件不成立（例：遠端比本機新）；4 不知道。exit 4 不代表綠、也不代表紅。
 - `gh` 與 `curl` 都是選用。有 `gh` 且已登入就用它查 CI；沒有 `gh` 一樣能推送，公開倉改用 `curl` 查 CI。私有倉沒有登入好的 `gh` 就查不到（exit 4）；兩個都沒有也是 exit 4。
 - 限流：GitHub 對未登入的查詢每小時只給 60 次（同一個對外 IP 共用）。預設 120 秒查一次、一輪只查一次，被限流（403／429）就退避，不當成 CI 紅。
+
+## PR 交付（收件分支只收 PR）
+遠端的長期分支只收 PR 時（例：`beta`），在 `settings.env` 寫 `DK_PR_BASE="beta"`。空字串（出廠值）＝不走這條路，行為照舊。設了之後 `dk-ship push` 與 `dk-ship pr` 一律 exit 2，改用 `dk-ship deliver`。**這條流程只用替身測過，尚未在真的 GitHub 上實跑。**
+- **收件分支**是 `DK_PR_BASE` 指的遠端分支。**工作分支**是主樹簽出、不是收件分支也不是遠端預設分支的分支，用 `git switch -c host/<名字>` 開一條。任務、雜務、紀錄照舊合併、commit 在工作分支上；**交付**是把它上面收件分支沒有的 commit，經一個 PR 合進收件分支，再拉回工作分支。
+- `dk-ship sync`：只拉不推，不需要原話。`git fetch` 後把收件分支併進工作分支，能快轉就快轉，否則一般合併；衝突就 `merge --abort`、exit 3、列出衝突檔；主樹有會被覆蓋的未 commit 改動也 exit 3、不動。進行中任務的未 commit 紀錄是常態：收件分支也改到同一個紀錄檔時，先把本機那幾個紀錄檔的改動 commit 進工作分支再合。`tasks/INDEX.md` 衝突時以共同祖先做三方比較、一列一列合（鍵是日期＋名稱）：只有一邊改過的列取改過的那邊，兩邊都改過取本機，各自新加的都留，撞鍵時兩列都留。`BACKLOG.md`、`decisions.md` 在 git 自己合得起來時照 git 的結果（刪列也照合）；合不起來時只自動合兩邊各自加的列，任一邊刪過或改過列就算衝突。其他檔的衝突一律算衝突。動主樹時持有 `.sessions/merge.lock`，和任務、雜務結案互斥。`dk-leader --run` 切 worktree 之前會先跑一次（失敗只警告、照樣開工）。
+- `dk-ship deliver ["<人的原話>"] [--allow <短 sha>,…] [--interval <秒>] [--max-min <分>]`：要有登入好的 `gh`。依序 `sync` → 沒有新 commit 就結束 → 私有字檢查 → 推工作分支（同名遠端分支）→ 開 PR（同來源已有開著的就沿用、更新內文）→ 背景監看。收件分支上有 `changes/README.md` 的專案，動到紀錄以外的檔就要附 `changes/` 小檔，PR 內文放小檔內容與任務名清單；沒有這個慣例的只放任務名清單。
+- **合併條件**：PR head 的 workflow run 全部完成且全綠、至少一個是 `pull_request` 觸發的（收件分支上沒有任何 `pull_request` 觸發的 workflow 才免這一條；完全沒有 workflow 的倉等不到綠燈，逾時停下、不會自己合併），head 沒變、沒有人要求修改、沒有未解決留言、倉要求審查的要先核准、可合併；成立才用 merge commit 合併（`--match-head-commit`）、拉回工作分支、發桌面通知。否則不合併，在 `dk-pending` 建一條寫明原因。監看中又有新的交付，舊監看結束、以最新的為準。`dk-ship`（不帶參數）看目前的交付狀態；重跑 `deliver` 接著上次停下的地方做，PR 已在 GitHub 上合併就只補拉回。
+- **長期同意**：`dk-ship auto-deliver on "<人的原話>"` 存下一句話，之後 `dk-task-close` 合併成功、`dk-chore-close` 合併程式雜務成功，就在背景自己跑 `deliver`（紀錄在 `.dkbo/.sessions/ship.log`），不用每次再問。`off` 撤掉（還在監看、靠它交付的 PR 也不會合併），不帶參數看目前狀態。只在這台主機有效、不進版控；只授權交付到當時的 `DK_PR_BASE`，改了要重給。沒有長期同意時，結案只多印一行提醒你跑 `dk-ship deliver "<原話>"`。放棄的任務不觸發。
+- **私有字**：`settings.local.env` 寫 `DK_PRIVATE_WORDS="字一 字二"`（空白分隔、不分大小寫；寫在 `settings.env` 會被忽略並警告，那個檔會公開）。推之前逐個 commit 查新增內容、路徑、commit 訊息，加上 PR 標題、內文與分支名有沒有私有字或 email，最終差異再查一次；家目錄與專案根的絕對路徑只查最終差異，且跳過未結案任務的資料夾。所以**中間的 commit 與未結案任務的紀錄看得到家目錄路徑**。結案時紀錄裡的家目錄會換成 `~`，走 PR 交付的專案連專案根也換成 `<專案根>`（程式雜務另清 `_chores/messages.log` 與 `INDEX.md`）。沒設私有字時只查 email 與路徑。已經在收件分支上的舊內容不查。
+- **誤判放行**：`dk-ship deliver "<這次的原話>" --allow <短 sha>[,<短 sha>…]`，只對列出的 commit 有效，之後同一個 sha 不再重擋（最終差異的命中若出自放行過的 commit 就不算，其餘照擋）；長期同意自己不能新增放行。真的不能公開時，從收件分支開新的工作分支，清掉之後重新 commit 成一個：`git switch -c host/<新名> origin/<收件分支>`、`git merge --squash <舊分支>`、改掉私有字、`git commit`。舊分支留在本機，不改寫、不刪；要在沒有進行中任務時做。
+- 停下時怎麼處理。背景交付或監看停下，`dk-pending` 會多一題：CI 紅是既有的「CI 紅」題，其餘是「`交付停下（<類別>）：<原因>`」，選項是處理好重跑或先不管。同一類還有未決的就沿用、不再通知，所以處理完要回代號或 `dk-pending drop <N> "<原因>"` 收掉。代號不是推送授權：沒有長期同意時，重跑要帶人親口的一句原話。
+  - **未登入**：`gh auth login` 之後重跑 `dk-ship deliver`。
+  - **私有字**：照印出的 commit、檔與行號判斷。命中本機路徑、PR 標題或內文，改掉那個檔再 commit；誤判用 `--allow`；真的私有照上一條另開分支；命中分支名用 `git branch -m host/<新名>`。
+  - **衝突**：在主樹 `git merge origin/<收件分支>` 手動解掉、commit，再重跑（遠端的工作分支比本機新，同樣先 `git merge origin/<工作分支>`）。
+  - **CI 紅**：`dk-ship ci <sha>` 看紅在哪，開修復任務；修好結案後的交付會更新同一個 PR。
+  - **逾時**（以及要求修改、未解決留言、不能合併、查不到）：到 PR 上看原因、處理掉，再重跑 `deliver`。PR 在 GitHub 上已合併的，重跑只補拉回。
+- 不做的事：不 force push、不繞過 hook、不推收件分支與 `master`、不刪遠端分支、不 squash 或 rebase。員工 pane 不能拉回（`sync`）、推送、交付或給長期同意。
+- 用不了的情況：多 repo 專案（請把 `DK_PR_BASE` 清空）；`DK_GH` 是 `api`／`off` 或 `DK_PUSH_MAIN="0"` 的主機不能 `deliver`（`sync` 照用）。
 
 ## 走 PR（選用，要有 `gh`）
 人要求某個任務走 PR 時，結案改走這條；不是新的結案方式，領導照 `skills/run/SKILL.md` 的「結案」做。**這條流程只用替身測過，還沒在真的 GitHub 上跑過。**

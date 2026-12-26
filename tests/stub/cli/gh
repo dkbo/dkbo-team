@@ -5,6 +5,9 @@
 #   `pr merge` 之後改報 MERGED。`pr create` 把標題與內文存成 pr-title、pr-body，PR 固定是 #7；有
 #   create.fail／merge.fail 就失敗，有 merge.queued 就收下但不合併。`pr merge` 真的在 $FAKE_REMOTE
 #   （bare repo）做一個 merge commit，--match-head-commit 對不上就拒絕，跟 GitHub 一樣。
+#   沒擺 pr.N.json 而 PR 是用 `pr create` 開的：照 bare repo 現在的 head 現做一份（mergeable 檔的內容是
+#   mergeable，預設 MERGEABLE；live.jq 有就再套一次，拿來加審查與留言）。合併進 create 時的 --base；合併後
+#   PR 就不在 `pr list` 裡，再 create 一次是新的一輪。`api --method PATCH …/pulls/7 --input <檔>` 更新標題與內文。
 # 建倉：`repo create` 在 $FAKE_GITHUB/repos/<擁有者>/<名稱>.git 開一個 bare 倉；`repo view` 回 JSON，
 #   能見度是 $FAKE_GH_VISIBILITY（預設 PRIVATE）。`api user` 回 $FAKE_GH_LOGIN（預設 acme）。
 set -uo pipefail
@@ -19,6 +22,15 @@ case "${1:-} ${2:-}" in
   "api graphql")
     n=$(( $(cat "$D/pr.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/pr.count"
     while [ "$n" -gt 1 ] && [ ! -f "$D/pr.$n.json" ]; do n=$((n - 1)); done
+    if [ ! -f "$D/pr.$n.json" ] && [ ! -f "$D/pr.$n.fail" ] && [ -f "$D/pr-head" ]; then
+      m=""; [ ! -f "$D/merged" ] || m=$(cat "$D/merged")
+      jq -n --arg h "$(git --git-dir="$FAKE_REMOTE" rev-parse "refs/heads/$(cat "$D/pr-head")")" --arg b "$(cat "$D/pr-base")" --arg m "$m" \
+        --arg able "$(cat "$D/mergeable" 2>/dev/null || echo MERGEABLE)" '{data: {repository: {pullRequest: {number: 7, state: (if $m == "" then "OPEN" else "MERGED" end),
+          baseRefName: $b, headRefOid: $h, mergeable: $able, reviewDecision: null, mergeCommit: (if $m == "" then null else {oid: $m} end),
+          reviews: {nodes: []}, reviewThreads: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}}}}}' > "$D/live.json"
+      if [ -f "$D/live.jq" ]; then jq -f "$D/live.jq" "$D/live.json"; else cat "$D/live.json"; fi
+      exit 0
+    fi
     if [ -f "$D/pr.$n.fail" ] || [ ! -f "$D/pr.$n.json" ]; then echo "gh: stub graphql failure" >&2; exit 1; fi
     if [ -f "$D/merged" ]; then
       jq --arg m "$(cat "$D/merged")" '.data.repository.pullRequest |= (.state = "MERGED" | .mergeCommit = {oid: $m})' "$D/pr.$n.json"
@@ -26,20 +38,24 @@ case "${1:-} ${2:-}" in
   "pr list") if [ -f "$D/open.json" ]; then cat "$D/open.json"; else echo '[]'; fi;;
   "pr create")
     if [ -f "$D/create.fail" ]; then echo "pull request create failed: stub" >&2; exit 1; fi
+    opt --head "$@" > "$D/pr-head"; opt --base "$@" > "$D/pr-base"; rm -f "$D/merged"
     opt --title "$@" > "$D/pr-title"; cat "$(opt --body-file "$@")" > "$D/pr-body"
     echo "[{\"number\":7,\"url\":\"$PR_URL\",\"isCrossRepository\":false}]" > "$D/open.json"
     echo "$PR_URL";;
+  "api --method")
+    f=$(opt --input "$@"); jq -r .title "$f" > "$D/pr-title"; jq -r .body "$f" > "$D/pr-body"; echo '{}';;
   "pr merge")
     if [ -f "$D/merge.fail" ]; then echo "GraphQL: Pull request is not mergeable: stub" >&2; exit 1; fi
     if [ -f "$D/merge.queued" ]; then echo "added to the merge queue"; exit 0; fi
     want=$(opt --match-head-commit "$@")
-    ref=$(git --git-dir="$FAKE_REMOTE" for-each-ref --format='%(refname:short) %(objectname)' refs/heads/dk | awk -v s="$want" '$2 == s { print $1; exit }')
+    ref=$(git --git-dir="$FAKE_REMOTE" for-each-ref --format='%(refname:short) %(objectname)' refs/heads | awk -v s="$want" -v h="$(cat "$D/pr-head" 2>/dev/null)" '$2 == s && (h == "" || $1 == h) { print $1; exit }')
+    into=$(cat "$D/pr-base" 2>/dev/null || echo main)
     [ -n "$ref" ] || { echo "GraphQL: Head branch was modified: stub" >&2; exit 1; }
     t=$(mktemp -d); trap 'rm -r "$t"' EXIT
-    { git clone -q -b main "$FAKE_REMOTE" "$t/c" \
+    { git clone -q -b "$into" "$FAKE_REMOTE" "$t/c" \
       && git -C "$t/c" -c user.name=gh -c user.email=gh@gh merge -q --no-ff -m "Merge pull request #7" "origin/$ref" \
-      && git -C "$t/c" push -q origin HEAD:main; } >/dev/null 2>&1 || exit 1
-    git -C "$t/c" rev-parse HEAD > "$D/merged";;
+      && git -C "$t/c" push -q origin "HEAD:$into"; } >/dev/null 2>&1 || exit 1
+    git -C "$t/c" rev-parse HEAD > "$D/merged"; rm -f "$D/open.json";;
   "api user") echo "${FAKE_GH_LOGIN:-acme}";;
   "config get") echo "${FAKE_GH_PROTO:-https}";;
   "repo create")

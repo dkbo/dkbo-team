@@ -743,7 +743,7 @@ if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work al
   dk_title_sync "$dir" || true
   fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
   final_memory
-  echo "closed $sha"; finish_note; exit 0
+  echo "closed $sha"; dk_deliver_after_close; finish_note; exit 0
 fi
 
 # ── 兩階段合併（AC13）─────────────────────────────────────────────────────────
@@ -829,5 +829,6 @@ if [ "$auto" = 1 ]; then
 fi
 final_memory
 echo "merged $sha"; [ -z "$merges_line" ] || echo "$merges_line"
+dk_deliver_after_close   # 要在 final_memory 之後：INDEX 的 done 列要在這次交付裡
 finish_note
 if [ "$tab_scheduled" = 1 ]; then auto_close_tab; else dk_title_sync "$dir" || true; fi

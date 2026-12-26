@@ -275,7 +275,11 @@ rm -f "$crec" "$tlog"
 # 而 append 不管員工把檔案改成什麼樣都會成功。
 [ -f "$cf" ] || printf '交代：%s\n' "$instr" > "$cf"
 printf '\n---\n關閉：%s %s — %s\n' "$(dk_now)" "$st" "${result:-—}" >> "$cf"
+DK_PR_BASE=$(dk_settings >/dev/null 2>&1; echo "$DK_PR_BASE")   # 非程式雜務前面沒載入過設定
 dk_scrub_home "$cf"
+# PR 交付：員工回報的那一句也在這兩個檔裡，帶著路徑就會擋下之後每一次交付
+if [ -n "$DK_PR_BASE" ]; then dk_scrub_home "$DK_ROOT/tasks/_chores/messages.log" "$DK_ROOT/tasks/INDEX.md"; fi
 dk_commit_memory "dkbo memory: chore $(basename "$cf" .md)" "$cf" "$DK_ROOT/tasks/_chores/messages.log" "$DK_ROOT/tasks/INDEX.md" 7>&- \
   || echo "dk-chore-close: 雜務記憶沒 commit 成功，請自己 git add \"$cf\" 並 commit" >&2
 echo "${result:-closed}"
+if [ "$branch" != "-" ] && [ "$abandon" = 0 ]; then dk_deliver_after_close; fi

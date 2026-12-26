@@ -2,14 +2,18 @@
 # tests/run.sh [bats 參數…] — 不帶參數跑整套 tests/unit。
 # tests/run.sh [--changed <base>] [--shard I/N] [--list]
 #   --shard I/N       只跑第 I 份（1..N）。以檔為單位，依各檔的 @test 數分配，N 份合起來剛好是全部。
-#   --changed <base>  精簡：只跑固定的快速檢查，加上跟 <base>...HEAD 的改動有關的測試檔。
+#   --changed <base>  精簡：只跑固定的快速檢查，加上跟 <base>...HEAD、還沒 commit 與未追蹤的改動有關的測試檔。
 #   --list            只印檔名，不跑。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 changed_files() { # <base>：印出要跑的測試檔
-  local base="$1" diff f key
+  local base="$1" diff dirty new f key
   diff=$(git -c core.quotePath=false diff --name-only --no-renames "$base...HEAD") || return 1
+  # 本機結波是 commit 之前跑的；CI 的乾淨 checkout 這兩份是空的
+  dirty=$(git -c core.quotePath=false diff --name-only --no-renames HEAD) || return 1
+  new=$(git -c core.quotePath=false ls-files --others --exclude-standard) || return 1
+  diff+=$'\n'$dirty$'\n'$new
   # 測試的共用底座動了，每一檔都有關
   if grep -qE '^tests/(helpers\.bash|run\.sh|stub/)' <<< "$diff"; then printf '%s\n' tests/unit/*.bats; return; fi
   {

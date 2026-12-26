@@ -58,6 +58,29 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   grep -qx 'tests/unit/39_procs.bats' "$BATS_TEST_TMPDIR/c"
   diff "$BATS_TEST_TMPDIR/c" <(for i in 1 2 3 4; do "$R/tests/run.sh" --changed "$BASE" --shard "$i/4" --list; done | LC_ALL=C sort)
 }
+@test "--changed：還沒 commit 的改動（含已 staged）與未追蹤的檔也算；乾淨時結果不變，忽略的檔不算" {
+  changed_repo
+  echo 'ignored/' > "$R/.gitignore"; rc_commit ignore; BASE=$(git -C "$R" rev-parse HEAD)
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/clean"
+  [ "$(grep -cE '46_title|39_procs|99_new' "$BATS_TEST_TMPDIR/clean")" = 0 ]
+  mkdir -p "$R/ignored"; echo y > "$R/ignored/dk-title"
+  diff "$BATS_TEST_TMPDIR/clean" <("$R/tests/run.sh" --changed "$BASE" --list)
+  echo y > "$R/.dkbo/bin/dk-title"                                  # 改了沒 add
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/46_title.bats' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" add -A; git -C "$R" diff --cached --quiet && false    # 已 staged
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/46_title.bats' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" reset -q; git -C "$R" checkout -q -- .
+  printf '@test "n" { true; }\n' > "$R/tests/unit/99_new.bats"      # 未追蹤
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/99_new.bats' "$BATS_TEST_TMPDIR/l"
+}
+@test "--changed：未追蹤的測試 stub 一樣是整套" {
+  changed_repo
+  mkdir -p "$R/tests/stub"; echo x > "$R/tests/stub/new"
+  diff <("$R/tests/run.sh" --changed "$BASE" --list) <(cd "$R" && printf '%s\n' tests/unit/*.bats)
+}
 @test "--changed：測試共用底座動了就是整套" {
   changed_repo
   echo '# x' >> "$R/tests/helpers.bash"; rc_commit helpers
