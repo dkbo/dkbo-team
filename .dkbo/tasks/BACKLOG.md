@@ -55,4 +55,4 @@
 | 2026-12-26 | lanes 波 1 Minor | 大改中之後，第 2 輪拿整份重讀切片的人（替補等）沒被要求看「標中對不對」，審完就能收尾（reviewer 用測試替身實測） | `render_recheck` 在有 `級別：` 行時也插那一句 |
 | 2026-12-26 | lanes 波 1 Minor | 題目先被 `dk-queue remove`、之後才跑 `dk-task-new`，`.task.env` 不會留佇列記號，被當成人開的任務（reviewer 用測試替身實測；需求檔也沒了，機會小） | `--from` 指向佇列需求檔路徑時也留記號 |
 | 2026-12-26 | lanes 波 1 Minor | `brief-review settled` 的交代只寫 `…` 仍算有交代（reviewer 實測） | 去掉標點後是空的就不算 |
-| 2026-12-26 | lanes 波 1 疑慮 | `dk-wave-open` 的切片沒收 brief 的「## 測試閘」段，成員因此誤跑 `--changed`，整波多花約 35 分鐘（實際發生） | 切片帶上測試閘段，或直接印這台生效的 `DK_TEST_CMD` |
+| 2026-12-26 | cloudchief 波 1 Minor | brief 任一段的 code block 裡有行首 `## ` 的內容，切片會從那行截斷，圍欄沒關（reviewer 實測；`dk_brief_section` 既有行為） | 讀段落時略過圍欄內的行 |

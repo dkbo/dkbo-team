@@ -44,6 +44,8 @@ else repos_list=$(printf '%s\n' "$repo_rows" | awk '{print $3}'); fi
 goal=$(dk_brief_section "$brief" "## 目標"); contract=$(dk_brief_section "$brief" "## 共用契約"); acc=$(dk_brief_section "$brief" "## 驗收標準")
 constraints=$(dk_brief_constraints "$brief")
 peers=$(echo "$members" | tr '\n' ' ' | sed 's/ $//')
+# shellcheck disable=SC2046  # repo 名字不含空白，要斷詞成一個一個參數
+test_gate=$(dk_brief_test_gate "$brief" $(printf '%s\n' "$repo_rows" | awk '{print $1}'))
 mkdir -p "$dir/briefs"
 for m in $members; do m="${m%%(*}"
   # 跳脫感知地切（lib/brief.sh）：欄內的 \| 是字面管線，裸 awk -F'|' 會把整列錯位
@@ -52,7 +54,7 @@ for m in $members; do m="${m%%(*}"
   [ -n "$own" ] || echo "dk-wave-open: $m has no row in 檔案所有權 (run dk-brief-check)" >&2
   dk_render "$DK_ROOT/templates/brief-member.md" "DISPLAY=$DK_DISPLAY" "MEMBER=$m" "WAVE=$n" "BRIEF=$brief" "GOAL=$goal" \
     "CONSTRAINTS=$constraints" \
-    "WAVE_ROWS=$rows" "OWNER_ROWS=$own" "CONTRACT=$contract" "ACCEPTANCE=$acc" "PEERS=$peers" "REPOS=$repos_list" > "$dir/briefs/$m.md"
+    "WAVE_ROWS=$rows" "OWNER_ROWS=$own" "CONTRACT=$contract" "ACCEPTANCE=$acc" "PEERS=$peers" "REPOS=$repos_list" "TEST_GATE=$test_gate" > "$dir/briefs/$m.md"
 done
 # 開波前清場（lib/procs.sh）：先收綁在本專案已刪除 worktree 上的 listen 行程（前一個任務的 qa
 # 留下的 vite preview 之類，它們的 worktree 早就沒了），再看本波成員宣告的 port:N 有沒有被佔。
