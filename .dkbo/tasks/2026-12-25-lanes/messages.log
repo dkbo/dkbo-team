@@ -20,3 +20,5 @@
 2026-12-26T07:25 leader-lanes [ACK]
 2026-12-26T07:25 leader-lanes -> lanes-reviewer-a [TASK] 審查時多看一點：backend-docs 為壓位元組刪了 LEADER、brain、plan 三檔的舊說明（清單在 state/backend-docs.report.md），請逐條核對有沒有刪掉仍有效的規則
 2026-12-26T07:33 lanes-reviewer-b -> leader-lanes [DONE] review 波 1: Important 2 條（佇列任務移出佇列後可帶必改過關並自動合併；審查途中大改中就繞過兩輪），見 report
+2026-12-26T07:36 lanes-reviewer-a -> leader-lanes [DONE] review 波 1: Important 0 條，見 report。Minor 5 條，M1（LEADER.md:7 漏「任務結束前」，意思變錯）建議 merge 前改；刪減核對表在 report
+2026-12-26T07:37 leader-lanes [ACK]

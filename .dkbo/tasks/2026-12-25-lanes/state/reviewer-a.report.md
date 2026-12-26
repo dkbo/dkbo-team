@@ -16,7 +16,7 @@
 - ✅ AC12 審查規則：`.dkbo/skills/plan/SKILL.md:16`、`:17`、`:24`。測試 `tests/unit/25_docs_lanes.bats:70-83`；`25_docs_policy.bats` 沒改。
 - ✅ AC13：三檔合計 18038 bytes（≤18089）；行數 28／37／25。
 - ✅ AC14 說明文件：`.dkbo/README.md:134-136`、`:138`、`:143`、`:197`，`README.md:35`，`README.en.md:35`，`changes/2026-12-25-lanes.md`。測試行 +65 與各檔 `@test` 的實際增數相符（20＋2＋10＋10＋14＋6＋3）。
-- @@AC15@@
+- ✅ AC15 測試閘：我在暫存 clone 跑到 exit 0、614 條全綠。backend-gate 自己那次是 exit 123，紅的一條屬於 backend-docs 當時還沒寫完的檔，現在已綠；backend-check、backend-docs 的 report 都是 exit 0。最後以結波那次為準。
 - — AC16：結波後看 PR 的 CI，不在本審查範圍。
 
 全域約束：23 個改動檔都在三位的所有權內；`tier.sh`、`dk-tier`、`dk-chore-close`、`dk-task-close`、`VERSION`、`CHANGELOG.md`、`helpers.bash`、`tests/stub/` 都沒動；既有測試只有 `25_docs_clearchore.bats` 改斷言，屬於允許的例外，report 有列新舊。沒看到 bash 4 語法（只讀碼判斷，這台是 bash 5.2）。shellcheck 沒在本機跑，由 CI 判。
@@ -59,4 +59,16 @@
 
 M1、M3、M5 都補回去約多 96 bytes，會超過 AC13 剩下的 51 bytes；只補 M1 放得下，另兩條要再從別處省字。
 
-@@TEST@@
+## 測試
+### 紅
+不適用: 審查波，不寫測試。AC9 在 base 上的紅採用 backend-gate report 的紀錄，沒有重跑。
+### 綠
+都在 `/tmp` 的暫存目錄跑，沒有寫進 worktree；跑完後 23 個檔與 worktree 逐一相同。
+- 測試閘：`git clone` worktree、疊上 23 個改動檔，跑 brief「## 測試閘」的 `ls … | xargs -P4 … tests/run.sh {}`（沒跑前面的 `tests/run.sh --version`）
+  → exit 0；30 個檔共 614 條，ok 614（含 skip 11）、not ok 0。
+- 舊紀錄不變：`defbed5` 與現在的 `.dkbo` 各放一份，對 29 份既有 brief 跑 `dk-brief-check`
+  → 輸出與退出碼逐字相同。
+- `dk-metrics --all` 新舊比對（先把專案名統一）
+  → 只差本任務那一列的進行中時長（898m／900m，兩次執行的時間差），其餘相同。
+- 位元組與行數：`cat .dkbo/LEADER.md .dkbo/skills/{brain,plan}/SKILL.md | wc -c` → 18038；行數 28／37／25。
+- 沒驗的：shellcheck（這台沒裝）、bash 3.2 與 macOS 的 awk（這台是 bash 5.2、mawk）、整套測試（交給 PR 的 CI）。

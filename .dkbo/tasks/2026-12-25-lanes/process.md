@@ -59,3 +59,20 @@
 2026-12-26T07:25 spawn lanes-reviewer-b (claude L) isolated override-kind override-effort high
 2026-12-26T07:25 model 1 lanes-reviewer-b review claude L opus/high
 2026-12-26T07:25 review 1 spawned lanes-reviewer-a(claude) lanes-reviewer-b(claude)
+2026-12-26T07:37 review 1 verdict a: ok / b: important 2
+2026-12-26T07:37 ruling: [自主] 佇列任務建立時在 .task.env 留持久記號，收尾與窄版複查認記號或佇列目錄 — reviewer-b 實測移出佇列後可帶必改過關並自動合併，違反全域約束 — 若錯：人把題移出佇列自己接手時也不能收尾，要多審一輪或用 --over-cap
+2026-12-26T07:37 ruling: [自主] 唯一有效輪的快照級別是大、沒有級別行或快照不在，而現在標「中」時，收尾要 2 個有效輪；「中（人指定）」照舊 1 輪；窄版切片也加級別那一句 — reviewer-b 實測大改中可繞過兩輪；只比一個值，不是人拿掉的「判改動大小」 — 若錯：審後正當降級的任務多審一輪
+2026-12-26T07:37 ruling: [自主] reviewer-a 的 M1–M5 併進這輪修，M3、M5 以 AC13 的 18089 為上限、要從別處省字 — M1 使規則意思變錯，其餘讓規則不完整 — 若錯：多幾處文字改動
+2026-12-26T07:37 minor 1: LEADER 漏「任務結束前」，本輪修 .dkbo/LEADER.md:7
+2026-12-26T07:37 minor 1: README「大至少審 2 輪」寫成無條件，本輪修 .dkbo/README.md:135
+2026-12-26T07:37 minor 1: plan 篇少了「新的一輪照樣要收斂」，本輪修 .dkbo/skills/plan/SKILL.md:16
+2026-12-26T07:37 minor 1: plan 篇「過關前」易誤讀成關卡①，本輪修 .dkbo/skills/plan/SKILL.md:16
+2026-12-26T07:37 minor 1: brain 篇刪掉「雜務本身沒事」，本輪修 .dkbo/skills/brain/SKILL.md:31
+2026-12-26T07:37 minor 1: 照抄 settled 範例的 <怎麼處理> 也能收尾，本輪修 .dkbo/lib/review.sh:216
+2026-12-26T07:37 minor 1: 必改 0 過關時不跑 dk-brief-check，之後加大範圍不會被擋 .dkbo/bin/dk-task-new:164
+2026-12-26T07:37 minor 1: 半形「級別:」被當成舊 brief，檢查無聲失效 .dkbo/lib/brief.sh:33
+2026-12-26T07:37 minor 1: 內文剛好出現「檢查：」就算有檢查方法 .dkbo/bin/dk-brief-check:244
+2026-12-26T07:37 minor 1: 派工後未記 round 就中斷，重跑會覆寫第 1 輪快照 .dkbo/bin/dk-brief-review:147
+2026-12-26T07:37 rework 1 backend-gate important
+2026-12-26T07:37 rework 1 backend-docs minor
+2026-12-26T07:37 wave-refresh 1 members backend-check(M) backend-gate(L) backend-docs(M)
