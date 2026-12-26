@@ -1,6 +1,6 @@
-status: done
+status: working
 wave: 1
-current: AC1–AC13 做完，測試閘 exit 0
+current: 修 review 波 1 的意見
 touched:
   - .github/workflows/ci.yml
   - tools/ci-dedupe

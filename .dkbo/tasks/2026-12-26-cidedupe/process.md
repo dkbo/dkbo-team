@@ -40,3 +40,11 @@
 2026-12-26T13:11 minor 1: 同一個 tree 一次綠、後來另一次紅，仍以綠的那次當證據 tools/ci-dedupe:57
 2026-12-26T13:11 minor 1: master 那列與手動執行那列對「手動對 master 執行」說法重疊，應寫成推送到 master changes/README.md:39
 2026-12-26T13:11 需求補充（開任務的 session）：reviewer-a 交件後，Minor 2、3 併同一輪修再複看；Minor 2 收緊為同 tree 的 push／workflow_dispatch run 有 conclusion=failure 且比證據新就照跑整套，57 加反例與正例（較舊失敗、之後綠了可跳過），查詢仍守 AC8 上限；report 寫「真實 API 唯讀試跑過，GitHub Actions 上真的跳過仍未驗證」
+2026-12-26T13:12 review 1 verdict a: important 1 / b: ok
+2026-12-26T13:12 minor 1: beta 等不跑整套的情況 log 也印「照跑整套」，容易看錯 tools/ci-dedupe:24
+2026-12-26T13:12 minor 1: 小檔沒提 PR 在分支那次正在跑時也會跳過 changes/2026-12-26-cidedupe.md:1
+2026-12-26T13:12 minor 1: report 新舊對照表漏列 37 的 run_ci_test_step 改動 state/it.report.md
+2026-12-26T13:12 ruling: a 的 Important 1 與 Minor 1–3、b 的 Minor 2、3 同一輪修；b 的 Minor 1（分支已有分片紅、PR 仍先綠）不修 — 開任務的 session 指定 b 的 2、3，a 的都是文字小改；b 的 Minor 1 經 reviewer 實際重現，屬使用者同意過的例外，master 仍要有效證據 — 若錯：紅的內容可能先合進 master，但不會發布
+2026-12-26T13:12 rework 1 it important
+2026-12-26T13:12 rework 1 it minor
+2026-12-26T13:12 wave-refresh 1 members it(L)

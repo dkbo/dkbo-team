@@ -34,16 +34,16 @@ GitHub 上真的跳過要等下次發正式版，標「未驗證」，不要寫�
 
 ## 驗收標準（全文）
 - [ ] AC1 master 的 push：有同 tree 的有效證據 → 4 份都跳過整套，publish 照常執行；test job 本身仍是 success 而不是 skipped（檢查：57 用假 gh 回應驗腳本輸出 skip；54 驗 job 沒有 job 層 `if`、`publish` 的 `needs`/`if` 未改）
-- [ ] AC2 不算有效證據的各種情況一律照跑：tree 不同、`pull_request` 事件、run 失敗／取消／進行中（master）、少一份分片、某份記號是 skipped 或不存在（精簡版、beta push）、別的 repo、別的 workflow；證據不在第一筆也要找得到（檢查：57 每種各一條反例，輸出 full；另一條正例排在後面）
+- [ ] AC2 不算有效證據的各種情況一律照跑：tree 不同、`pull_request` 事件、run 失敗／取消／進行中（master）、少一份分片、某份記號是 skipped 或不存在（精簡版、beta push）、別的 repo、別的 workflow；證據不在第一筆也要找得到（檢查：57 每種各一條反例，輸出 full；另一條正例排在後面）；比證據新的失敗讓證據作廢（檢查：57 反例：先綠後紅 → full，失敗查詢壞掉或缺時間 → full；正例：較舊的失敗、之後綠了 → skip）
 - [ ] AC3 查詢失敗一律照跑且步驟不紅：gh 不存在、非零退出、逾時、空輸出、非 JSON、欄位缺漏、runs 查得到但 jobs 查詢失敗（檢查：57 每種各一條，腳本 exit 0、輸出 full）；ci.yml 端只有輸出明確等於 skip 值才跳過，判斷步驟失敗也照跑（檢查：54 斷言）
 - [ ] AC4 本倉 `release/*` 或 `hotfix/*` 到 `master` 的 PR：checkout 的合併結果 tree 等於 PR head 的 tree，而且同一個 head sha、同一個分支有一次 `push`／`workflow_dispatch` 的 ci.yml run 正在排隊或進行（status 只認 `queued`、`in_progress`、`pending`、`waiting`、`requested`，其他值一律照跑），或有有效證據 → PR 跳過整套（檢查：57 正例：release 與 hotfix 各至少一條，「進行中」與「有效證據」各至少一條）
 - [ ] AC5 AC4 以外的 PR 都不跳：tree 不同（master 比分支新）、fork 的同名分支、分支 run 失敗／被取消／不存在、其他分支到 master（檢查：57 各一條，輸出 full）；到 beta 的 PR 照舊跑精簡版、不查詢（檢查：57 與 54）
 - [ ] AC6 `push`／`workflow_dispatch` 的 `release/*`、`hotfix/*`，以及 tag、開發分支手動執行，都照舊跑整套、不查詢；prepare-release 仍指名跑 ci.yml，所以機器人開的 PR 仍有一次整套（檢查：57 斷言沒呼叫 gh；54 斷言 prepare-release.yml 有那一行）
 - [ ] AC7 整套記號只在整套真的跑完且成功時成立：精簡版、步驟被跳過、測試紅都不會有（檢查：54 斷言記號步驟的條件；腳本認的步驟名稱與 ci.yml 裡的逐字相同，由測試比對兩邊）
 - [ ] AC8 權限只多 test job 的 `actions: read`（同時保留 `contents: read`），其他 job 不變；判斷步驟有 `timeout-minutes: 2` 與 `continue-on-error: true`，腳本每次呼叫 gh 都包 `timeout`，次數上限 × 秒數 ≤ 100（檢查：54 斷言權限與那兩行；57 用會睡住的假 gh 與可縮短的逾時變數，斷言在上限內結束、exit 0、輸出 full，並斷言預設值 × 次數上限 ≤ 100）
-- [ ] AC9 CI log 看得出這一份為什麼跳過（含那次 run 的連結）或為什麼照跑（檢查：57 驗理由文字；跳過時有 `::notice::`）
-- [ ] AC10 新腳本列進 ci.yml 的 shellcheck 清單與 37 的同一集合檢查，零警告；用 0.23.0 三次 run 的真實欄位形狀做假回應（檢查：37 全過、未被 skip）；README.md、README.en.md 只改兩行：shellcheck 清單加 tools/ci-dedupe、CI 說明那行補一句有證據時跳過（中英同義）
-- [ ] AC11 `changes/README.md` 說明新流程（要改「發布 PR 合進 master、測試綠」那列與「完整測試只在往正式版的路上跑」那條；寫明 PR 跳過時自己會先綠，合併前要看分支那次也綠）：誰跑整套、何時跳過、分支那次沒跑完就合併會重跑、hotfix 與 release 內容不同會各跑一次；既有敘述不互相矛盾；小檔 `changes/2026-12-26-cidedupe.md` 有 `- fix(ci):` 條目與一條 `- 測試：+<M>（…）`（檢查：reviewer 對照；42、25_docs 全過）
+- [ ] AC9 CI log 看得出這一份為什麼跳過（含那次 run 的連結）或為什麼照跑（檢查：57 驗理由文字；跳過時有 `::notice::`）；理由開頭用「不跳過：」而不是「照跑整套：」，因為 beta 等情況下一步其實不跑整套
+- [ ] AC10 新腳本列進 ci.yml 的 shellcheck 清單與 37 的同一集合檢查，零警告；用 0.23.0 三次 run 的真實欄位形狀做假回應（檢查：37 全過、未被 skip）；README.md、README.en.md 只改兩行：shellcheck 清單加 tools/ci-dedupe、CI 說明那行補一句有證據時跳過（中英同義：只有 `master` 與到 `master` 的 PR 會跳過，中文不能讀成 release／hotfix／tag 也會）
+- [ ] AC11 `changes/README.md` 說明新流程（要改「發布 PR 合進 master、測試綠」那列與「完整測試只在往正式版的路上跑」那條；寫明 PR 跳過時自己會先綠，合併前要看分支那次也綠）：誰跑整套、何時跳過、分支那次沒跑完就合併會重跑、hotfix 與 release 內容不同會各跑一次；既有敘述不互相矛盾；小檔 `changes/2026-12-26-cidedupe.md` 有 `- fix(ci):` 條目與一條 `- 測試：+<M>（…）`（檢查：reviewer 對照；42、25_docs 全過）；`master` 那列寫「推送到 `master`」，並說明較新的失敗會讓證據作廢；小檔也提到 PR 在分支那次正在跑時會跳過
 - [ ] AC12 測試閘指令 exit 0（檢查：結果寫進 report 的「## 測試」）
 - [ ] AC13 beta 的 `push`／`workflow_dispatch` 照舊：不查詢、不跑整套、沒有整套記號，test job 仍 success、publish 照常，所以 master 合回 beta 之後照樣接著出下一個 beta；`publish.yml`、`prepare-release.yml` 零差異（檢查：57 斷言 beta 兩種事件沒呼叫 gh；54 斷言整套步驟的條件仍排除 beta；`git diff <base> -- .github/workflows/publish.yml .github/workflows/prepare-release.yml` 為空）
 

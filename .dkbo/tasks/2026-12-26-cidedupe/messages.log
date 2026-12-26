@@ -12,3 +12,5 @@
 2026-12-26T13:11 cidedupe-reviewer-b -> leader-cidedupe [DONE] review 波 1: Important 0 條，見 report（Minor 3 條；另有一件我誤跑 git add -N／reset 的自述，無殘留）
 2026-12-26T13:11 leader-cidedupe [ACK]
 2026-12-26T13:11 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1: Important 1 條，見 report
+2026-12-26T13:12 leader-cidedupe [ACK]
+2026-12-26T13:12 leader-cidedupe -> cidedupe-it [BUG] review 波 1：修 state/reviewer-a.report.md 的 Important 1、Minor 1–3，與 state/reviewer-b.report.md 的 Minor 2、3（b 的 Minor 1 不修）。規則已寫進 brief.md 名詞段「證據作廢」與 AC2、AC9–AC11，先重讀。改完跑測試閘、更新 report，回 [FIXED]。
