@@ -1,7 +1,7 @@
 status: done
 wave: task
-current: 整枝評議完成，Important 1 條、累積 Minor 沒有必須在合併前修的
+current: 整枝評議第 2 輪複看完成，Important 0 條、Minor 1 條（可留）
 touched: []
 todo:
-report: state/reviewer-b.report.md
-notes: Important＝子代理跑 dk-resume <別的任務> 會改掉領導的任務綁定（已重現，機率低、修法小）。波 1 第一輪報告另存 reviewer-b.w1.report.md
+report: state/reviewer-b.task2.report.md
+notes: dk-resume 改綁已修好；其他放行指令沒找到會寫到領導綁定或別的任務的

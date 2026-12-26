@@ -148,3 +148,10 @@
 2026-12-26T22:42 spawn subworker-backend-flow (claude M)
 2026-12-26T22:42 model 2 subworker-backend-flow dev claude M sonnet/high
 2026-12-26T22:45 dev-done wave 2 (1: backend-flow) standby: backend-docs
+2026-12-26T23:00 minor 2: 只帶 DK_AGENT、沒帶 DK_TASK_DIR 且 guard 沒跑時，dk-resume <名字> 仍會改綁（實測） .dkbo/bin/dk-resume:11
+2026-12-26T23:00 review 2 verdict a: ok
+2026-12-26T23:00 review task verdict b: ok / a: ok
+2026-12-26T23:00 ruling: [自主] dk-resume 只貼半段環境變數的 Minor 不修、記 BACKLOG — reviewer 實測、判可留；派工檔整段一起貼 — 若錯代價：極少數情況領導綁定被改
+2026-12-26T23:01 rework 1 none tests
+2026-12-26T23:13 note: 波 2 結波前並行整套：2095 條、紅 6 條，與裁定清單逐條相同；7 檔所有權有主、與審查版相同
+2026-12-26T23:13 review-covered 2

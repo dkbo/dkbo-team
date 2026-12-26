@@ -101,3 +101,7 @@
 2026-12-26T22:49 leader-subworker [ACK]
 2026-12-26T22:49 leader-subworker -> subworker-reviewer-a [TASK] 整枝評議第 2 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
 2026-12-26T22:49 leader-subworker -> subworker-reviewer-b [TASK] 整枝評議第 2 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
+2026-12-26T22:52 subworker-reviewer-b -> leader-subworker [DONE] review 波 task: Important 0 條，見 report（第 2 輪：state/reviewer-b.task2.report.md；dk-resume 改綁已修好，Minor 1 條可留）
+2026-12-26T22:52 leader-subworker [ACK]
+2026-12-26T23:00 subworker-reviewer-a -> leader-subworker [DONE] review 波 task 第 2 輪: Important 0 條、沒有新 Minor，dk-resume 修好、其他人行為不變、+117 相符，見 state/reviewer-a.task2.report.md
+2026-12-26T23:00 leader-subworker [ACK]
