@@ -1,0 +1,1 @@
+- docs(cloud): 雲端總管加上省 token 的做法（不反覆查進度、回傳只放結論），setup script 範例多信任 `/dkbo-verify` 的臨時專案路徑（全新機器上是否免詢問尚未驗證）。
