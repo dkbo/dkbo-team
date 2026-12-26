@@ -95,6 +95,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run` | 單一產品的諮詢與雜務／計畫／執行 |
 | `/dkbo-auto` | 單一產品的自動佇列 |
 | `/dkbo-boss` | 跨產品的總管：看進度、派工、一次回待決 |
+| `/dkbo-verify` | 實跑驗收 dkbo：臨時專案全新安裝，用真的 AI 員工跑一個小任務（花額度） |
 | `/dkbo-init`、`/dkbo-add-role` | 初始化專案、加角色 |
 
 從零到第一張單（在 herdr 內、**從 dkbo 原始碼倉執行**，BOSS 用的就是這一份，更新才會用新版）：
@@ -156,6 +157,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送與交付。設了 `DK_PR_BASE` 的專案：`push`、`pr` 改用 `dk-ship deliver ["<人的原話>"] [--allow <短 sha>]`，另有 `dk-ship sync`、`auto-deliver [on "<人的原話>"｜off]` |
 | `dk-ws` | 產品資料夾 `~/ws/<產品>/<repo>`：`init` 建產品、`add <產品> <來源>` 放 repo、不帶參數列出全部、`check` 查問題、`upgrade "<人的原話>"` 更新 dkbo、`remote <產品> "<人的原話>"` 建私有紀錄倉（要 `gh`） |
 | `dk-boss` | BOSS 層：`start`／`stop`／`resume`、`status`、`pending`、`answer`、`grant`、`drop`、`order`＋`add`＋`go`、`next`、`remove`、`enroll`／`unenroll`、`run`、`upgrade`（見「BOSS 層」） |
+| `dk-verify` | 實跑驗收 dkbo：`setup`、`start "<人的原話>"`、`wait`、`check`、`clean`（見 `/dkbo-verify`） |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
 | `dk-watch` | 背景守望：員工卡審批推 `[BLOCKED]`，reviewer 逾時推 `[TIMEOUT]` 並熔斷該 kind（仍在工作的只提醒、不熔斷），dev／qa 閒置太久沒交也推 `[TIMEOUT]`（不熔斷）。`--ensure` 幂等重啟（spawn／wave-open／resume 都會呼叫），`--chores` 是雜務那一側的守望；任務守望每一輪順便更新 tab 標題 |
 | `dk-leader` / `dk-version` | 開第二位領導（kind 取 `DK_LEADER_KIND`，檔位取該 kind 的 L）；`--run` 實體化任務（依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab）並交棒給該 tab 根 pane 的執行領導；印版本 |
@@ -167,7 +169,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 .dkbo/
   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
-  skills/             init、add-role、auto（自動佇列）、boss（BOSS 層），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+  skills/             init、add-role、auto（自動佇列）、boss（BOSS 層）、verify（實跑驗收），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
   settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE

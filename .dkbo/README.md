@@ -117,7 +117,7 @@ leader
 
 ## 手動安裝（同一件事拆開）
 1. 複製 `.dkbo/` 到專案根目錄，但先拿掉 `tasks/`、`decisions.md`、`PROJECT.md`、`settings.env`、`.sessions/`：那是源碼倉 dkbo 自己的開發紀錄與設定，不是你專案的（與「更新 dkbo」的 rsync 排除同一組）。
-2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss` 七個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
+2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss`、`dkbo-verify` 八個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
 3. `git add -A && git commit`。員工在 worktree 工作，只看得到已 commit 的檔案，這步不能省。
 4. 在 herdr 內的 Claude Code 執行 `/dkbo-init`：偵測已裝的 AI CLI、選主模型與第二三意見、改寫角色檔的 model/effort、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
 
@@ -125,7 +125,7 @@ leader
 ```bash
 .dkbo/bin/dk-whoami            # leader
 .dkbo/bin/dk-version           # dkbo 0.23.0
-ls -l .claude/skills .agents/skills | grep dkbo   # 十四個 symlink
+ls -l .claude/skills .agents/skills | grep dkbo   # 十六個 symlink
 tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 ```
 
@@ -157,6 +157,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
 - 新角色：`/dkbo-add-role`。
 - 自動修 issue：`/dkbo-auto`，或直接說「開始自動修 issue」，見下方「自動佇列與待決清單」。
 - 多個產品一起管：`/dkbo-boss`（或說「開 BOSS」），見下方「BOSS 層」。
+- 實跑驗收 dkbo（改了版本、換了機器、懷疑哪裡壞了）：`/dkbo-verify`，見下方「實跑驗收」。
 - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
 - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，人數與檔位照改動的等級，見下「審查分級」）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
 - 審查分級：`dk-tier [N | --task]` 看 diff 判 small／medium／heavy，印等級、理由、行數、程式檔數、危險類別；規則只有 `lib/tier.sh` 一份。
@@ -292,12 +293,19 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 - 失敗放行：stdin 不是 JSON、沒有 `.tool_input.command`、沒有 `jq` 時整條放行（內建清單也不判）；讀不到 `DK_ROOT` 或 `settings.env`、`DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。guard 是省停頓用的，不是安全邊界；邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對。已知不處理：`xargs rm`、`find -delete`、`eval`、子殼 `(…)`、`{ …; }`。
 - 來源與授權：做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`。`install.sh` 會讓 `hooks/dk-guard` 可執行；用 rsync 升級的專案要確認它有執行權限。
 
+## 實跑驗收（dkbo-verify）
+測試用的是假 herdr 與假 CLI；`/dkbo-verify`（`skills/verify/SKILL.md`）把 dkbo 全新裝進拋棄式專案，用真的 AI 員工跑完一個小任務，逐步回報過或壞。只有人叫才跑，會花額度。
+- 指令：`dk-verify setup`、`start "<人的原話>"`、`wait [<分鐘>]`、`check`、`clean`。
+- 臨時專案固定在 `$HOME/.dkbo-verify/project`（`DK_VERIFY_DIR` 可改，不能放在本專案裡）。claude 第一次在那裡起會問要不要信任資料夾，要人答，每台機器一次。
+- 走的是佇列路徑（規劃領導 → 計畫審查 → 自動過關卡① → 執行領導 → 員工 → 波審查 → 合併）。自動過關卡①只開在臨時專案的 `settings.env`，本專案的設定不動。
+- 沒驗到的：人工關卡①、`/clear` 恢復、BOSS 層、多倉、PR 交付，以及角色檔沒用到的 kind。
+
 ## 目錄
 | 路徑 | 用途 |
 |---|---|
 | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
-| `skills/` | `init`、`add-role`、`auto`（自動佇列）、`boss`（BOSS 層），與 `brain`／`plan`／`run` 三篇階段規範 |
+| `skills/` | `init`、`add-role`、`auto`（自動佇列）、`boss`（BOSS 層）、`verify`（實跑驗收），與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
 | `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串）；`kind_leader_args` 給 `dk-leader` 起的領導用、一行一個參數（claude 回 `--settings` 與 `<DK_ROOT>/hooks/claude-leader.settings.json`，codex、agy 回空；沒有這支的自訂 kind 照常啟動、只是沒有清對話恢復）；claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
 | `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills`；領導的清對話恢復：`dk-session`、`claude-leader.settings.json` |

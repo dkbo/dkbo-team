@@ -56,3 +56,6 @@
 | 2026-12-26 | lanes 波 1 Minor | 題目先被 `dk-queue remove`、之後才跑 `dk-task-new`，`.task.env` 不會留佇列記號，被當成人開的任務（reviewer 用測試替身實測；需求檔也沒了，機會小） | `--from` 指向佇列需求檔路徑時也留記號 |
 | 2026-12-26 | lanes 波 1 Minor | `brief-review settled` 的交代只寫 `…` 仍算有交代（reviewer 實測） | 去掉標點後是空的就不算 |
 | 2026-12-26 | cloudchief 波 1 Minor | brief 任一段的 code block 裡有行首 `## ` 的內容，切片會從那行截斷，圍欄沒關（reviewer 實測；`dk_brief_section` 既有行為） | 讀段落時略過圍欄內的行 |
+| 2026-12-26 | verify 實跑 | 結案時填的 `report.md`「時間」段可能混進 `shell-init: error retrieving current directory: getcwd…`（`dk-task-close` 的 `fill_timeline` 把 stderr 一起收；本倉 boss 任務的 report 也有） | 只收 stdout，或先 `cd` 到主樹再呼叫 `dk-timeline` |
+| 2026-12-26 | verify 實跑 | 全新安裝的專案，任務記憶 commit 帶進 `.blocked/`（含 `panes.lock`）與 `.panes` 這些執行期檔（`install.sh` 的 `.gitignore` 沒列） | 確認是否有東西需要它們進版控；沒有就加進 `install.sh` 的忽略清單 |
+| 2026-12-26 | verify 實跑 | 雲端從 Claude session 裡起 `herdr server`，pane 繼承 `CLAUDE_CODE_SESSION_ID` 等變數，多個員工的逐字紀錄寫進同一個檔；對 `/clear` 恢復與 context 量測的影響未驗 | `CLOUD.md` 起 server 那一步先用 `env -u` 拿掉，實測後寫進去 |

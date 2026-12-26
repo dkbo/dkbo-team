@@ -4,7 +4,7 @@ teardown() { teardown_project; }
 
 @test "install creates symlinks, entry files, gitignore; idempotent" {
   run .dkbo/install.sh; [ "$status" -eq 0 ]
-  for s in init add-role auto boss; do
+  for s in init add-role auto boss verify; do
     [ "$(readlink .claude/skills/dkbo-$s)" = "../../.dkbo/skills/$s" ]
     [ "$(readlink .agents/skills/dkbo-$s)" = "../../.dkbo/skills/$s" ]
     [ -f ".claude/skills/dkbo-$s/SKILL.md" ]
@@ -13,11 +13,11 @@ teardown() { teardown_project; }
   run .dkbo/install.sh; [ "$status" -eq 0 ]
   [ "$(grep -c '^@AGENTS.md$' CLAUDE.md)" -eq 1 ]
 }
-@test "install.sh links all seven skills into both skill dirs" {
+@test "install.sh links all eight skills into both skill dirs" {
   run .dkbo/install.sh
   [ "$status" -eq 0 ]
   for d in .claude/skills .agents/skills; do
-    for s in init add-role brain plan run auto boss; do
+    for s in init add-role brain plan run auto boss verify; do
       [ -L "$d/dkbo-$s" ] || { echo "missing symlink $d/dkbo-$s"; false; }
       [ -f "$d/dkbo-$s/SKILL.md" ] || { echo "$d/dkbo-$s does not resolve to a SKILL.md"; false; }
     done
@@ -44,7 +44,7 @@ teardown() { teardown_project; }
   [ -f "$REPO_ROOT/README.md" ]; grep -q '.dkbo/README.md' "$REPO_ROOT/README.md"
 }
 @test "skills have agent-skills frontmatter" {
-  for s in init add-role brain plan run auto boss; do
+  for s in init add-role brain plan run auto boss verify; do
     head -1 ".dkbo/skills/$s/SKILL.md" | grep -q '^---$'
     grep -q "^name: dkbo-$s$" ".dkbo/skills/$s/SKILL.md"; grep -q '^description: ' ".dkbo/skills/$s/SKILL.md"
   done
