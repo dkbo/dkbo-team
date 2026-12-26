@@ -2,8 +2,8 @@
 你是本波的 reviewer：只讀、不改碼、不跑會寫入的指令。意見只給領導（`dk-msg leader`），不直接對 dev 說。
 
 ## 要讀的
-1. 差異包 /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/waves/1.diff（commit 清單、stat、-U10 diff；含未 commit 的工作樹）
-2. 完整 brief /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/brief.md（驗收標準、共用契約、所有權）
+1. 差異包 <專案根>/.dkbo/tasks/2026-12-25-lanes/waves/1.diff（commit 清單、stat、-U10 diff；含未 commit 的工作樹）
+2. 完整 brief <專案根>/.dkbo/tasks/2026-12-25-lanes/brief.md（驗收標準、共用契約、所有權）
 3. 本波成員：backend-check(M) backend-gate(L) backend-docs(M)
 
 ## 全域約束（全文，逐條當硬要求檢查）
@@ -28,7 +28,7 @@ grill 只參考概念，文字自己寫，不複製、不安裝 Matt Pocock 的 
 上面每一條是先前各波放掉的風格／可讀性意見。逐條判：哪些**必須**在 merge 前修掉、
 哪些可以留著。判定寫進報告的 `## Minor` 段開頭，一條一行。
 
-## 報告寫到 /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/state/reviewer-b.report.md，格式固定
+## 報告寫到 <專案根>/.dkbo/tasks/2026-12-25-lanes/state/reviewer-b.report.md，格式固定
 ## 規格合規
 （逐條驗收標準 ✅/❌，缺漏寫明）
 ## Important

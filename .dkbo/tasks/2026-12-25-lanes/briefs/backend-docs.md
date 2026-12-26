@@ -1,5 +1,5 @@
 # 流程分級與精簡審查 — 給 backend-docs 的切片（波 1）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-25-lanes/brief.md。
 
 ## 目標
 領導先把請求判成小／中／大，用一句話講級別與原因，人可以改；小走雜務，中走精簡計畫，大先追問（grill）再走完整計畫。
@@ -25,7 +25,7 @@ grill 只參考概念，文字自己寫，不複製、不安裝 Matt Pocock 的 
 | 1 | 實作 | backend-docs | 規則文字與說明文件（AC10–AC14） | M | AC10–AC14、AC15 過 |  |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/lanes
+<專案根>/.worktrees/lanes
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權

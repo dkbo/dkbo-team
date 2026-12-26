@@ -6,12 +6,12 @@
 ## 怎麼讀（順序是刻意的）
 1. **整份 request 與 brief 從頭讀**，不只看改過的段落，也不只核對上一輪的清單（你是替補的話是前一位的）——
    修一處常在別處引出新問題，只看 diff 的人抓不到
-   - 需求原文 /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/request.md
-   - brief /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/brief.md
+   - 需求原文 <專案根>/.dkbo/tasks/2026-12-25-lanes/request.md
+   - brief <專案根>/.dkbo/tasks/2026-12-25-lanes/brief.md
 2. 照下面的格式把前四段寫完，**寫完之後**才讀前幾輪的報告，逐條核對每條必改的修法
    有沒有在別處引出新問題（新問題照樣算進必改）：
-   - /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p1.report.md
-   - /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p1.r2.report.md
+   - <專案根>/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p1.report.md
+   - <專案根>/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p1.r2.report.md
 
 ## 全域約束（全文）
 bash 3.2+，不得使用 bash 4 語法；不新增依賴；shellcheck 零警告（這台沒裝，由 GitHub CI 判，report 寫明沒在本機跑）
@@ -27,7 +27,7 @@ grill 只參考概念，文字自己寫，不複製、不安裝 Matt Pocock 的 
 
 你不需要讀專案程式碼。每條意見都要指名 brief 的哪一段或波次表的哪一列。
 
-## 報告寫到 /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p2.r3.report.md，格式固定
+## 報告寫到 <專案根>/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p2.r3.report.md，格式固定
 （以這裡的路徑為準，每一輪各寫一份、不覆寫上一輪的）
 ## 需求覆蓋
 （逐條對照 request：人要的每一件事，brief 有沒有對應的驗收標準？
@@ -44,6 +44,6 @@ grill 只參考概念，文字自己寫，不複製、不安裝 Matt Pocock 的 
 一行，只能是 `可以開工` 或 `要改 N 處`（N = 前四段裡你認為**必須**改的條數）
 
 ## 開始與完成
-開始時把 state 檔改成 `status: working`，並把 `report:` 改成這一輪的報告路徑 /home/user/dkbo-team/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p2.r3.report.md。
+開始時把 state 檔改成 `status: working`，並把 `report:` 改成這一輪的報告路徑 <專案根>/.dkbo/tasks/2026-12-25-lanes/state/reviewer-p2.r3.report.md。
 寫完改 `status: done`，然後
 dk-msg leader "[DONE] brief-review r3: <可以開工|要改 N 處>，見 report"
