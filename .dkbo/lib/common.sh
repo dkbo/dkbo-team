@@ -149,7 +149,7 @@ dk_index_set() { # NAME STATUS NOTE  — rewrite the row whose name column match
 # settings.local.env：這一台主機專用、不進版控，蓋在 settings.env 上面。只當資料讀，不執行；一行一條
 # KEY="值"（後面可接 # 註解），值照字面，不展開、不得含雙引號。只認下面這些鍵：審查人數、審查檔位、
 # 員工 guard、關卡①、repo 清單是專案的規矩，某一台主機不得放寬。
-DK_LOCAL_KEYS=" DK_RC DK_LAYOUT DK_TAB1_SLOTS DK_LEADER_KIND DK_REVIEW_KINDS DK_REVIEW_TIMEOUT_MIN DK_WAVE_TIMEOUT_MIN DK_CTX_WARN DK_TEST_CMD DK_SETUP_CMD DK_GH DK_PUSH_MAIN "
+DK_LOCAL_KEYS=" DK_RC DK_LAYOUT DK_TAB1_SLOTS DK_LEADER_KIND DK_REVIEW_KINDS DK_REVIEW_TIMEOUT_MIN DK_WAVE_TIMEOUT_MIN DK_CTX_WARN DK_TEST_CMD DK_SETUP_CMD DK_GH DK_PUSH_MAIN DK_PRIVATE_WORDS "
 dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同的鍵記進 DK_TEST_LOCAL
   local f="$DK_ROOT/settings.local.env" l k v bad=""
   local re='^([A-Za-z_][A-Za-z0-9_]*)="([^"]*)"[[:space:]]*(#.*)?$' dyn='^DK_(TEST|SETUP)_CMD_[a-z][a-z0-9_]{0,15}$'
@@ -178,20 +178,34 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
+  DK_PR_BASE=""; DK_PRIVATE_WORDS=""   # PR 交付的收件分支（空＝不走）與私有字，見 dk-ship deliver
   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
+  export DK_RISK_PATHS=""   # 專案自己的危險路徑，見 dk-tier
   if [ -f "$DK_ROOT/settings.env" ]; then
     # shellcheck disable=SC1091
     . "$DK_ROOT/settings.env"
   elif [ -z "${DK_SETTINGS_WARNED:-}" ]; then
     echo "dk: $DK_ROOT/settings.env missing; using defaults (run /dkbo-init)" >&2; DK_SETTINGS_WARNED=1
   fi
+  if [ -n "$DK_PRIVATE_WORDS" ]; then   # settings.env 會進版控、會公開，私有字寫在那裡就等於公開
+    if [ -z "${DK_PRIVATE_WARNED:-}" ]; then
+      echo "dk: $DK_ROOT/settings.env 的 DK_PRIVATE_WORDS 不算數（這個檔會公開），移到 settings.local.env" >&2; DK_PRIVATE_WARNED=1; export DK_PRIVATE_WARNED
+    fi
+    DK_PRIVATE_WORDS=""
+  fi
   dk__settings_local "${1:-}"
   export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
-  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL
+  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL DK_PR_BASE DK_PRIVATE_WORDS
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
   local v
   for v in ${!DK_TEST_CMD_@} ${!DK_SETUP_CMD_@}; do export "${v?}"; done
+}
+# 結案腳本在合併成功、最後一次紀錄 commit 之後叫：PR 交付的專案在背景交付（或提醒還沒交付）。呼叫前要先 dk_settings。
+# 交付的成敗不影響結案；7>&- 是呼叫端手上的 merge.lock，不能讓背景行程帶走。
+dk_deliver_after_close() {
+  [ -n "${DK_PR_BASE:-}" ] || return 0
+  "$DK_ROOT/bin/dk-ship" --after-close 7>&- </dev/null || true
 }
 # DK_LAYOUT=tabs：每位員工、pm、雜務、規劃領導各開一個 herdr tab，不切窗格。其他值（含空、打錯）一律當 grid。
 dk_tabs_mode() { [ "${DK_LAYOUT:-grid}" = tabs ]; }
@@ -209,13 +223,19 @@ dk_commit_memory() { # <message> <path…> — commit只有這幾條路徑（任
 dk_scrub_home() { # PATH… — 把檔案（或資料夾底下每個文字檔）裡的家目錄路徑換成 ~。只給已經結案的紀錄用：
   # 還在跑的任務，.task.env、.repos 與切片裡的絕對路徑是要拿來用的。waves/ 不進版控，不掃。
   # 就地寫回（不換 inode），檔案權限與還開著它的行程都不受影響。家目錄後面要是路徑邊界才換：/home/al 不動 /home/alice。
-  local h="${HOME%/}" f t re
+  # 走 PR 交付的專案（DK_PR_BASE）連專案根也換成 <專案根>：它不一定在家目錄底下，留著會擋下每一次交付。
+  dk__scrub "${HOME:-}" "~" "$@"
+  if [ -n "${DK_PR_BASE:-}" ]; then dk__scrub "$DK_PROJECT_ROOT" "<專案根>" "$@"; fi
+}
+dk__scrub() { # 路徑 換成什麼 PATH…
+  local h="${1%/}" to="$2" f t re
+  shift 2
   case "$h" in /*) ;; *) return 0;; esac   # 空的或 /：沒東西可換
   re=$(printf '%s' "$h" | sed 's/[][\.*^$#+?(){}|]/\\&/g')
   t=$(mktemp) || return 0
   while IFS= read -r -d '' f; do
     grep -qIF -- "$h" "$f" 2>/dev/null || continue
-    sed -E -e ':a' -e "s#$re(/|[^A-Za-z0-9._-]|\$)#~\\1#" -e 'ta' "$f" > "$t" && cat "$t" > "$f"
+    sed -E -e ':a' -e "s#$re(/|[^A-Za-z0-9._-]|\$)#$to\\1#" -e 'ta' "$f" > "$t" && cat "$t" > "$f"
   done < <(find "$@" -type d -name waves -prune -o -type f -print0 2>/dev/null)
   rm -f "$t"
 }

@@ -118,6 +118,8 @@ After a task is merged, you say in your own words that it should be pushed, and 
 
 If you want a task reviewed through a pull request (this needs a logged-in `gh`), tell the leader: it opens the PR with `dk-ship pr <name> "<your words>"`, asks for your authorization once CI is green and the review has an outcome, then merges with `dk-ship pr-merge`. Without `gh` there is no PR path; merge locally and push. The PR flow has only been tested against stubs, never against real GitHub.
 
+When a long-lived branch only accepts pull requests (say `beta`), set `DK_PR_BASE="beta"` in `settings.env`; tasks keep merging into your own working branch. `dk-ship deliver "<your words>"` opens a PR from the working branch into that base branch, merges it once CI is green, and pulls the result back (`dk-ship sync` only pulls). Run `dk-ship auto-deliver on "<your words>"` once and every closed task is delivered automatically. This needs a logged-in `gh` (`gh auth login`). Everything that becomes public is checked first: list private words in `DK_PRIVATE_WORDS` in `settings.local.env`, and release a false positive with `--allow <short sha>`. Details, including what to do when delivery stops, are in the "PR 交付" section of [.dkbo/README.md](.dkbo/README.md). Not yet exercised against real GitHub.
+
 ## Titles and Remote Control
 
 The task tab shows `<product>・<task>・<status>` and follows the task as it progresses. The status words are written in Chinese: 計畫中 (planning), 準備中 (preparing), 波N (wave N), 波N審查 (wave N in review), 收尾 (wrapping up), 等你決定 (waiting for you), 已完成 (done), 已放棄 (abandoned). A tab you renamed by hand is never overwritten. `dk-title` shows the current titles, `dk-title set` renames the task, `dk-title auto` goes back to automatic. The product name is `DK_PRODUCT` in `settings.env` (empty means the folder name).
@@ -136,17 +138,18 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
 | `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log |
-| `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers |
+| `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers, count and tier chosen by `dk-tier` |
+| `dk-tier [N]` | Grade a diff small / medium / heavy from its code lines and risk categories; `--raise heavy "<reason>"` moves it up |
 | `dk-wave-close` | Four gates, then close panes and commit the wave inside the worktree |
 | `dk-process` / `dk-resume` | Append an event; print the recovery pack (brief, current wave, rulings, unread messages, plus how long the task and the current wave have been running and how long each worker has been waiting) |
 | `dk-timeline` | Read-only: compute the whole timeline from process.md (task, planning, each wave's dev and review, close-out); `dk-task-close` appends it to report.md |
 | `dk-metrics [<task>]`, `dk-metrics --all [<dkbo dir>…]` | Read-only task statistics (zero tokens): interruptions (approval stalls, quota, timeouts, undelivered messages, guard denials…), plan-review and wave-review rounds, finish mode and auto-merge rate, per-phase durations, and each seat (one dev member in one wave) with its model and first-pass result; `--all` prints a cross-task table, totals and the first-pass rate per kind/tier/model, and can take other projects' `.dkbo/` directories |
 | `dk-status --json [<task>]` | Read-only: print the task memory as JSON for the dashboard (no task: a summary of every task; with a task: that task's detail; never calls herdr, writes no file); schema in `.dkbo/status-schema.md` |
 | `dk-task-close` | Merge into the main branch, remove the worktree, mark INDEX done; the task tab is not closed automatically (the last line prints `herdr tab close <id>`; close it yourself after reading the report); `--auto` is run by the leader only when gate 1 chose auto-merge and exits 6 when it declines; `自動合併並關 tab` closes the tab a few seconds later; closing is a merge queue: it holds `merge.lock`, merges new main-branch changes into the task branch first and re-runs the tests, and only merges once they are green (conflict exits 3, red tests after the sync exit 7, `--no-sync` skips it) |
-| `dk-chore` / `dk-chore-close` | Dispatch and finish a chore; a `--code` one merges only after tests pass, `--skip-tests "<reason>"` skips them; in a multi-repo project pick the repo with `--repo <name>` |
+| `dk-chore` / `dk-chore-close` | Dispatch and finish a chore; a `--code` one merges only after tests pass, `--skip-tests "<reason>"` skips them; one that touches a risk category is not merged unless you say so (`--allow-risk`); in a multi-repo project pick the repo with `--repo <name>` |
 | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; `remove`, `resume`, `stop` |
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
-| `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes |
+| `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes and deliveries. With `DK_PR_BASE` set, `push` and `pr` are replaced by `dk-ship deliver ["<your own words>"] [--allow <short sha>]`, plus `dk-ship sync` and `auto-deliver [on "<your own words>"｜off]` |
 | `dk-ws` | Product folders `~/ws/<product>/<repo>`: `init` creates a product, `add <product> <source>` puts a repo in it, no argument lists them all, `check` reports problems, `upgrade "<your words>"` updates dkbo, `remote <product> "<your words>"` creates a private record repo (needs `gh`) |
 | `dk-boss` | BOSS layer: `start` / `stop` / `resume`, `status`, `pending`, `answer`, `grant`, `drop`, `order` + `add` + `go`, `next`, `remove`, `enroll` / `unenroll`, `run`, `upgrade` (see "BOSS layer") |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
@@ -163,8 +166,8 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC, DK_CTX_WARN
-  settings.local.env  optional per-host overrides, not committed (sample in templates/)
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
+  settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
   bin/  lib/          dk-* scripts and shared functions
@@ -180,11 +183,14 @@ example/              minimal Node project used by the e2e RUNBOOK
 ## Development and testing
 
 ```bash
-tests/run.sh                          # unit tests; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+tests/run.sh                          # full unit suite; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+tests/run.sh --changed origin/beta    # trimmed: quick checks plus tests related to your changes (uncommitted and untracked included)
 tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
 tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
 shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh   # target: zero warnings
 ```
+
+This repo's `DK_TEST_CMD` is `tests/run.sh --changed origin/beta`: closing a wave or a task locally runs only the trimmed set, and CI runs the full suite on the way to a release. The trade-off is that a local green only covers tests related to your changes, so a miss shows up late; run `tests/run.sh` for the full suite locally.
 
 `tests/e2e/RUNBOOK.md` walks a full task by hand with `example/` as the target project. Every script change starts with a failing bats test.
 

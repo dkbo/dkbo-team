@@ -1,11 +1,12 @@
 load ../helpers
 setup() { setup_project; d=$(fixture_task login 使用者登入); fixture_brief "$d"; }
 teardown() { teardown_project; }
-open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d/waves/$1.diff"; }
+open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d/waves/$1.diff"; code 131; }   # 預設是 medium：照設定派
+code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN { for (i = 0; i < n; i++) print s }' > "$WORKTREE_PATH/src/a.ts"; }
 
 @test "default kinds come from settings.env; aliases a/b; slice points at the diff" {
   open_wave 1; printf 'DK_REVIEW_KINDS="claude codex"\n' >> "$DK_ROOT/settings.env"
-  run dk-review; [ "$status" -eq 0 ]; [[ "$output" == "review 1: login-reviewer-a(claude) login-reviewer-b(codex)" ]]
+  run dk-review; [ "$status" -eq 0 ]; [ "${lines[${#lines[@]}-1]}" = "review 1: login-reviewer-a(claude) login-reviewer-b(codex)" ]
   grep -q '^agent start login-reviewer-a --kind claude ' "$HERDR_STUB_LOG"; grep -q '^agent start login-reviewer-b --kind codex ' "$HERDR_STUB_LOG"
   grep -q -- '--env DK_ISOLATED=1' "$HERDR_STUB_LOG"
   grep -q ' review 1 spawned login-reviewer-a(claude) login-reviewer-b(codex)$' "$d/process.md"
@@ -15,7 +16,7 @@ open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d
 @test "wave table kinds: beat settings; --kinds beats both; cap is 3" {
   open_wave 2
   run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"login-reviewer-a(claude) login-reviewer-b(codex)" ]]
-  : > "$HERDR_STUB_LOG"; run dk-review --kinds "agy" 2; [ "$status" -eq 0 ]; [[ "$output" == "review 2: login-reviewer-a(claude) login-reviewer-b(codex) login-reviewer-c(agy)" ]]; grep -q -- '--kind agy' "$HERDR_STUB_LOG"
+  : > "$HERDR_STUB_LOG"; run dk-review --kinds "agy" 2; [ "$status" -eq 0 ]; [ "${lines[${#lines[@]}-1]}" = "review 2: login-reviewer-a(claude) login-reviewer-b(codex) login-reviewer-c(agy)" ]; grep -q -- '--kind agy' "$HERDR_STUB_LOG"
   [ "$(grep ' review 2 spawned ' "$d/process.md" | tail -1 | sed 's/^[^ ]* //')" = "review 2 spawned login-reviewer-a(claude) login-reviewer-b(codex) login-reviewer-c(agy)" ]   # AC4：同波補派拿下一個別名、名單累加
   : > "$HERDR_STUB_LOG"; run dk-review --kinds "claude codex agy claude" --tier L; [ "$status" -eq 0 ]
   [ "$(grep -c '^agent start login-reviewer-' "$HERDR_STUB_LOG")" -eq 3 ]; grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
@@ -27,7 +28,7 @@ open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d
 }
 @test "--task reviews the whole branch pack" {
   mkdir -p "$d/waves"; echo diff > "$d/waves/task.diff"
-  run dk-review --task --tier L --effort high; [ "$status" -eq 0 ]; [ "$output" = "review task: login-reviewer-a(claude)" ]
+  run dk-review --task --tier L --effort high; [ "$status" -eq 0 ]; [ "${lines[${#lines[@]}-1]}" = "review task: login-reviewer-a(claude)" ]
   grep -q ' review task spawned login-reviewer-a(claude)$' "$d/process.md"; grep -q "$d/waves/task.diff" "$d/briefs/reviewer-a.md"; grep -q -- '--model opus --effort high' "$HERDR_STUB_LOG"
   grep -q 'spawn login-reviewer-a (claude L) .*override-effort high' "$d/process.md"   # 檔位照實記
   rm "$d/waves/task.diff"; run dk-review --task; [ "$status" -eq 1 ]; [[ "$output" == *"dk-review-pack --task"* ]]
@@ -92,10 +93,10 @@ open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d
 # 而新的 spawned 行只列這一次的名單，dk-wave-close 只讀最後一行，第一位從此沒人收。
 @test "AC4: 同一波補派 → 別名跳過已派的、spawned 行累加、第一位的 pane 不被關" {
   open_wave 1
-  run dk-review --kinds claude; [ "$status" -eq 0 ]; [ "$output" = "review 1: login-reviewer-a(claude)" ]
+  run dk-review --kinds claude; [ "$status" -eq 0 ]; [ "${lines[${#lines[@]}-1]}" = "review 1: login-reviewer-a(claude)" ]
   : > "$HERDR_STUB_LOG"
   run dk-review --kinds agy; [ "$status" -eq 0 ]
-  [ "$output" = "review 1: login-reviewer-a(claude) login-reviewer-b(agy)" ]
+  [ "${lines[${#lines[@]}-1]}" = "review 1: login-reviewer-a(claude) login-reviewer-b(agy)" ]
   grep -q '^agent start login-reviewer-b --kind agy ' "$HERDR_STUB_LOG"
   refute_grep '^agent start login-reviewer-a ' "$HERDR_STUB_LOG"
   refute_grep '^pane close' "$HERDR_STUB_LOG"
@@ -109,7 +110,7 @@ open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d
   [[ "$output" == *"login-reviewer-d(claude) login-reviewer-e(codex) login-reviewer-f(agy)" ]]
   run dk-review --kinds "claude codex"; [ "$status" -eq 1 ]; [[ "$output" == *"別名"* ]]
   mkdir -p "$d/waves"; echo diff > "$d/waves/task.diff"
-  run dk-review --task --kinds claude; [ "$status" -eq 0 ]; [ "$output" = "review task: login-reviewer-a(claude)" ]
+  run dk-review --task --kinds claude; [ "$status" -eq 0 ]; [ "${lines[${#lines[@]}-1]}" = "review task: login-reviewer-a(claude)" ]
 }
 @test "bklog Minor①: 別名用完的提示寫明關 pane 不會把別名還回來、只留 skipped 的出路" {
   open_wave 1
@@ -118,4 +119,63 @@ open_wave() { dk-wave-open "$1" >/dev/null; mkdir -p "$d/waves"; echo diff > "$d
   [[ "$output" == *"關 pane 不會把別名還回來"* ]]
   [[ "$output" == *'dk-process "review 1 skipped: <理由>"'* ]]
   refute_grep -q 'dk-wave-close --agent' <<< "$output"
+}
+
+# --- 照等級派（dk-tier）-------------------------------------------------------------
+@test "tier: small → 1 位 M 檔；設定多個 kind 也只派第一位，DK_REVIEW_MIN 要更多就照它；等級記進 process" {
+  open_wave 1; code 130; printf 'DK_REVIEW_KINDS="claude codex"\n' >> "$DK_ROOT/settings.env"
+  run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"等級 small"* ]]
+  [ "${lines[${#lines[@]}-1]}" = "review 1: login-reviewer-a(claude)" ]; grep -q -- '--model sonnet --effort high' "$HERDR_STUB_LOG"
+  grep -Eq '^[^ ]+ tier 1 small lines 130 files 1: 程式 130 行以內，沒碰到危險類別；危險類別：無$' "$d/process.md"
+  refute_grep '你的分工' "$d/briefs/reviewer-a.md"
+  printf 'DK_REVIEW_MIN="2"\n' >> "$DK_ROOT/settings.env"; run dk-review; [[ "$output" == *"login-reviewer-b(claude) login-reviewer-c(codex)" ]]
+}
+@test "tier: medium 照設定的 kind 與檔位；人指定的 --kinds 在 small 也不減" {
+  open_wave 1; run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"等級 medium"*"review 1: login-reviewer-a(claude)" ]]
+  grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
+  code 1; run dk-review --kinds "codex agy"; [[ "$output" == *"login-reviewer-b(codex) login-reviewer-c(agy)" ]]
+}
+@test "tier: heavy → 2 位、切片分工不同，只有一個 kind 就派兩位同 kind；兩位都要在裁定行交代" {
+  open_wave 1; code 1 "flock 9"
+  run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"review 1: login-reviewer-a(claude) login-reviewer-b(claude)" ]]
+  [ "$(grep -c '^agent start login-reviewer-.*--model opus --effort medium' "$HERDR_STUB_LOG")" -eq 2 ]
+  grep -q '^## 你的分工：照驗收標準逐條核對$' "$d/briefs/reviewer-a.md"; grep -q '^## 你的分工：專找漏洞與會壞掉的情況$' "$d/briefs/reviewer-b.md"
+  for w in 繞過授權 沒測過就合併 誤刪 同時跑 殘留 '併發與鎖（src/a.ts）'; do grep -qF "$w" "$d/briefs/reviewer-b.md"; done
+  refute_grep '你的分工：專找漏洞' "$d/briefs/reviewer-a.md"
+  grep -Eq '^[^ ]+ tier 1 heavy lines 1 files 1: 碰到危險類別；危險類別：併發與鎖（src/a.ts）$' "$d/process.md"
+  echo "2026-01-01T00:00 review 1 verdict a: ok" >> "$d/process.md"
+  run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"does not account for reviewer b"* ]]
+}
+@test "tier: heavy 設定兩個 kind 就各派一位；brief 或 --kinds 只寫一個也補到兩位" {
+  open_wave 1; code 401; printf 'DK_REVIEW_KINDS="claude codex"\n' >> "$DK_ROOT/settings.env"
+  run dk-review; [[ "$output" == *"review 1: login-reviewer-a(claude) login-reviewer-b(codex)" ]]
+  sed -i '/ review 1 spawned /d' "$d/process.md"; run dk-review --kinds agy; [[ "$output" == *"review 1: login-reviewer-a(agy) login-reviewer-b(agy)" ]]
+}
+@test "tier: heavy 有一位被關掉 → 補派只補一位，拿到沒人做的那份分工" {
+  open_wave 1; code 401; dk-review >/dev/null 2>&1
+  dk-wave-close --agent login-reviewer-b >/dev/null
+  run dk-review --kinds agy; [[ "$output" == *"login-reviewer-b(claude) login-reviewer-c(agy)" ]]; grep -q '你的分工：專找漏洞' "$d/briefs/reviewer-c.md"
+  dk-wave-close --agent login-reviewer-a >/dev/null
+  run dk-review; [[ "$output" == *"login-reviewer-c(agy) login-reviewer-d(claude)" ]]; grep -q '你的分工：照驗收標準' "$d/briefs/reviewer-d.md"
+}
+@test "tier: 給了 --tier 就完全照指定的，等級只記錄" {
+  open_wave 1; code 401; run dk-review --tier M; [ "$status" -eq 0 ]
+  [[ "$output" == *"review 1: login-reviewer-a(claude)" ]]; grep -q -- '--model sonnet --effort high' "$HERDR_STUB_LOG"; refute_grep '你的分工' "$d/briefs/reviewer-a.md"
+  grep -q ' tier 1 heavy lines 401 .*檔位照指定的 M$' "$d/process.md"
+}
+@test "tier: 判不出等級 → 當 heavy、派兩位、行數記 ?" {
+  open_wave 1; sed -i 's/ repo main base .*/ repo main base deadbee/' "$d/process.md"
+  run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"login-reviewer-a(claude) login-reviewer-b(claude)" ]]
+  grep -Eq '^[^ ]+ tier 1 heavy lines \? files \?: 判不出等級' "$d/process.md"
+}
+@test "tier: 只有一波的任務，small 也是 1 位 L 檔 high effort；heavy 是 2 位 L 檔 high effort；--task 相同" {
+  sed -i '/^| 2 |/d' "$d/brief.md"; open_wave 1; code 1
+  run dk-review; [[ "$output" == *"等級 small"*"review 1: login-reviewer-a(claude)" ]]; grep -q -- '--model opus --effort high' "$HERDR_STUB_LOG"
+  : > "$HERDR_STUB_LOG"; echo diff > "$d/waves/task.diff"; run dk-review --task; [[ "$output" == *"review task: login-reviewer-a(claude)" ]]; grep -q -- '--model opus --effort high' "$HERDR_STUB_LOG"
+  code 401; sed -i '/ review 1 spawned /d' "$d/process.md"; : > "$HERDR_STUB_LOG"
+  run dk-review; [[ "$output" == *"review 1: login-reviewer-a(claude) login-reviewer-b(claude)" ]]; [ "$(grep -c -- '--model opus --effort high' "$HERDR_STUB_LOG")" -eq 2 ]
+}
+@test "tier: 領導上調過的等級，dk-review 照上調的派、理由進 process" {
+  open_wave 1; code 1; dk-tier 1 --raise heavy "第一次動結帳" >/dev/null
+  run dk-review; [[ "$output" == *"login-reviewer-b(claude)" ]]; grep -q ' tier 1 heavy lines 1 .*第一次動結帳' "$d/process.md"
 }

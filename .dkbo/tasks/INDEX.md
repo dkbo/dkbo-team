@@ -28,3 +28,4 @@
 | 2026-12-25 | BOSS 層 | task | done | merged 146ea06 |
 | 2026-12-25 | 完成通知不漏接 | task | done | merged 900d082 |
 | 2026-12-25 | 流程分級與精簡審查 | task | planning | — |
+| 2026-12-26 | 本機成果走 PR 交付 | task | done | merged 6d9bf99 |

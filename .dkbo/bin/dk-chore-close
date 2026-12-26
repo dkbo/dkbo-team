@@ -1,30 +1,39 @@
 #!/usr/bin/env bash
-# dk-chore-close <agent> [--abandon] [--skip-tests "<原因>"] — finish a chore: test (--code), close pane, merge, update INDEX.
+# dk-chore-close <agent> [--abandon] [--skip-tests "<原因>"] [--allow-risk "<人的原話>"] — finish a chore: test (--code), close pane, merge, update INDEX.
 # 程式雜務退出碼（共用契約）：0 已合併／1 前置不過、依賴鉤子失敗或追不上主分支／3 接主分支衝突／7 測試紅。
 #   程式雜務真合併成功後才關 pane，所以 1、3、7 都是什麼都不動：pane、worktree、分支、記錄檔都留著。
+# 雜務沒有審查：dk-tier 說碰到危險類別（或判不出來）就不合併、exit 1，要改開任務；人明講放行才帶 --allow-risk。
 # 記錄檔有 repo=<名>（多 repo）：接主分支、依賴鉤子、測試指令與合併都是那個 repo 的。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/repos.sh"
 dk_require_herdr
-usage='usage: dk-chore-close <agent> [--abandon] [--skip-tests "<原因>"]'
+usage='usage: dk-chore-close <agent> [--abandon] [--skip-tests "<原因>"] [--allow-risk "<人的原話>"]'
 agent="${1:-}"; [ -n "$agent" ] || dk_die "$usage"
 # 寫入端（dk-chore）擋過一次，但操作者打的字是從這裡進系統的：$agent 會組成 rm -f 的路徑，也會被
 # 內插進 sed program。同一條規則在讀取端再擋一次。
 [[ "$agent" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || dk_die "agent name '$agent' must match [a-z][a-z0-9_-]{0,31}"
 shift
-abandon=0; skiptests=0; why=""
+abandon=0; skiptests=0; why=""; allowrisk=0; riskwhy=""; risks=""; judged=""
 while [ $# -gt 0 ]; do case "$1" in
   --abandon) abandon=1; shift;;
   --skip-tests)
     case "${2---}" in --*) dk_die "--skip-tests 後面要接原因（$usage）";; esac
     skiptests=1; why="$2"; shift 2;;
+  --allow-risk)
+    case "${2---}" in --*) dk_die "--allow-risk 後面要接人放行的原話（$usage）";; esac
+    allowrisk=1; riskwhy="$2"; shift 2;;
   *) dk_die "不認得的參數 $1（$usage）";;
 esac; done
 if [ "$skiptests" = 1 ]; then
   [ "$abandon" = 0 ] || dk_die "--skip-tests 不能與 --abandon 同時給"
   [ -n "${why//[[:space:]]/}" ] || dk_die "--skip-tests 的原因不得空"
   case "$why" in *$'\n'*|*$'\r'*) dk_die "--skip-tests 的原因不得含換行";; esac
+fi
+if [ "$allowrisk" = 1 ]; then
+  [ "$abandon" = 0 ] || dk_die "--allow-risk 不能與 --abandon 同時給"
+  [ -n "${riskwhy//[[:space:]]/}" ] || dk_die "--allow-risk 的原話不得空"
+  case "$riskwhy" in *$'\n'*|*$'\r'*) dk_die "--allow-risk 的原話不得含換行";; esac
 fi
 crec="$DK_ROOT/.sessions/chores/$agent"
 log="$DK_ROOT/tasks/_chores/messages.log"
@@ -149,7 +158,19 @@ require_clean() {
   list20 "$dirty"
   echo "員工改的：等他做完、commit、回 [DONE] 後重跑。依賴鉤子或測試自己改的：先還原這些檔，再修鉤子或測試，或用 --skip-tests \"<原因>\""; exit 1
 }
-snapshot() { require_clean; tested=$(git -C "$wt" rev-parse HEAD) || query_failed; }
+risk_gate() { # COMMIT — 要合併的就是這個 commit。同一個 commit 只判一次；員工補了新 commit 會重判
+  local out
+  [ "$judged" != "$1" ] || return 0
+  if out=$("$DK_ROOT/bin/dk-tier" --range "$repo_root" HEAD "$1" ${repo:+--repo "$repo"} 2>&1 7>&-); then
+    risks=$(sed -n 's/^危險類別：//p' <<< "$out"); [ "$risks" != "無" ] || risks=""
+  else risks="判不出來，當危險處理（$(tail -n 1 <<< "$out")）"; fi
+  if [ -n "$risks" ] && [ "$allowrisk" = 0 ]; then
+    echo "dk-chore-close: 這件雜務碰到危險類別：$risks"
+    echo "雜務沒有審查，不自動合併；pane、worktree、分支都保留。改開任務來做（/dkbo-plan）；人明講要放行才帶 --allow-risk \"<人的原話>\" 重跑"; exit 1
+  fi
+  judged="$1"
+}
+snapshot() { require_clean; tested=$(git -C "$wt" rev-parse HEAD) || query_failed; risk_gate "$tested"; }
 assert_unchanged() {
   local tip head
   require_clean   # 先查檔再查 sha：反過來的話，兩次查詢之間 commit 掉的改動兩邊都看不到
@@ -208,6 +229,7 @@ code_gate() {
   done
 }
 [ "$skiptests" = 0 ] || [ "$branch" != "-" ] || dk_die "--skip-tests 只給 --code 雜務；$agent 沒有分支，直接 dk-chore-close $agent"
+[ "$allowrisk" = 0 ] || [ "$branch" != "-" ] || dk_die "--allow-risk 只給 --code 雜務；$agent 沒有分支，直接 dk-chore-close $agent"
 wt=""
 if [ "$branch" != "-" ]; then
   wt=$(git -C "$repo_root" worktree list --porcelain | awk -v b="refs/heads/$branch" '$1=="worktree"{p=substr($0,10)} $1=="branch"&&$2==b{print p}')
@@ -239,12 +261,17 @@ merge_branch() { # 成功回 0；失敗就 abort、印原因、結束（1＝主�
 # 程式雜務：測試與真合併都過了才關 pane。其他（非 --code、--abandon、legacy）照舊先關。
 gated=0
 if [ "$legacy" = 0 ] && [ "$abandon" = 0 ] && [ "$branch" != "-" ]; then gated=1; fi
-if [ "$gated" = 1 ]; then code_gate; else close_pane; fi
+if [ "$gated" = 1 ]; then code_gate
+else
+  if [ "$abandon" = 0 ] && [ "$branch" != "-" ]; then risk_gate "$branch"; fi   # legacy 的分支不測，但一樣不得帶著危險改動合併
+  close_pane
+fi
 if [ "$branch" != "-" ]; then
   if [ "$abandon" = 0 ]; then
     merge_branch
     result="merged $(git -C "$repo_root" rev-parse --short HEAD)${repo:+（repo $repo）}"
     [ "$skiptests" = 0 ] || result="$result（略過測試：$why）"
+    if [ "$allowrisk" = 1 ] && [ -n "$risks" ]; then result="$result（放行危險類別 $risks：$riskwhy）"; fi
   fi
   if [ "$gated" = 1 ]; then
     close_pane
@@ -264,7 +291,7 @@ if [ "$abandon" = 1 ]; then
 else
   note="${result:-—}"
   # 原因是自由文字：| 會切壞表格、反斜線會被 dk_index_set 的 awk -v 當跳脫
-  if [ "$skiptests" = 1 ]; then note="${note//|/／}"; note="${note//\\/＼}"; fi
+  if [ "$skiptests$allowrisk" != 00 ]; then note="${note//|/／}"; note="${note//\\/＼}"; fi
   dk_index_set "$instr" "done" "$note" || echo "dk-chore-close: INDEX 沒有名稱為「$instr」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
 fi
 # record 先刪：$crec 存在＝雜務還在跑，是 dk-watch 與這支腳本唯一認的真相。
@@ -275,7 +302,11 @@ rm -f "$crec" "$tlog"
 # 而 append 不管員工把檔案改成什麼樣都會成功。
 [ -f "$cf" ] || printf '交代：%s\n' "$instr" > "$cf"
 printf '\n---\n關閉：%s %s — %s\n' "$(dk_now)" "$st" "${result:-—}" >> "$cf"
+DK_PR_BASE=$(dk_settings >/dev/null 2>&1; echo "$DK_PR_BASE")   # 非程式雜務前面沒載入過設定
 dk_scrub_home "$cf"
+# PR 交付：員工回報的那一句也在這兩個檔裡，帶著路徑就會擋下之後每一次交付
+if [ -n "$DK_PR_BASE" ]; then dk_scrub_home "$DK_ROOT/tasks/_chores/messages.log" "$DK_ROOT/tasks/INDEX.md"; fi
 dk_commit_memory "dkbo memory: chore $(basename "$cf" .md)" "$cf" "$DK_ROOT/tasks/_chores/messages.log" "$DK_ROOT/tasks/INDEX.md" 7>&- \
   || echo "dk-chore-close: 雜務記憶沒 commit 成功，請自己 git add \"$cf\" 並 commit" >&2
 echo "${result:-closed}"
+if [ "$branch" != "-" ] && [ "$abandon" = 0 ]; then dk_deliver_after_close; fi
