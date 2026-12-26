@@ -70,3 +70,24 @@ brief 才是轉換的產物，這一份是用來比對「brief 有沒有漏掉�
 - PR 不改 `.dkbo/VERSION` 與 `CHANGELOG.md`，要附 `changes/` 小檔。
 - 這台跑整套測試有約 10 條容器本身造成的紅（例如 12_task_close、11_chore、45_ship 各有），整套交給 GitHub CI。`.dkbo/settings.local.env` 的 `DK_TEST_CMD` 現在還是上一個任務選的檔；brief 要提出這次該跑哪些。`tests/run.sh --changed <base>` 可以列出跟改動有關的測試檔（加 `--list` 只印檔名）。這個檔由使用者同意後才改。
 - 只有 `claude` 這個 kind 可用。
+
+## 2026-12-26 更新（接手的 session 補記）
+
+`beta` 當天合進 #9（`dk-tier` 審查分級）與 #10（`dk-ship deliver` 走 PR 交付），原計畫過期。接手的 Claude 向使用者提出下面 8 點（Claude 寫的，不是使用者原話）：
+
+1. 工作分支接上最新 `beta`。
+2. 小、中、大的風險條件引用 `dk-tier` 的危險類別與 `DK_RISK_PATHS`，不另寫一份；預計會碰到的不能判成小。
+3. 三個規則檔的大小上限改用 18089 bytes（接上 `beta` 後的大小）。
+4. 本機測試改用 `beta` 的預設（`tests/run.sh --changed origin/beta`），不寫 18 組的覆寫；如果有這台容器造成的紅，再退回選定的組。
+5. 重跑計畫檢查，再請審查員複審到沒有必改。
+6. 「級別」改叫「流程級別」，跟 `dk-metrics` 既有的「審查等級」分清楚，說明文件補一句差別。
+7. 「小」做完被判出危險類別時，照 `beta` 現有規則：不合併、改開任務，除非人親口放行。
+8. 過時字句：工作分支改成 `claude/lanes-run`；PR 用 `gh api` 開，不用 `dk-ship`。
+
+Claude 問：「要我照這 8 點更新計畫，複審通過後直接開工，CI 全綠就把 PR 合併進 `beta`（會自動發布 beta 版）並關掉這個 session 嗎？」
+
+使用者的回答（逐字）：
+
+> Ok
+
+上面「環境事實」段的工作分支與測試指令以本段為準。

@@ -21,3 +21,13 @@
 2026-12-25T17:00 brief-review round 4 p2
 2026-12-25T17:00 brief-review verdict p2: 可以開工
 2026-12-25T17:00 pane-close lanes-reviewer-p2
+2026-12-26T06:10 watch died: poll pid 32153 last: no log
+2026-12-26T06:10 watch restarted (pid 17697)
+2026-12-26T06:10 watch died: events pid 32184 last: no log
+2026-12-26T06:10 events started (pid 17791)
+2026-12-26T06:11 ruling: 接上 beta（#9 dk-tier、#10 deliver）後更新計畫：風險條件引用 dk-tier 與 DK_RISK_PATHS 不另寫、級別改稱流程級別、AC13 上限 18089、分支與 PR 做法改寫（8 點全文在 request.md）— 使用者對這 8 點的回答原話：「Ok」 — 若錯：收斂後改過計畫，靠再審一輪抓
+2026-12-26T06:11 ruling: 測試閘退回選定的 18 組，不用 --changed origin/beta — 實測：未改動的程式上 11_chore 就紅 2 條（這台容器造成），依 8 點的第 4 點退回 — 若錯：沒選到的檔紅了要到 PR 的 CI 才看得到
+2026-12-26T06:11 spawn lanes-reviewer-p3 (claude L) isolated override-kind
+2026-12-26T06:11 model - lanes-reviewer-p3 review claude L opus/medium
+2026-12-26T06:11 brief-review spawned lanes-reviewer-p1(claude) lanes-reviewer-p2(claude) lanes-reviewer-p3(claude)
+2026-12-26T06:11 brief-review round 5 p3
