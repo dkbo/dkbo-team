@@ -34,3 +34,4 @@
 - 2026-12-24 `dk-ws upgrade` 的「改過就不換」只限角色檔，其餘發佈檔改過也照換並列出（舊版在 git）；內容與新版不同而沒被 git 追蹤的檔讓該產品跳過（wsrepo AC7，brief 已同步）
 - 2026-12-25 BOSS 派的題停住後：領導確定不見就不占「全機同時一個」的名額，領導還活著（逾時）照占並寫明；herdr 查不清楚當作還在（boss 波 1 審查 Important 1，brief 名詞段與 AC6 已同步）
 - 2026-12-26 計畫審查收尾時佇列任務認 `.task.env` 的持久記號（移出佇列仍算）；審後把大改成「中」要 2 個有效輪，「中（人指定）」除外 — 波 1 審查實測可繞過（lanes AC5、AC6，brief 已同步）
+- 2026-12-26 多 repo 產品（`DK_REPOS` 非空）的產品資料夾只用 `AGENTS.md`：`install.sh`、`dk-ws` 不建 `CLAUDE.md`，只移除內容僅 `@AGENTS.md` 且沒有未 commit 改動的那一個；單 repo 照舊用 `CLAUDE.md` 引入。`dk-ws check` 只看產品資料夾與 `$DK_WS`，不往上層查（hubagents AC1–AC7）
