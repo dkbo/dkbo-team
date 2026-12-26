@@ -523,10 +523,10 @@ EOF
 | claude | M | sonnet | high | 21 | 14 | 67% | 1 | 0 |  |
 | claude | L | opus | medium | 1 | 1 | 100% | 0 | 0 | 樣本不足 |
 | codex | S | gpt-5.5 | low | 1 | 1 | 100% | 0 | 0 | 樣本不足 |'
-  eq "$(section 首次通過率 | tail -2)" '各檔位派的工作難度不同，跨檔位不能直接比；要比模型，看同一檔位的不同模型
+  eq "$(section 首次通過率 | sed '/^$/d' | tail -2)" '各檔位派的工作難度不同，跨檔位不能直接比；要比模型，看同一檔位的不同模型
 整枝評議 Important 總數：3（不歸到席次）'
   # 新節排在彙總全部內容之後
-  eq "$(printf '%s\n' "$output" | grep '^## ' | tr '\n' ,)" '## 彙總,## 首次通過率,'
+  eq "$(printf '%s\n' "$output" | grep '^## ' | tr '\n' ,)" '## 彙總,## 首次通過率,## 審查等級,'
   section 彙總 | grep -q '^修復波總數：'
 }
 
@@ -668,4 +668,47 @@ EOF
 EOF
   metrics name; [ "$status" -eq 0 ]
   eq "$(section 波審查 | awk -F' *[|] *' '$2 ~ /^[0-9]+$/ { print $2, $6 }')" '1 0'
+}
+
+# ---- 審查等級 --------------------------------------------------------------------------------
+@test "tier: 單一任務列出每波等級；舊任務印未記錄；自由文字提到不算" {
+  mk 2026-09-01-lv <<'P'
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:02 tier 1 small lines 12 files 1: 程式 130 行以內；危險類別：無
+2026-09-01T10:03 tier 1 heavy lines ? files ?: 判不出等級，當 heavy；危險類別：x
+2026-09-01T10:04 wave-open 2 base bbb members x(M)
+2026-09-01T10:05 tier 2 medium lines 200 files 3: 程式超過 130 行；危險類別：無
+2026-09-01T10:06 ruling: tier 9 heavy lines 1 files 1: 隨口提到
+P
+  metrics lv; section 波審查 | grep -qx '審查等級：波 1 heavy（? 行）、波 2 medium（200 行）'
+  put highfix 2026-09-19-highfix; metrics highfix; section 波審查 | grep -qx '審查等級：未記錄'
+}
+@test "tier: --all 按等級列任務數、審查抓到的 Important、審後才發現的；只算已合併，樣本不足標明" {
+  mk 2026-09-01-hv <<'P'
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:02 tier 1 small lines 5 files 1: a
+2026-09-01T10:02 rework 1 x qa
+2026-09-01T10:03 review 1 verdict a: important 2 / b: important 1
+2026-09-01T10:04 rework 1 x qa
+2026-09-01T10:05 wave-close 1 tests failed (t)
+2026-09-01T10:06 wave-open 2 base bbb members x(M)
+2026-09-01T10:07 tier 2 heavy lines 900 files 1: a
+2026-09-01T10:08 review 2 verdict a: ok
+2026-09-01T10:09 review task verdict a: important 1
+2026-09-01T10:10 task-close merged abc
+P
+  mk 2026-09-02-run <<'P'
+2026-09-01T10:02 tier 1 small lines 5 files 1: a
+P
+  mk 2026-09-03-old <<'P'
+2026-09-01T10:01 wave-open 1 base aaa members x(M)
+2026-09-01T10:03 review 1 verdict a: important 4
+2026-09-01T10:10 task-close merged abc
+P
+  metrics --all; [ "$status" -eq 0 ]; local t; t=$(section 審查等級)
+  for l in '| small | 0 | 0 | 0 | 樣本不足 |' '| medium | 0 | 0 | 0 | 樣本不足 |' '| heavy | 1 | 3 | 3 | 樣本不足 |' '| 未記錄 | 1 | 4 | 0 | 樣本不足 |'; do grep -qxF "$l" <<< "$t" || { echo "$t"; false; }; done
+}
+@test "tier: 滿 20 個任務就不標樣本不足" {
+  local i; for i in $(seq 10 29); do printf '2026-09-01T10:02 tier 1 small lines 5 files 1: a\n2026-09-01T10:10 task-close merged abc\n' | mk "2026-09-$i-t$i"; done
+  metrics --all; section 審查等級 | grep -qxF '| small | 20 | 0 | 0 |  |'
 }
