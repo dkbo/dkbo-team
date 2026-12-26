@@ -22,3 +22,5 @@
 2026-12-26T07:33 lanes-reviewer-b -> leader-lanes [DONE] review 波 1: Important 2 條（佇列任務移出佇列後可帶必改過關並自動合併；審查途中大改中就繞過兩輪），見 report
 2026-12-26T07:36 lanes-reviewer-a -> leader-lanes [DONE] review 波 1: Important 0 條，見 report。Minor 5 條，M1（LEADER.md:7 漏「任務結束前」，意思變錯）建議 merge 前改；刪減核對表在 report
 2026-12-26T07:37 leader-lanes [ACK]
+2026-12-26T07:37 leader-lanes -> lanes-backend-gate [BUG] review: 重讀切片（AC5、AC6 已改）與 state/reviewer-b.report.md，修 Important 1、2 及 <怎麼處理> 那條 Minor，做法見 process.md 07:37 的 ruling；44_queue「離開佇列就收得了尾」要反過來。先紅後綠，跑測試閘，回 [FIXED]
+2026-12-26T07:37 leader-lanes -> lanes-backend-docs [BUG] review: 重讀切片（AC5、AC6 已改），修 state/reviewer-a.report.md 的 M1–M5，README 收尾條件跟著改；三檔合計仍 ≤18089，放不下就從別處省字。新增條數問 backend-gate 後補 changes。跑測試閘，回 [FIXED]

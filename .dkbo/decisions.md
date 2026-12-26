@@ -33,3 +33,4 @@
 - 2026-12-24 任務 tab 的 label 從 `dk/<short>` 改成 `<產品>・<任務>・<狀態>`，由 `dk-watch` 隨進度更新、人改過就不再覆蓋（取代 2026-09-22 那條的 label 部分）；tab 的機器識別一律靠 `DK_TASK_TAB` 的 id，不靠 label。`dk-leader --run` 帶 RC 而 `agent start` 失敗時先叫人看 pane 是否停在 RC 確認，再談改 `DK_RC="0"`（titlerc AC5，brief 已同步）
 - 2026-12-24 `dk-ws upgrade` 的「改過就不換」只限角色檔，其餘發佈檔改過也照換並列出（舊版在 git）；內容與新版不同而沒被 git 追蹤的檔讓該產品跳過（wsrepo AC7，brief 已同步）
 - 2026-12-25 BOSS 派的題停住後：領導確定不見就不占「全機同時一個」的名額，領導還活著（逾時）照占並寫明；herdr 查不清楚當作還在（boss 波 1 審查 Important 1，brief 名詞段與 AC6 已同步）
+- 2026-12-26 計畫審查收尾時佇列任務認 `.task.env` 的持久記號（移出佇列仍算）；審後把大改成「中」要 2 個有效輪，「中（人指定）」除外 — 波 1 審查實測可繞過（lanes AC5、AC6，brief 已同步）

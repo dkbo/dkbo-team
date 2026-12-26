@@ -1,6 +1,6 @@
-status: done
+status: working
 wave: 1
-current: AC10–AC15 完成
+current: 修 review M1–M5（leader 的 BUG）
 touched:
   - .dkbo/LEADER.md
   - .dkbo/skills/plan/SKILL.md
