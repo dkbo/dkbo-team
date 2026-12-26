@@ -68,3 +68,4 @@
 2026-12-26T13:26 review task skipped: 單波，波 1 審查即整枝評議
 2026-12-26T13:27 report.md 寫好，停在關卡③（DK_FINISH=wait）
 2026-12-26T13:27 人的原話：「開工，CI 全綠就合併並關掉」（在執行 session 說），據此結案
+2026-12-26T13:27 task-close merged 9d35f2d

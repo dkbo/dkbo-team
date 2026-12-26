@@ -1,5 +1,5 @@
 # CI 去重複 — 給 it 的切片（波 1）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cidedupe/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-26-cidedupe/brief.md。
 
 ## 目標
 往正式版的路上，同一個 git tree 的整套 bats 原則上只跑一次：release/*、hotfix/* 分支那次負責跑，PR 與 master 有證據才跳過。
@@ -20,7 +20,7 @@ GitHub 上真的跳過要等下次發正式版，標「未驗證」，不要寫�
 | 1 | 實作 | it | 判斷腳本、ci.yml 接線、測試與說明（AC1–AC13） | L | AC1–AC13 過 | 預設 |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/cidedupe
+<專案根>/.worktrees/cidedupe
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權

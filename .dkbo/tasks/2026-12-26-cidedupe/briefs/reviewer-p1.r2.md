@@ -5,12 +5,12 @@
 
 ## 怎麼讀（依序）
 1. 讀最下面的 diff：第 1 輪你讀的那一份 brief → 現在的 brief。
-2. 到現在的 brief /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cidedupe/brief.md 讀改過的段落，以及**引用到**改過內容的段落（驗收標準、檔案所有權、
+2. 到現在的 brief <專案根>/.dkbo/tasks/2026-12-26-cidedupe/brief.md 讀改過的段落，以及**引用到**改過內容的段落（驗收標準、檔案所有權、
    共用契約、波次表常互相引用）：改了一處，別處有沒有跟著對不上？
-   要對照人的原話時看需求原文 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cidedupe/request.md。
+   要對照人的原話時看需求原文 <專案根>/.dkbo/tasks/2026-12-26-cidedupe/request.md。
 3. 讀第 1 輪的報告，**逐條核對**每一條必改有沒有真的解決。沒解決的、修法引出新問題的，
    都寫進下面前四段裡對應的那一段，並算進必改：
-   - /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cidedupe/state/reviewer-p1.report.md
+   - <專案根>/.dkbo/tasks/2026-12-26-cidedupe/state/reviewer-p1.report.md
 
 ## 全域約束（全文）
 保守優先：錯殺（多跑一次）可以，誤放（沒跑過卻跳過）不行；master 一定要有效證據，唯一例外是 PR 可因分支那次正在跑而跳過（使用者看過提案同意）。判斷腳本自己壞掉、逾時、沒輸出、輸出看不懂，結果都是照跑整套，不會讓 job 紅，也不會讓 publish 被 skip
@@ -23,9 +23,9 @@ GitHub 上真的跳過要等下次發正式版，標「未驗證」，不要寫�
 
 你不需要讀專案程式碼。每條意見都要指名 brief 的哪一段或波次表的哪一列。
 
-流程級別（brief 標頭的 `級別：`）這份標的是 `大`：預計會改到 `dk-tier` 的危險類別（/home/user/dkbo-team/.dkbo/lib/tier.sh）或 `settings.env` 的 `DK_RISK_PATHS`、牽涉時序、安全閘、合併或範圍大，卻標 `中` 算必改，標 `中（人指定）` 只寫進 Minor 提醒風險；檢查方法寫不出過或不過的分界也算必改。
+流程級別（brief 標頭的 `級別：`）這份標的是 `大`：預計會改到 `dk-tier` 的危險類別（<專案根>/.dkbo/lib/tier.sh）或 `settings.env` 的 `DK_RISK_PATHS`、牽涉時序、安全閘、合併或範圍大，卻標 `中` 算必改，標 `中（人指定）` 只寫進 Minor 提醒風險；檢查方法寫不出過或不過的分界也算必改。
 
-## 報告寫到 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cidedupe/state/reviewer-p1.r2.report.md，格式固定
+## 報告寫到 <專案根>/.dkbo/tasks/2026-12-26-cidedupe/state/reviewer-p1.r2.report.md，格式固定
 （以這裡的路徑為準，每一輪各寫一份、不覆寫上一輪的。各段只寫跟改過的地方有關的，沒有就寫「無」）
 ## 需求覆蓋
 （逐條對照 request：人要的每一件事，brief 有沒有對應的驗收標準？
@@ -42,7 +42,7 @@ GitHub 上真的跳過要等下次發正式版，標「未驗證」，不要寫�
 一行，只能是 `可以開工` 或 `要改 N 處`（N = 前四段裡你認為**必須**改的條數）
 
 ## 開始與完成
-開始時把 state 檔改成 `status: working`，並把 `report:` 改成這一輪的報告路徑 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cidedupe/state/reviewer-p1.r2.report.md。
+開始時把 state 檔改成 `status: working`，並把 `report:` 改成這一輪的報告路徑 <專案根>/.dkbo/tasks/2026-12-26-cidedupe/state/reviewer-p1.r2.report.md。
 寫完改 `status: done`，然後
 dk-msg leader "[DONE] brief-review r2: <可以開工|要改 N 處>，見 report"
 
