@@ -37,7 +37,7 @@ tests/run.sh --version && ls -U tests/unit/{56,57}_*.bats tests/unit/25_docs_*.b
 - [ ] AC7 整套記號只在整套真的跑完且成功時成立：精簡版、步驟被跳過、測試紅都不會有（檢查：54 斷言記號步驟的條件；腳本認的步驟名稱與 ci.yml 裡的逐字相同，由測試比對兩邊）
 - [ ] AC8 權限只多 test job 的 `actions: read`（同時保留 `contents: read`），其他 job 不變；判斷步驟有 `timeout-minutes: 2` 與 `continue-on-error: true`，腳本每次呼叫 gh 都包 `timeout`，次數上限 × 秒數 ≤ 100（檢查：54 斷言權限與那兩行；57 用會睡住的假 gh 與可縮短的逾時變數，斷言在上限內結束、exit 0、輸出 full，並斷言預設值 × 次數上限 ≤ 100）
 - [ ] AC9 CI log 看得出這一份為什麼跳過（含那次 run 的連結）或為什麼照跑（檢查：57 驗理由文字；跳過時有 `::notice::`）
-- [ ] AC10 新腳本列進 ci.yml 的 shellcheck 清單與 37 的同一集合檢查，零警告；用 0.23.0 三次 run 的真實欄位形狀做假回應（檢查：37 全過、未被 skip）
+- [ ] AC10 新腳本列進 ci.yml 的 shellcheck 清單與 37 的同一集合檢查，零警告；用 0.23.0 三次 run 的真實欄位形狀做假回應（檢查：37 全過、未被 skip）；README.md、README.en.md 只改兩行：shellcheck 清單加 tools/ci-dedupe、CI 說明那行補一句有證據時跳過（中英同義）
 - [ ] AC11 `changes/README.md` 說明新流程（要改「發布 PR 合進 master、測試綠」那列與「完整測試只在往正式版的路上跑」那條；寫明 PR 跳過時自己會先綠，合併前要看分支那次也綠）：誰跑整套、何時跳過、分支那次沒跑完就合併會重跑、hotfix 與 release 內容不同會各跑一次；既有敘述不互相矛盾；小檔 `changes/2026-12-26-cidedupe.md` 有 `- fix(ci):` 條目與一條 `- 測試：+<M>（…）`（檢查：reviewer 對照；42、25_docs 全過）
 - [ ] AC12 測試閘指令 exit 0（檢查：結果寫進 report 的「## 測試」）
 - [ ] AC13 beta 的 `push`／`workflow_dispatch` 照舊：不查詢、不跑整套、沒有整套記號，test job 仍 success、publish 照常，所以 master 合回 beta 之後照樣接著出下一個 beta；`publish.yml`、`prepare-release.yml` 零差異（檢查：57 斷言 beta 兩種事件沒呼叫 gh；54 斷言整套步驟的條件仍排除 beta；`git diff <base> -- .github/workflows/publish.yml .github/workflows/prepare-release.yml` 為空）
@@ -45,7 +45,7 @@ tests/run.sh --version && ls -U tests/unit/{56,57}_*.bats tests/unit/25_docs_*.b
 ## 檔案所有權
 | 成員 | 可改 | 只讀 | 獨佔資源 |
 |---|---|---|---|
-| it | .github/workflows/ci.yml, tools/ci-dedupe, tests/unit/57_ci_dedupe.bats, tests/unit/54_shard.bats, tests/unit/37_shellcheck.bats, changes/README.md, changes/2026-12-26-cidedupe.md | .github/workflows/publish.yml, .github/workflows/prepare-release.yml, tools/pr-policy, tools/release, tests/run.sh | — |
+| it | .github/workflows/ci.yml, tools/ci-dedupe, tests/unit/57_ci_dedupe.bats, tests/unit/54_shard.bats, tests/unit/37_shellcheck.bats, changes/README.md, changes/2026-12-26-cidedupe.md, README.md, README.en.md | .github/workflows/publish.yml, .github/workflows/prepare-release.yml, tools/pr-policy, tools/release, tests/run.sh | — |
 
 ## 共用契約
 | 契約 | 擁有者 | 消費者 | 形狀／簽名 | 變更流程 |

@@ -25,3 +25,5 @@
 2026-12-26T12:59 tab 2 w1:t4 opened
 2026-12-26T12:59 spawn cidedupe-it (claude L)
 2026-12-26T12:59 model 1 cidedupe-it dev claude L opus/medium
+2026-12-26T12:59 ruling: [自主] README.md、README.en.md 劃給 it，只准改 shellcheck 清單與 CI 說明各一行 — 37 要求清單同一集合，且 CI 說明寫 master 都跑整套，改完會過時 — 若錯：退回兩檔各兩行
+2026-12-26T12:59 wave-refresh 1 members it(L)
