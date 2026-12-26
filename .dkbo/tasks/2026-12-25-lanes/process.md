@@ -46,3 +46,5 @@
 2026-12-26T06:14 model 1 lanes-backend-gate dev claude L opus/medium
 2026-12-26T06:14 spawn lanes-backend-docs (claude M)
 2026-12-26T06:14 model 1 lanes-backend-docs dev claude M sonnet/high
+2026-12-26T06:34 idle lanes-backend-check 20min
+2026-12-26T06:34 idle lanes-backend-docs 20min
