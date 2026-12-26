@@ -60,3 +60,4 @@
 2026-12-26T10:07 commit 5f79cce wave 1
 2026-12-26T10:07 report written, 停在關卡③（DK_FINISH=wait）
 2026-12-26T10:07 人的原話：「開工，CI 全綠就合併並關掉」（在執行 session 說），據此結案
+2026-12-26T10:07 task-close merged 0be347b

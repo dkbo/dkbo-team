@@ -15,7 +15,7 @@ bash 3.2+，不得使用 bash 4 語法；不新增依賴；shellcheck 零警告�
 文案是繁體中文、簡短白話；本倉是 public：不寫 email、環境 ID、session 連結、下游專案名
 不做：git 倉傳遞層、通知指令、subagent 模式、換 BOSS 機制。順手發現的別的問題寫進 report，不改
 例外：本任務的成員可以修改 `.dkbo/` 底下劃給自己的檔
-編輯一律用切片「## 倉庫」段的 worktree 路徑；`$DK_ROOT` 指向主樹，只拿來跑 `dk-msg`；不推任何東西。需求原文在主樹 `/home/user/dkbo-team/.dkbo/tasks/2026-12-26-cloudchief/request.md`，只讀
+編輯一律用切片「## 倉庫」段的 worktree 路徑；`$DK_ROOT` 指向主樹，只拿來跑 `dk-msg`；不推任何東西。需求原文在主樹 `<專案根>/.dkbo/tasks/2026-12-26-cloudchief/request.md`，只讀
 
 ## 測試閘
 成員交件前在自己的 worktree 跑這一條；`dk-wave-close` 跑的也是它（寫在不進版控的 `.dkbo/settings.local.env`）。未改動的程式上 4 路並行約 80 秒、全綠。

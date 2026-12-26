@@ -1,5 +1,5 @@
 # 雲端總管說明與派工測試指令 — 給 backend 的切片（波 1）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cloudchief/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-26-cloudchief/brief.md。
 
 ## 目標
 員工切片一定寫明交件前跑哪一條測試指令。
@@ -12,7 +12,7 @@ bash 3.2+，不得使用 bash 4 語法；不新增依賴；shellcheck 零警告�
 文案是繁體中文、簡短白話；本倉是 public：不寫 email、環境 ID、session 連結、下游專案名
 不做：git 倉傳遞層、通知指令、subagent 模式、換 BOSS 機制。順手發現的別的問題寫進 report，不改
 例外：本任務的成員可以修改 `.dkbo/` 底下劃給自己的檔
-編輯一律用切片「## 倉庫」段的 worktree 路徑；`$DK_ROOT` 指向主樹，只拿來跑 `dk-msg`；不推任何東西。需求原文在主樹 `/home/user/dkbo-team/.dkbo/tasks/2026-12-26-cloudchief/request.md`，只讀
+編輯一律用切片「## 倉庫」段的 worktree 路徑；`$DK_ROOT` 指向主樹，只拿來跑 `dk-msg`；不推任何東西。需求原文在主樹 `<專案根>/.dkbo/tasks/2026-12-26-cloudchief/request.md`，只讀
 
 ## 你的波次
 | 波 | 型態 | 成員 | 做什麼 | 難度 | 完成條件 | 審查 |
@@ -20,7 +20,7 @@ bash 3.2+，不得使用 bash 4 語法；不新增依賴；shellcheck 零警告�
 | 1 | 實作 | backend | 切片帶測試閘（AC1–AC6） | M | AC1–AC6、AC11 過 | 預設 |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/cloudchief
+<專案根>/.worktrees/cloudchief
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權

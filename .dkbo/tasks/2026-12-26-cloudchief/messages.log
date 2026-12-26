@@ -4,11 +4,11 @@
 2026-12-26T09:41 cloudchief-backend-docs -> cloudchief-backend [DONE] 25_docs_cloudchief 共 7 條（changes 測試行的 b=7）；CLOUD.md 已寫好可連結
 2026-12-26T09:41 cloudchief-backend-docs -> leader-cloudchief [DONE] AC7–AC11 完成，測試閘 exit 0；超出 request 的兩點事實見 state/backend-docs.report.md 疑慮
 2026-12-26T09:53 cloudchief-reviewer-a -> leader-cloudchief [DONE] review 波 1: Important 1 條（AC8：CLOUD.md:51 推得的結論沒標未驗證）、Minor 6 條，見 state/reviewer-a.report.md
-2026-12-26T09:53 leader-cloudchief -> cloudchief-backend-docs [BUG] review: Important 1 條加文件修正共 6 項，一次改完。清單 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cloudchief/waves/1.rework.md 的 backend-docs 段，原報告 state/reviewer-a.report.md
-2026-12-26T09:53 leader-cloudchief -> cloudchief-backend [BUG] review: 文字修正 3 項，一次改完。清單 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cloudchief/waves/1.rework.md 的 backend 段，原報告 state/reviewer-a.report.md
+2026-12-26T09:53 leader-cloudchief -> cloudchief-backend-docs [BUG] review: Important 1 條加文件修正共 6 項，一次改完。清單 <專案根>/.dkbo/tasks/2026-12-26-cloudchief/waves/1.rework.md 的 backend-docs 段，原報告 state/reviewer-a.report.md
+2026-12-26T09:53 leader-cloudchief -> cloudchief-backend [BUG] review: 文字修正 3 項，一次改完。清單 <專案根>/.dkbo/tasks/2026-12-26-cloudchief/waves/1.rework.md 的 backend 段，原報告 state/reviewer-a.report.md
 2026-12-26T10:00 cloudchief-backend -> leader-cloudchief [FIXED] 3 項改完，根因：測試指令說明只照單 repo 寫，另兩項是連結位置與 BACKLOG 漏記。changes 改 +19；測試閘 230 ok
 2026-12-26T10:00 cloudchief-backend-docs -> cloudchief-backend [TASK] 25_docs_cloudchief 條數改成 10（原 7），請改 changes/2026-12-26-cloudchief.md 測試行的 b 與總數
-2026-12-26T10:00 leader-cloudchief -> cloudchief-reviewer-a [TASK] 複看 waves/1.diff：返工清單在 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-cloudchief/waves/1.rework.md（含開任務 session 的實測補充，請對照 CLOUD.md 啟動步驟與 09:44 ruling）。更新 report 再 DONE
+2026-12-26T10:00 leader-cloudchief -> cloudchief-reviewer-a [TASK] 複看 waves/1.diff：返工清單在 <專案根>/.dkbo/tasks/2026-12-26-cloudchief/waves/1.rework.md（含開任務 session 的實測補充，請對照 CLOUD.md 啟動步驟與 09:44 ruling）。更新 report 再 DONE
 2026-12-26T10:00 leader-cloudchief [ACK]
 2026-12-26T10:00 cloudchief-backend -> leader-cloudchief [FIXED] backend-docs 要的測試行已是 +19（9＋10），根因：他返工多了 3 條測試；上一則 [FIXED] 時已改，無新改動
 2026-12-26T10:00 cloudchief-backend-docs -> leader-cloudchief [FIXED] 返工 6 項改完，測試閘 exit 0。根因：我把推得的 dk-ship 結論寫成事實，沒照 AC8 標未驗證。25_docs 改為 10 條，已告知 backend
