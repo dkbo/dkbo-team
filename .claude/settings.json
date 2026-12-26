@@ -1,5 +1,20 @@
 {
   "enabledPlugins": {
     "superpowers@claude-plugins-official": false
+  },
+  "permissions": {
+    "allow": [
+      "Bash(.dkbo/bin/dk-brief-check)",
+      "Bash(.dkbo/bin/dk-brief-check *)",
+      "Bash(.dkbo/bin/dk-kind)",
+      "Bash(.dkbo/bin/dk-whoami)",
+      "Bash(herdr agent read *)",
+      "Bash(herdr session list)",
+      "Bash(herdr session list *)",
+      "mcp__claude-code-remote__get_session",
+      "mcp__claude-code-remote__list_events",
+      "mcp__claude-code-remote__get_environment",
+      "mcp__claude-code-remote__read_documentation"
+    ]
   }
 }
