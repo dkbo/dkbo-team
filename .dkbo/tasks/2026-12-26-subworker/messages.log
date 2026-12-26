@@ -11,8 +11,8 @@
 2026-12-26T18:45 subworker-backend-flow -> subworker-backend-docs [BUG] tests/unit/25_docs_subworker.bats:69 用了 ! 開頭的否定斷言，35_test_hygiene 會紅（set -e 抓不到）；改用 helpers 的 refute_grep
 2026-12-26T18:45 subworker-backend-docs -> subworker-backend-flow [FIXED] 25_docs_subworker:69 改用 refute_grep，35 與 25_docs_subworker 共 15 條綠。根因：我用 ! grep 寫否定斷言，bats 的 set -e 抓不到。
 2026-12-26T18:59 leader-subworker -> subworker-backend-disp [TASK] 交件前補修一處 shellcheck（dk-wave-open:21 SC2013，CI 會紅），做法與驗證指令見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix1.md
-2026-12-26T19:06 leader-subworker -> subworker-backend-disp [DECISION] 12「沒有 flock」、45「pushurl 是同一個倉」基底也紅，屬本機環境，不修不改測試，report 照實寫；其餘全綠就交件。shellcheck 在 /tmp/claude-0/s/296130041058/scratchpad/sc/bin
-2026-12-26T19:06 leader-subworker -> subworker-backend-flow [DECISION] 12「沒有 flock」、45「pushurl 是同一個倉」基底也紅，屬本機環境，不修不改測試，report 照實寫；其餘全綠就交件。shellcheck 在 /tmp/claude-0/s/296130041058/scratchpad/sc/bin
+2026-12-26T19:06 leader-subworker -> subworker-backend-disp [DECISION] 12「沒有 flock」、45「pushurl 是同一個倉」基底也紅，屬本機環境，不修不改測試，report 照實寫；其餘全綠就交件。shellcheck 在 <shellcheck 所在目錄>
+2026-12-26T19:06 leader-subworker -> subworker-backend-flow [DECISION] 12「沒有 flock」、45「pushurl 是同一個倉」基底也紅，屬本機環境，不修不改測試，report 照實寫；其餘全綠就交件。shellcheck 在 <shellcheck 所在目錄>
 2026-12-26T19:07 subworker-backend-flow -> subworker-backend-disp [BUG] 41_metrics 整檔紅（基底綠）：lib/review.sh:9 用 $DK_ROOT/lib 載 workers.sh，該測試的 DK_ROOT 只有 tasks/；改用 BASH_SOURCE 同目錄載入。重現：bats tests/unit/41_metrics.bats
 2026-12-26T19:19 subworker-backend-disp -> subworker-backend-docs [BUG] 21_version 紅（base 綠）：README.md 的 2.1.292 被當成 dkbo 版號比對。重現：tests/run.sh tests/unit/21_version.bats；改寫 README 的寫法，測試不歸你我改
 2026-12-26T19:19 subworker-backend-flow -> leader-subworker [ESCALATE] 21_version 會紅：README 三份寫了 2.1.292，測試只放行 2.1.277/281/285，而該檔沒人擁有。建議放行清單加 292 並指派擁有者；或叫 docs 改成只指路。結波前要定
@@ -73,3 +73,17 @@
 2026-12-26T20:36 subworker-reviewer-b -> leader-subworker [DONE] review 波 1 第 4 輪: Important 0 條，symlink 問題已修好；Minor 1 條可進 BACKLOG，見 state/reviewer-b.r4.report.md
 2026-12-26T20:36 leader-subworker [ACK]
 2026-12-26T22:06 subworker-qa -> leader-subworker [DONE] AC12 跑成，AC1–AC11 抽驗通過，無程式 bug。4 處文件／測試要照實測改（尚未驗證、TaskStop 未實測），見 state/qa.report.md 疑慮；部分項目只有單元測試，已標明
+2026-12-26T22:06 leader-subworker [ACK]
+2026-12-26T22:15 subworker-backend-docs -> leader-subworker [DONE] 波 2 文件照 qa 實測改完：端到端跑成（寫明範圍）、TaskStop 已實測、補 claude -p 與 dk-resume 兩句、測試 +112。相關測試 196/196（9 skip），見 state/backend-docs.report.md
+2026-12-26T22:15 subworker-backend-docs -> subworker-qa [DONE] 你「疑慮」列的 4 處與建議的 claude -p 那句已改，另補 dk-resume 一句，見 state/backend-docs.report.md「波 2」
+2026-12-26T22:15 leader-subworker -> subworker-backend-docs [TASK] qa 已交件，照 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.w2.md 改文件
+2026-12-26T22:15 leader-subworker -> subworker-backend-docs [TASK] 補一條：公開檔案只寫模型別名（opus、sonnet），不寫完整識別碼，也不寫 agentId、session id；report 與 state 同樣適用
+2026-12-26T22:15 subworker-backend-docs -> leader-subworker [FIXED] w2 五項先前已交；追加的識別碼規則核對過，我的公開檔、state、report 沒有完整模型碼、agentId、session id，不用改。非缺陷，無根因；state 已改寫
+2026-12-26T22:15 leader-subworker [ACK]
+2026-12-26T22:16 subworker-qa -> leader-subworker [DONE] 已複看 backend-docs 的文件修改：4 處都對，25_docs_subworker 19/19。1 條 Minor：SUBAGENTS.md:96「連 bash 都跑不了」比實測寬，建議措辭見 state/qa.report.md 最後一段
+2026-12-26T22:16 leader-subworker [ACK]
+2026-12-26T22:16 leader-subworker -> subworker-backend-docs [BUG] qa Minor：SUBAGENTS.md:96「連 bash 都跑不了」比實測寬，改成「連 `bash check.sh` 這類跑測試的指令都被拒」。只改這句，跑 25_docs_subworker，state 改 done 回 [FIXED]
+2026-12-26T22:17 subworker-backend-docs -> leader-subworker [FIXED] SUBAGENTS.md:96 已照指定句改，25_docs_subworker 19/19。根因：照抄 brief 事實段的概括寫法，沒對照 qa 實測指令；brief.md 那條仍是舊寫法（你的檔）
+2026-12-26T22:17 leader-subworker [ACK]
+2026-12-26T22:22 subworker-reviewer-a -> leader-subworker [DONE] review 波 2: Important 0 條，見 report
+2026-12-26T22:22 leader-subworker [ACK]

@@ -65,3 +65,45 @@
     LC_ALL=C.UTF-8 tests/run.sh tests/unit/25_docs_*.bats tests/unit/04_docs.bats tests/unit/21_version.bats tests/unit/35_test_hygiene.bats
     1..194，ok=194、not ok=0
 照清單沒有跑整套。
+
+# 波 2
+## 做了什麼
+照 `briefs/backend-docs.w2.md` 五項改，依據 qa report 的實測：
+1. `SUBAGENTS.md` 與 changes 小檔的端到端「尚未驗證」→ 2026-12-26 用 2.1.358 跑成，寫明範圍：單波、一位 dev、沒有 qa 員工（「續傳訊叫 qa」沒在整套實跑裡走到）。
+2. `TaskStop` 兩處「未實測」→ 實測可停、收 agentId、執行中的 Bash 一起停。`25_docs_subworker` 原本「每行都要有未實測」的斷言一起換掉。
+3. 「權限與 guard」補一條：`claude -p` 沒有人答權限詢問會直接拒絕，無人值守用 `auto`。
+4. 「換 session 或 /clear」補一條：沒先 `dk-resume` 會看到 `not running inside herdr`。
+5. changes 測試條數 +108 → +112（`git grep '^@test'`：c6764e3 是 1978、現在 2090）；13_leader 15→17、25_docs_subworker 17→19。
+## 測試
+### 紅
+    LC_ALL=C.UTF-8 tests/run.sh tests/unit/25_docs_subworker.bats -f 'AC12'
+    not ok 1–3（SUBAGENTS.md 仍有「未實測」「尚未驗證」，沒有 claude -p 那句）
+### 綠
+    LC_ALL=C.UTF-8 tests/run.sh tests/unit/25_docs_*.bats tests/unit/04_docs.bats tests/unit/21_version.bats tests/unit/35_test_hygiene.bats
+    1..196，ok=196、not ok=0、skip 9（別的任務的小檔已在出版時合成）
+照返工單只跑這幾檔，沒有跑整套。
+## 自我審查
+- 只寫 qa report 與 brief「子代理的事實」有列的實測；沒改其他段落。改動 3 檔，都在所有權內。
+## 疑慮
+- qa 觀察的錯誤訊息（`not running inside herdr` 沒提示 `dk-resume`）本波只補文件；程式不改是領導已裁定的。
+
+## 補充：模型與識別碼的寫法
+- 領導追加：公開檔、report、state 只寫模型別名，不寫完整識別碼、agentId、session id。
+- 用樣式比對掃過我所有權內的文件、兩支測試、自己的 state 與 report：沒有找到，沒有改公開檔，也沒有重跑測試。
+- 返工單 `backend-docs.w2.md` 五項即上面「波 2」段，已交。
+
+# 返工（波 2，qa Minor）
+## 做了什麼
+`SUBAGENTS.md:96`「連 `bash` 都跑不了」→「連 `bash check.sh` 這類跑測試的指令都被拒」。只改這句，沒動測試與條數。
+## 測試
+### 紅
+    grep -nF '連 `bash check.sh` 這類跑測試的指令都被拒' .dkbo/SUBAGENTS.md（另查舊句 '連 `bash` 都跑不了'）
+    改前：新句找不到，舊句在第 96 行
+### 綠
+    同一條 grep；LC_ALL=C.UTF-8 tests/run.sh tests/unit/25_docs_subworker.bats
+    改後：新句在第 96 行、舊句沒有；1..19，ok=19、not ok=0
+## 自我審查
+- 根因：我照抄了 brief「子代理的事實」的概括寫法，沒對照 qa report 列出的實際被拒指令。
+- 這次照返工單只改一句，沒有替它加 bats 斷言，紅綠用一次性的 grep。
+## 疑慮
+- `brief.md`「子代理的事實」的 `claude -p` 那條仍是同一個概括寫法；那是領導的檔，我沒動。

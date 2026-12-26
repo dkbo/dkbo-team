@@ -111,3 +111,23 @@
 2026-12-26T21:58 wave-open 2 base 974a5f4 members qa(L) backend-docs(M)
 2026-12-26T21:58 spawn subworker-qa (claude L)
 2026-12-26T21:58 model 2 subworker-qa review claude L opus/medium
+2026-12-26T22:06 ruling: [自主] 換 session 後未 dk-resume 時訊息誤導（not running inside herdr）本任務不改程式、文件補一句並記 BACKLOG — qa 實測；照契約是預期行為，改訊息會動到共用契約那支函式 — 若錯代價：沒裝 herdr 的人要翻文件才知道先 dk-resume
+2026-12-26T22:06 wave-refresh 2 members qa(L) backend-docs(M)
+2026-12-26T22:06 spawn subworker-backend-docs (claude M)
+2026-12-26T22:06 model 2 subworker-backend-docs dev claude M sonnet/high
+2026-12-26T22:06 note: 規劃領導轉達：公開檔案只寫模型別名，不寫完整識別碼、agentId、session id；report、文件、commit 都適用
+2026-12-26T22:16 note: qa report：AC12 跑成、AC1–AC11 抽驗過、無程式 bug；領導核對過合併、guard.log、實際模型
+2026-12-26T22:16 tier 2 small lines 0 files 0: 程式 130 行以內，沒碰到危險類別；危險類別：無
+2026-12-26T22:16 spawn subworker-reviewer-a (claude M) isolated override-kind
+2026-12-26T22:16 model 2 subworker-reviewer-a review claude M sonnet/high
+2026-12-26T22:16 review 2 spawned subworker-reviewer-a(claude)
+2026-12-26T22:16 minor 2: 「acceptEdits 下員工連 bash 都跑不了」寫得比實測寬 .dkbo/SUBAGENTS.md:96
+2026-12-26T22:16 rework 2 backend-docs qa
+2026-12-26T22:22 review 2 verdict a: ok
+2026-12-26T22:23 minor 2: 測試禁止整份 SUBAGENTS.md 出現「未實測」，以後照實標別的事項會紅 tests/unit/25_docs_subworker.bats:169
+2026-12-26T22:23 ruling: [自主] 整枝評議提早在波 2 結波前做、派兩位 — 有要改的可併進波 2，不必再開修復波（結波單線整套要一小時）；差異包含未 commit 的改動，內容與結波後相同 — 若錯代價：評議後又改到程式就要再複看
+2026-12-26T22:23 tier task heavy lines 995 files 23: 碰到危險類別；危險類別：專案指定路徑（.dkbo/bin/dk-task-close 等 4 個檔）、登入與權限（.dkbo/hooks/dk-guard 等 2 個檔）、刪除或覆蓋資料（.dkbo/bin/dk-leader 等 3 個檔）、併發與鎖（.dkbo/bin/dk-leader 等 3 個檔）
+2026-12-26T22:23 spawn subworker-reviewer-a failed: pane w1:pD kept for diagnosis
+2026-12-26T22:23 spawn subworker-reviewer-b (claude L) isolated override-kind override-effort high
+2026-12-26T22:23 model 2 subworker-reviewer-b review claude L opus/high
+2026-12-26T22:23 review task spawned subworker-reviewer-b(claude)

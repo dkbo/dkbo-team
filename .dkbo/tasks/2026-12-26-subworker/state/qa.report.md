@@ -122,3 +122,8 @@ process.md 全文（agent-id 的值以 `<id>` 代替）：
 觀察（不擋交件）：
 - 換 session 後還沒 `dk-resume` 就跑 `dk-wave-close`，訊息是 `not running inside herdr (HERDR_ENV!=1)`，沒提示 `dk-resume <短名>`。照契約（找不到綁定就照舊檢查 herdr）這是預期行為，但會誤導沒裝 herdr 的人。重現：`project2` 用新的 session id 跑 `dk-wave-close`。建議記 BACKLOG。
 - `dkbo-worker` 的提示沒有指到派工檔時，會回「沒有派工檔」就結束，照定義檔設計。
+
+## 複看 backend-docs 的文件修改（波 2）
+- 「疑慮」4 處都改了，內容與實測相符，範圍（單波、一位 dev、沒有 qa）有寫明；`claude -p` 與 `dk-resume` 兩句也補了。改動只有它擁有的 3 檔。
+- `tests/run.sh tests/unit/25_docs_subworker.bats` 重跑：19 條全 ok。
+- Minor：`.dkbo/SUBAGENTS.md:96`「`acceptEdits` 下員工連 `bash` 都跑不了」寫得比實測寬。實測只有 `bash check.sh`、帶環境變數的 `dk-version`、`python3 -c` 三條被拒，沒測唯讀指令。建議改成「連 `bash check.sh` 這類跑測試的指令都被拒」。

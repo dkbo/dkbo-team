@@ -32,7 +32,8 @@
 - 定義檔的 hooks（PreToolUse）：資料夾已信任才會跑；沒信任時靜靜不跑（實測兩種都試過）。hook 輸入帶 agent_id、agent_type、session_id，環境有 CLAUDE_PROJECT_DIR。
 - 定義檔放 `.claude/agents/`，symlink 讀得到（實測）；檔案改了幾秒內生效。
 - 同時數預設最多 64（記憶體 4 GB 以下 32）。
-- 停子代理：TaskStop 的工具說明寫 task_id 可填背景 agent 的 agent ID（2026-12-26 執行領導讀工具說明，尚未實測，波 2 驗）。
+- 停子代理：TaskStop 的工具說明寫 task_id 可填背景 agent 的 agent ID，qa 2026-12-26 用 2.1.358 實測可停，執行中的 Bash 也一起停。
+- `claude -p` 當領導：會等背景子代理全部做完才結束；沒有人答權限詢問，會直接拒絕（acceptEdits 下 bash check.sh、python3 -c 這類跑測試的指令被拒；唯讀指令沒測），無人值守用 auto（qa 2026-12-26 用 2.1.358 實測）。
 
 ## 驗收標準
 - [ ] AC1 選擇與凍結：settings.env 新鍵 `DK_WORKERS`（沒有＝`panes`）；`dk-task-new <短名> "<名>" --workers panes|subagents` 蓋過它；結果凍結成 .task.env 的 `DK_TASK_WORKERS`，並記 process `workers <值>`；之後改 settings.env 不影響該任務，舊任務沒有這個鍵＝panes 且不吃環境繼承值；值不合法（設定或旗標）→ exit 1、不留任務資料夾（檢查：05_task_new.bats、01_common.bats）
