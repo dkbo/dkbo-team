@@ -118,3 +118,99 @@ teardown() { teardown_project; }
   run .dkbo/install.sh; [ "$status" -eq 0 ]
   [ -x .dkbo/hooks/dk-session ]; [ -x .dkbo/hooks/dk-guard ]
 }
+
+# --- hubagents：多 repo 產品只用 AGENTS.md ------------------------------------------
+multi_repo() { sed -i 's/^DK_REPOS="[^"]*"/DK_REPOS="hub=."/' "${1:-.dkbo}/settings.env"; }
+
+@test "hubagents AC1: DK_REPOS 非空 → 不建 CLAUDE.md，AGENTS.md 入口行照舊，連跑兩次一樣" {
+  multi_repo
+  run .dkbo/install.sh; [ "$status" -eq 0 ]
+  [ ! -e CLAUDE.md ]; [ ! -L CLAUDE.md ]; grep -q '^讀 .dkbo/ENTRY.md' AGENTS.md
+  local sum; sum=$(cksum AGENTS.md .gitignore)
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; [ ! -e CLAUDE.md ]; [ "$(cksum AGENTS.md .gitignore)" = "$sum" ]
+  [[ "$output" != *CLAUDE.md* ]]
+}
+@test "hubagents AC1: DK_REPOS 只看目標自己的 settings.env：不吃繼承值、全空白算單 repo、--target 讀目標的" {
+  DK_REPOS="hub=." run .dkbo/install.sh; [ "$status" -eq 0 ]; grep -qx '@AGENTS.md' CLAUDE.md
+  rm CLAUDE.md; sed -i 's/^DK_REPOS="[^"]*"/DK_REPOS="  "/' .dkbo/settings.env
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; grep -qx '@AGENTS.md' CLAUDE.md
+  local t="$BATS_TEST_TMPDIR/target"; mkdir -p "$t"; cp -r .dkbo "$t/.dkbo"; multi_repo "$t/.dkbo"
+  run .dkbo/install.sh --target "$t"; [ "$status" -eq 0 ]; [ ! -e "$t/CLAUDE.md" ]; [ -f "$t/AGENTS.md" ]
+}
+@test "hubagents AC3: 多 repo 的 CLAUDE.md 只有 @AGENTS.md（含 CR、行尾空白、空行）→ 移除並印一行" {
+  multi_repo
+  printf '\r\n@AGENTS.md  \r\n\n' > CLAUDE.md
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; [ ! -e CLAUDE.md ]
+  [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ]
+  [[ "$output" == *"移除了 CLAUDE.md"* ]]; [[ "$output" != *"請自己 commit"* ]]   # 沒進版控的檔沒有要 commit 的刪除
+}
+@test "hubagents AC4: 多 repo 的 CLAUDE.md 有其他內容 → 一個位元不變，印一行提醒並給出路" {
+  multi_repo
+  local body sum
+  for body in '# 我的規則\n@AGENTS.md\n' '@AGENTS.md\n@AGENTS.md\n' '  @AGENTS.md\n' '\n'; do
+    printf "$body" > CLAUDE.md; sum=$(cksum CLAUDE.md)
+    run .dkbo/install.sh; [ "$status" -eq 0 ]; [ "$(cksum CLAUDE.md)" = "$sum" ]
+    [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ]
+    [[ "$output" == *"併進 AGENTS.md"* ]]; [[ "$output" == *".dkbo/README.md"* ]]
+  done
+}
+@test "hubagents AC4: 多 repo 的 CLAUDE.md 是 symlink → 不動，印一行提醒" {
+  multi_repo
+  local to; echo '@AGENTS.md' > other.md
+  for to in AGENTS.md other.md nowhere.md; do
+    ln -sfn "$to" CLAUDE.md
+    run .dkbo/install.sh; [ "$status" -eq 0 ]; [ "$(readlink CLAUDE.md)" = "$to" ]
+    [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ]; [[ "$output" == *"併進 AGENTS.md"* ]]
+  done
+  [ "$(cat other.md)" = '@AGENTS.md' ]
+}
+one_line() { [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ] || { echo "$output"; false; }; }
+@test "hubagents review: git 查不到狀態（有 .git 但 git 一直失敗）→ 不刪、只提醒" {
+  multi_repo; echo '@AGENTS.md' > CLAUDE.md; git add CLAUDE.md; git commit -q -m entry
+  local bin="$BATS_TEST_TMPDIR/bin"; mkdir -p "$bin"; printf '#!/bin/sh\nexit 128\n' > "$bin/git"; chmod +x "$bin/git"
+  PATH="$bin:$PATH" run .dkbo/install.sh; [ "$status" -eq 0 ]
+  [ -f CLAUDE.md ]; one_line; [[ "$output" == *"沒有移除 CLAUDE.md"* ]]; [[ "$output" == *"git 查不到"* ]]
+  # 上下層都沒有 .git 的資料夾本來就不在版控：照舊移除
+  local t="$BATS_TEST_TMPDIR/plain"; mkdir -p "$t"; cp -r .dkbo "$t/.dkbo"; echo '@AGENTS.md' > "$t/CLAUDE.md"
+  PATH="$bin:$PATH" run .dkbo/install.sh --target "$t"; [ "$status" -eq 0 ]; [ ! -e "$t/CLAUDE.md" ]; one_line
+}
+@test "hubagents review: settings.env 有語法錯誤 → 分不出單／多 repo，CLAUDE.md 不建、不附加、不刪" {
+  multi_repo; sed -i '1i DK_TEST_CMD_x="a "b"' .dkbo/settings.env; refute bash -n .dkbo/settings.env
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; [ ! -e CLAUDE.md ]; one_line; [[ "$output" == *"語法錯誤"* ]]
+  local body sum
+  for body in '# 我的規則' '@AGENTS.md'; do
+    echo "$body" > CLAUDE.md; sum=$(cksum CLAUDE.md)
+    run .dkbo/install.sh; [ "$status" -eq 0 ]; [ "$(cksum CLAUDE.md)" = "$sum" ]; one_line; [[ "$output" == *"沒有移除"* ]]
+  done
+}
+@test "hubagents review: 多 repo 的 AGENTS.md 是指向 CLAUDE.md 的 symlink → 兩個都不動，叫人先換成一般檔" {
+  multi_repo
+  local body sum
+  for body in '# 我的規則' '@AGENTS.md'; do
+    echo "$body" > CLAUDE.md; ln -sfn CLAUDE.md AGENTS.md; sum=$(cksum CLAUDE.md)
+    run .dkbo/install.sh; [ "$status" -eq 0 ]
+    [ "$(cksum CLAUDE.md)" = "$sum" ]; [ "$(readlink AGENTS.md)" = CLAUDE.md ]
+    one_line; [[ "$output" == *"先把 AGENTS.md 換成一般檔"* ]]; [[ "$output" != *"自己刪掉它"* ]]
+  done
+  rm CLAUDE.md   # 斷掉的連結：入口行不能透過它生出 CLAUDE.md
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; [ ! -e CLAUDE.md ]; one_line
+}
+@test "hubagents qa: 斷掉的 AGENTS.md symlink 不管怎麼寫（./、絕對路徑、多段）指到 CLAUDE.md，多 repo 都不建出它" {
+  multi_repo
+  local to
+  for to in CLAUDE.md ./CLAUDE.md "$PWD/CLAUDE.md" hop.md; do
+    rm -f hop.md; [ "$to" != hop.md ] || ln -s ./CLAUDE.md hop.md
+    ln -sfn "$to" AGENTS.md
+    run .dkbo/install.sh; [ "$status" -eq 0 ] || { echo "$output"; false; }
+    [ ! -e CLAUDE.md ] || { echo "$to：建出了 CLAUDE.md"; false; }
+    [ "$(readlink AGENTS.md)" = "$to" ]; one_line; [[ "$output" == *"先把 AGENTS.md 換成一般檔"* ]]
+  done
+}
+@test "hubagents review: 經 symlink 進到別的倉的子資料夾而 git 失敗 → 用實體路徑往上找 .git，不刪" {
+  local t; t=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+  mkdir -p "$t/outer/.git" "$t/outer/sub" "$t/bin"; cp -r .dkbo "$t/outer/sub/.dkbo"; multi_repo "$t/outer/sub/.dkbo"
+  echo '@AGENTS.md' > "$t/outer/sub/CLAUDE.md"; ln -s outer/sub "$t/link"
+  printf '#!/bin/sh\nexit 128\n' > "$t/bin/git"; chmod +x "$t/bin/git"
+  PATH="$t/bin:$PATH" run .dkbo/install.sh --target "$t/link"; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$t/outer/sub/CLAUDE.md" ] || { echo "$output"; false; }; one_line; [[ "$output" == *"git 查不到"* ]]
+}

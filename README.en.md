@@ -84,7 +84,14 @@ A kind maps an AI CLI to its flags, in `.dkbo/kinds/`: `claude` (opus / sonnet),
 ~/ws/<product>/<repo>/   independent repos (front end, back end, related services), ignored by the main repo
 ```
 
-`dk-ws init shop` creates the product and `dk-ws add shop <source> --name web` puts a repo into it. A task spanning repos can use auto-merge too: everything is merged together only after every pre-check passes and every test is green (main repo last); a failure part-way stops and asks you, with no automatic rollback. Moving an existing folder, upgrading dkbo and creating the remote record repo each need your own sentence, and `dk-ws` never deletes your files. Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+`dk-ws init shop` creates the product and `dk-ws add shop <source> --name web` puts a repo into it. A task spanning repos can use auto-merge too: everything is merged together only after every pre-check passes and every test is green (main repo last); a failure part-way stops and asks you, with no automatic rollback. Moving an existing folder, upgrading dkbo and creating the remote record repo each need your own sentence, and `dk-ws` does not delete your files (the only exception is the `CLAUDE.md` described below). Details (in Chinese): [.dkbo/README.md](.dkbo/README.md).
+
+The product folder of a multi-repo product (`DK_REPOS` not empty) uses only `AGENTS.md` and gets no `CLAUDE.md`: when Claude Code sees a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the current folder or above it, it does not read `AGENTS.md` by default. When `dk-ws upgrade` updates an existing product, a `CLAUDE.md` holding only `@AGENTS.md` is removed; one with anything else is left alone and you are told. Single-repo projects are unchanged.
+
+- Reading `AGENTS.md` directly needs Claude Code 2.1.277 or later, so upgrade anything older. Before 2.1.281 some setups (such as Bedrock, or telemetry turned off) still do not read it.
+- When a repo underneath ships one of those files, a session opened there does not read the product-level `AGENTS.md` by default. dkbo workers still get dkbo's own rule files, which their first prompt names, but they do not see the rules you wrote in the product-level `AGENTS.md` either.
+- To read both layers, or when a `CLAUDE.md` cannot be removed, put this in `~/.claude/settings.json` (project-level settings are ignored; before 2.1.285 the plugin id is `agents-md@builtin`): `{"pluginConfigs":{"cc-plugin-agents-md@builtin":{"options":{"instructionFiles":"claude-md-and-agents-md"}}}}`
+- A name in `DK_REPOS` cannot contain `-` but a folder name can, for example `web_admin=web-admin`. Add such a repo by hand to `DK_REPOS` and `.gitignore` (`/web-admin/`), and set `DK_TEST_CMD_web_admin`.
 
 ## BOSS layer (several products at once)
 

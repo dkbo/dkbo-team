@@ -9,6 +9,7 @@
 # 退出碼：0 成功／1 執行失敗／2 用法或前置不過／3 check 有問題。
 #
 # 不刪使用者的檔：目的地存在就拒絕；做到一半失敗就還原（搬走的搬回去，只清掉自己剛建的東西）。
+# 唯一例外：upgrade 跑的 install.sh 會移除多 repo 產品層內容只有 @AGENTS.md 的 CLAUDE.md（升級失敗一樣還原）。
 # upgrade 靠 commit 主旨前綴「dk-ws init: 」「dk-ws upgrade: 」認上一次的發佈內容（基準）；那次留著沒換的檔
 # 記在 commit 內文的「保留：<路徑>」行——它們也在那個 commit 裡，不記的話下一次會被當成沒改過而換掉。
 set -euo pipefail
@@ -19,7 +20,7 @@ export DK_ROOT="$SRC"; unset DK_PROJECT_ROOT DK_TASK_DIR GIT_DIR GIT_WORK_TREE G
 . "$SRC/lib/repos.sh"
 
 PRODUCT_RE='^[a-z][a-z0-9-]{0,30}$'
-F3=(AGENTS.md CLAUDE.md .gitignore)   # install.sh 會補行的檔
+F3=(AGENTS.md CLAUDE.md .gitignore)   # install.sh 會動到的檔：補行，多 repo 的產品還會移除只有 @AGENTS.md 的 CLAUDE.md
 
 bad() { echo "dk-ws: $*" >&2; exit 2; }
 fail() { echo "dk-ws: $*" >&2; exit 1; }
@@ -206,9 +207,11 @@ cmd_init() {
   on_exit=undo_init; s="$stage/$name"; mkdir "$s"
   payload "$s/.dkbo" || fail "複製發佈內容失敗"
   git init -q "$s"; git -C "$s" symbolic-ref HEAD refs/heads/main
+  # settings.env 要在 install.sh 之前備好：它看 DK_REPOS 決定要不要建 CLAUDE.md
+  cp "$s/.dkbo/templates/seed/settings.seed.env" "$s/.dkbo/settings.env" || fail "複製 settings.env 失敗"
+  if ! set_setting "$s/.dkbo/settings.env" DK_PRODUCT "$display" || ! set_setting "$s/.dkbo/settings.env" DK_REPOS "hub=."; then fail "寫不進 settings.env"; fi
   install_in "$s" > "$TMP/install" 2>&1 || { cat "$TMP/install" >&2; fail "install.sh 失敗，沒有建立產品"; }
   printf '%s\n' '# install.sh 產生的連結，每台機器自己跑' '.claude/skills/' '.agents/' '# 底下的 repo 各自是獨立的 git 倉，不收進來' >> "$s/.gitignore"
-  if ! set_setting "$s/.dkbo/settings.env" DK_PRODUCT "$display" || ! set_setting "$s/.dkbo/settings.env" DK_REPOS "hub=."; then fail "寫不進 settings.env"; fi
   cat > "$s/README.md" <<E
 # $display
 
@@ -401,6 +404,23 @@ tree_problems() { # 稱呼 DIR — detached 與不乾淨。只算已追蹤檔，
   ro "$2" symbolic-ref -q HEAD >/dev/null || echo "$1 是 detached HEAD"
   [ -z "$(ro "$2" status --porcelain --untracked-files=no -- . ':!.dkbo/tasks' ':!.dkbo/decisions.md' 2>/dev/null)" ] || echo "$1 的工作樹不乾淨（已追蹤的檔有未 commit 的改動）"
 }
+# 使用者層設定讓 CLAUDE.md 與 AGENTS.md 都讀（只認 ~/.claude/settings.json；2.1.285 之前外掛 id 是 agents-md@builtin）
+reads_agents_md() {
+  [ -n "${HOME:-}" ] || return 1   # cron、systemd 可能沒有 HOME：當成沒設
+  jq -es 'length == 1 and (.[0].pluginConfigs | [.["cc-plugin-agents-md@builtin"], .["agents-md@builtin"]]
+    | any(.[]; .options?.instructionFiles? == "claude-md-and-agents-md"))' "$HOME/.claude/settings.json" >/dev/null 2>&1
+}
+blockers() { # 產品資料夾 → 在那一層或總目錄、會讓底下 repo 讀不到 AGENTS.md 的檔
+  local base n
+  if reads_agents_md; then return 0; fi
+  for base in "$1" "$WS"; do
+    for n in CLAUDE.md .claude/CLAUDE.md CLAUDE.local.md; do
+      [ -f "$base/$n" ] || continue
+      if [ "$n" = .claude/CLAUDE.md ] && [ -n "${HOME:-}" ] && [ "$base" -ef "$HOME" ]; then continue; fi   # 那是使用者層，不擋
+      echo "$base/$n 會讓 Claude Code 不讀 AGENTS.md（內容併進 AGENTS.md 後自己刪掉它，或改使用者層設定，見 .dkbo/README.md）"
+    done
+  done
+}
 problems() { # 產品資料夾 → 一行一個問題
   local d="$1" v sv rows n raw abs first=1 seen=" " sub real roots=$'\n' hub
   v=$(version_of "$d/.dkbo"); sv=$(version_of "$SRC")
@@ -411,6 +431,7 @@ problems() { # 產品資料夾 → 一行一個問題
     [ -n "$(setting "$d" DK_TEST_CMD)" ] || echo "缺測試指令 DK_TEST_CMD"
     return 0
   fi
+  blockers "$d"
   hub=$(cd "$d" && pwd -P)
   while IFS=$'\t' read -r n raw abs; do
     if [ "$abs" = - ]; then echo "DK_REPOS 的「$n」格式要是 <名>=<路徑>"; continue; fi
@@ -526,6 +547,7 @@ upgrade_one() (
   finished=1
 
   echo "$p：${v:-不明} → $sv"
+  sed -n '/^install\.sh: .*CLAUDE\.md/s/^/  /p' "$TMP/install"   # 移除或保留了 CLAUDE.md
   [ -n "$b" ] || echo "  查不到基準（沒有 dk-ws init／upgrade 的 commit）：跟新版不同的檔都當成改過"
   while IFS= read -r t; do echo "  沒換（你改過或刪過，跟新版不同，請自己比對）：$t"; done < "$TMP/mine"
   while IFS= read -r t; do echo "  留著（新版沒有這個檔，而它不是原版或查不到基準）：$t"; done < "$TMP/old"

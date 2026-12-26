@@ -309,14 +309,18 @@ X
 }
 
 @test "記錄檔寫不進去時 rollback 連雜務檔與記錄檔一起清掉" {
-  mkdir -p "$DK_ROOT/.sessions/chores"; chmod 555 "$DK_ROOT/.sessions/chores"
-  run dk-chore frontend "fix" --code
-  chmod 755 "$DK_ROOT/.sessions/chores"
+  # 讓記錄檔落位那一步（mv "$crec.tmp" "$crec"）失敗。不用 chmod 唯讀目錄：root 照樣寫得進去。
+  mkdir -p "$PROJECT/failmv"
+  printf '#!/bin/sh\ncase "$2" in */.sessions/chores/*) : > "%s/hit"; exit 1;; esac\nexec "%s" "$@"\n' \
+    "$PROJECT/failmv" "$(command -v mv)" > "$PROJECT/failmv/mv"; chmod +x "$PROJECT/failmv/mv"
+  PATH="$PROJECT/failmv:$PATH" run dk-chore frontend "fix" --code
   [ "$status" -ne 0 ]
+  [ -f "$PROJECT/failmv/hit" ]   # 死在這一步，不是更早的別處
   [ ! -d "$PROJECT/.worktrees/chore-fix" ]
   refute git -C "$PROJECT" rev-parse --verify -q chore/fix
   [ -z "$(chore_files)" ]
   [ ! -e "$DK_ROOT/.sessions/chores/chore-frontend-1" ]
+  [ ! -e "$DK_ROOT/.sessions/chores/chore-frontend-1.tmp" ]
 }
 
 @test "chore 編號回收：關掉的號下一件會拿回去" {
@@ -591,14 +595,21 @@ echo \$n > $PROJECT/m.txt; git -C $PROJECT add m.txt; git -C $PROJECT commit -q 
 
 @test "clearchore AC5: 沒有 flock → 警告照走" {
   code_chore
-  local p f b
-  mkdir -p "$PROJECT/nofl"
+  local p f b n=0 nofl=""
   local IFS=:
-  for p in $PATH; do   # 原 PATH 的每個指令都連過來（先出現的優先），唯獨 flock 不連
-    for f in "$p"/*; do b=${f##*/}; [ "$b" = flock ] && continue; [ -e "$PROJECT/nofl/$b" ] || ln -s "$f" "$PROJECT/nofl/$b" 2>/dev/null || true; done
+  # 只把放著 flock 的目錄換成少了 flock 的鏡像，其他項目與先後順序照舊：PATH 前面可能有轉呼「下一個同名
+  # 指令」的包裝腳本（例如 rm 的保護），整條攤平成一個目錄它就找不到下一個。
+  for p in $PATH; do
+    if [ -e "$p/flock" ]; then
+      n=$((n+1)); mkdir -p "$PROJECT/nofl/$n"
+      for f in "$p"/*; do b=${f##*/}; [ "$b" = flock ] || ln -s "$f" "$PROJECT/nofl/$n/$b" 2>/dev/null || true; done
+      p="$PROJECT/nofl/$n"
+    fi
+    nofl="$nofl${nofl:+:}$p"
   done
   unset IFS
-  PATH="$PROJECT/nofl" run "$DK_ROOT/bin/dk-chore-close" chore-frontend-1   # 連過去的 dk-* 找不到 ../lib，用本體
+  [ -z "$(PATH="$nofl"; command -v flock)" ]
+  PATH="$nofl" run "$DK_ROOT/bin/dk-chore-close" chore-frontend-1
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"沒有 flock"* ]]; [ -f "$PROJECT/x.txt" ]
 }
