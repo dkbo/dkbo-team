@@ -1,0 +1,5 @@
+2026-12-26T18:16 subworker-reviewer-p1 -> leader-subworker [UNDELIVERED] [DONE] brief-review: 要改 4 處，見 report
+2026-12-26T18:18 subworker-reviewer-p2 -> leader-subworker [UNDELIVERED] [DONE] brief-review: 要改 3 處，見 report
+2026-12-26T18:18 subworker-reviewer-p2 -> leader-subworker [UNDELIVERED] [DONE] brief-review: 要改 3 處，見 report
+2026-12-26T18:19 leader-subworker -> subworker-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-26T18:19 leader-subworker -> subworker-reviewer-p2 [TASK] 第 2 輪複看，見 briefs/reviewer-p2.r2.md
