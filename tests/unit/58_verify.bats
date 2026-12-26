@@ -5,7 +5,7 @@ setup() {
   P="$DK_VERIFY_DIR/project"
 }
 teardown() {
-  [ ! -f "$DK_VERIFY_DIR/.dk-verify" ] || "$PROJECT/.dkbo/bin/dk-verify" clean >/dev/null 2>&1 || true
+  [ ! -d "$DK_VERIFY_DIR" ] || "$PROJECT/.dkbo/bin/dk-verify" clean >/dev/null 2>&1 || true
   teardown_project
 }
 
@@ -18,7 +18,7 @@ fake_run() { # SHORT
            'wave-close 1 tests ok' 'task-close merged abc1234'; do
     echo "2026-01-01T00:00 $l" >> "$d/process.md"
   done
-  echo '2026-01-01T00:00 backend -> leader [DONE] 好了' > "$d/messages.log"
+  echo "2026-01-01T00:00 $1-backend -> leader-$1 [DONE] 好了" > "$d/messages.log"
   printf 'echo "hello, ${1:-world}"\n' > "$P/greet.sh"
   echo merged > "$P/.dkbo/.sessions/queue/$1/state"
 }
@@ -48,6 +48,33 @@ fake_run() { # SHORT
   [ "$status" -eq 1 ]
 }
 
+@test "verify：清掉之後同一路徑上別人的資料夾不刪；多斜線的路徑照樣清得乾淨" {
+  export DK_VERIFY_DIR="$BATS_TEST_TMPDIR//verify/"
+  .dkbo/bin/dk-verify setup >/dev/null
+  .dkbo/bin/dk-verify start "幫我驗收 dkbo" >/dev/null
+  .dkbo/bin/dk-verify clean >/dev/null
+  local procs; procs=$(ps -ww -eo args=)
+  refute_grep -E '^[^ ]*bash [^ ]*/verify/project/\.dkbo/bin/dk-queue --runner$' <<< "$procs"
+  mkdir -p "$P/.dkbo"; echo keep > "$P/mine"
+  run .dkbo/bin/dk-verify clean
+  [ "$status" -eq 0 ]; [ -f "$P/mine" ]
+  run .dkbo/bin/dk-verify setup
+  [ "$status" -eq 1 ]; [ -f "$P/mine" ]
+}
+
+@test "verify check：結波測試紅、員工起不來都算壞" {
+  .dkbo/bin/dk-verify setup >/dev/null
+  .dkbo/bin/dk-verify start "幫我驗收 dkbo" >/dev/null
+  "$P/.dkbo/bin/dk-queue" stop >/dev/null 2>&1 || true
+  s=$(cat "$DK_VERIFY_DIR/short"); fake_run "$s"
+  f="$P/.dkbo/tasks/2026-01-01-$s/process.md"
+  sed -i "s/wave-close 1 tests ok/wave-close 1 tests failed (bash check.sh)/; s/spawn $s-backend (claude M)/spawn $s-backend failed: pane wB:p10 kept for diagnosis/" "$f"
+  run .dkbo/bin/dk-verify check
+  [ "$status" -eq 1 ]
+  grep -q '^壞'$'\t''派員工' "$DK_VERIFY_DIR/check.txt"
+  grep -q '^壞'$'\t''結波' "$DK_VERIFY_DIR/check.txt"
+}
+
 @test "verify start：claude 起不來就 exit 3、把畫面交給人、不排佇列" {
   .dkbo/bin/dk-verify setup >/dev/null
   HERDR_STUB_FAIL="agent start" run .dkbo/bin/dk-verify start "幫我驗收 dkbo"
@@ -74,7 +101,7 @@ fake_run() { # SHORT
   [ ! -e "$P" ]; [ -f "$DK_VERIFY_DIR/evidence/queue.log" ]
   grep -q '^workspace close wC$' "$HERDR_STUB_LOG"
   local procs; procs=$(ps -eo args=)
-  [[ "$procs" != *"$P/.dkbo/bin/dk-"* ]]
+  refute_grep -E "^[^ ]*bash $P/\.dkbo/bin/dk-" <<< "$procs"
 }
 
 @test "verify check：沒開跑就指出壞在開跑；流程走完全部過" {
@@ -103,6 +130,19 @@ fake_run() { # SHORT
   [ "$status" -eq 1 ]
   grep -q '^壞'$'\t''主分支上的成果正確' "$DK_VERIFY_DIR/check.txt"
   grep -q '^注意'$'\t''process' "$DK_VERIFY_DIR/check.txt"
+}
+
+@test "verify check：只有審查員的派工與回報，不算派了員工、員工回報過" {
+  .dkbo/bin/dk-verify setup >/dev/null
+  .dkbo/bin/dk-verify start "幫我驗收 dkbo" >/dev/null
+  "$P/.dkbo/bin/dk-queue" stop >/dev/null 2>&1 || true
+  s=$(cat "$DK_VERIFY_DIR/short"); fake_run "$s"
+  d="$P/.dkbo/tasks/2026-01-01-$s"
+  sed -i "s/$s-backend/$s-reviewer-p1/" "$d/process.md" "$d/messages.log"
+  run .dkbo/bin/dk-verify check
+  [ "$status" -eq 1 ]
+  grep -q '^壞'$'\t''派員工' "$DK_VERIFY_DIR/check.txt"
+  grep -q '^壞'$'\t''員工回報完成' "$DK_VERIFY_DIR/check.txt"
 }
 
 @test "verify 技能：名稱、只在人叫時跑、指令與入口接線" {

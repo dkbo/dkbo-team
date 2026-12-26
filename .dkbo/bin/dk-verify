@@ -11,12 +11,20 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # 被驗的 dkbo：這支腳本所在的 .dkbo/
 V="${DK_VERIFY_DIR:-$HOME/.dkbo-verify}"
-P="$V/project"; D="$P/.dkbo"; MARK="$V/.dk-verify"
 
 usage() { echo '用法：dk-verify setup｜start "<人的原話>"｜wait [<分鐘>]｜check｜clean' >&2; exit 2; }
 [ -z "${DK_AGENT:-}" ] || dk_die "員工 pane（$DK_AGENT）不能跑 dk-verify"
 case "$V" in /*) ;; *) dk_die "DK_VERIFY_DIR 要是絕對路徑：$V";; esac
-case "$V/" in "$(dirname "$SRC")"/*) dk_die "DK_VERIFY_DIR 不能放在本專案裡面：$V";; esac
+# 正規化：多斜線會讓 ps 比對落空；symlink 與 . .. 會繞過「不能放在本專案裡」
+V=$(printf '%s' "$V" | tr -s /); V="${V%/}"
+case "$V/" in */./*|*/../*|/) dk_die "DK_VERIFY_DIR 不得含 . 或 ..：$V";; esac
+rest=""; while [ ! -d "$V" ]; do rest="/${V##*/}$rest"; V="${V%/*}"; V="${V:-/}"; done
+V="$(cd "$V" && pwd -P)$rest"
+case "$V/" in "$(cd "$(dirname "$SRC")" && pwd -P)"/*) dk_die "DK_VERIFY_DIR 不能放在本專案裡面：$V";; esac
+P="$V/project"; D="$P/.dkbo"
+MARK="$P/.git/dk-verify"   # 放在臨時專案裡：刪掉之後，同一路徑上別人的資料夾不會被當成自己的
+# 呼叫端若帶著這些（例如從 git hook 裡跑），git -C 會落到呼叫者的 repo
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 # 在臨時專案裡跑指令：繼承來的 DK_* 一律剝掉。common.sh 的變數多半是 ${DK_X:-預設}，
 # 留著就會打到呼叫者的真專案。
@@ -31,7 +39,9 @@ short() { cat "$V/short" 2>/dev/null || true; }
 need_setup() { [ -f "$MARK" ] && [ -d "$D" ] || dk_die "還沒有臨時專案：先 dk-verify setup"; }
 bg_pids() { # 臨時專案起的背景腳本（佇列執行器、守望）；只認命令列帶臨時專案 bin 路徑的
   # 比對字串走環境變數：放進 awk 的命令列，ps 就會認到 awk 自己
-  ps -eo pid=,args= | DK_VK="$D/bin/dk-" awk 'index($0, ENVIRON["DK_VK"]) { print $1 }'
+  # 只認「正在執行這支腳本」的行程：命令列只是提到這個路徑的（外層 shell、編輯器、tail）不算
+  ps -ww -eo pid=,args= | DK_VK="$D/bin/dk-" awk '{ pid = $1; sub(/^ *[0-9]+ +/, ""); sub(/^[^ ]*sh +/, "")
+    if (index($0, ENVIRON["DK_VK"]) == 1) print pid }'
 }
 
 cmd_setup() {
@@ -41,12 +51,12 @@ cmd_setup() {
     [ -f "$MARK" ] || dk_die "$P 已經存在，而且不是 dk-verify 建的；換一個 DK_VERIFY_DIR"
     rm -rf "${P:?}"
   fi
-  mkdir -p "$V"; : > "$MARK"; rm -f "$V/short" "$V/check.txt"
-  mkdir -p "$D"
+  mkdir -p "$V" "$D"; rm -f "$V/short" "$V/check.txt"
+  git -C "$P" init -q
+  : > "$MARK"
   # 與 README「手動安裝」同一組排除：任務紀錄、記憶與設定是來源專案的，不是新專案的
   tar -C "$SRC" --exclude=./tasks --exclude=./decisions.md --exclude=./PROJECT.md \
     --exclude=./settings.env --exclude=./settings.local.env --exclude=./.sessions -cf - . | tar -C "$D" -xf -
-  git -C "$P" init -q
   git -C "$P" symbolic-ref HEAD refs/heads/main
   git -C "$P" config user.name dkbo-verify
   git -C "$P" config user.email dkbo-verify@localhost
@@ -112,7 +122,10 @@ cmd_start() {
 這是 dkbo 流程驗收用的拋棄式專案。流程級別：中（人指定），不要改派雜務；1 波、1 位員工，審查照跑。
 EOF
   isolated .dkbo/bin/dk-queue add "$short" "打招呼腳本" --from "$V/request.md"
-  isolated env HERDR_ENV=1 HERDR_PANE_ID="$root" HERDR_WORKSPACE_ID="$ws" .dkbo/bin/dk-queue start "$words" --interval 15 --max-hours 2
+  if ! isolated env HERDR_ENV=1 HERDR_PANE_ID="$root" HERDR_WORKSPACE_ID="$ws" .dkbo/bin/dk-queue start "$words" --interval 15 --max-hours 2; then
+    isolated .dkbo/bin/dk-queue remove "$short" >/dev/null 2>&1 || true   # 不留著，重跑才不會一次跑兩題
+    dk_die "dk-queue start 失敗"
+  fi
   echo "$short" > "$V/short"
   echo "已開跑：任務 $short，workspace $ws。用 dk-verify wait 等結果。"
 }
@@ -152,12 +165,19 @@ row() { # 過｜壞｜注意 步驟 [說明]
   printf '%s\t%s%s\n' "$1" "$2" "${3:+ — $3}"
 }
 has_line() { [ -f "$1" ] && grep -Eq -- "$2" "$1"; }
+# 有沒有審查員以外的成員符合：審查員的 spawn 與 [DONE] 長得一樣，不能拿來當員工的
+has_member() {
+  [ -f "$1" ] || return 1
+  local hit; hit=$(grep -E -- "$2" "$1" | grep -Ev -- "$3" || true)
+  [ -n "$hit" ]
+}
 step() { # 步驟 檔 樣式
   if has_line "$2" "$3"; then row 過 "$1"; else row 壞 "$1" "紀錄裡沒有"; fi
 }
 report() {
   local s d="" p m n bad k
   s=$(short)
+  [ -z "$s" ] || isolated .dkbo/bin/dk-queue list >/dev/null 2>&1 || true   # 先對帳，佇列狀態才是新的
   # 安裝
   bad=""
   for k in "$D"/skills/*/; do
@@ -177,10 +197,11 @@ report() {
   step "自動過關卡①" "$p" ' gate1 approved$'
   step "切 worktree 並交棒執行領導" "$p" ' handoff run-leader '
   step "開波" "$p" ' wave-open 1( |$)'
-  step "派員工" "$p" " spawn $s-"
-  step "員工回報完成" "$m" '\[DONE\]'
+  if has_member "$p" " spawn $s-[^ ]+ \\(" " spawn $s-reviewer"; then row 過 "派員工"; else row 壞 "派員工" "紀錄裡沒有"; fi
+  if has_member "$m" "^[^ ]+ $s-[^ ]+ -> .*\[DONE\]" "^[^ ]+ $s-reviewer"; then row 過 "員工回報完成"
+  else row 壞 "員工回報完成" "紀錄裡沒有"; fi
   step "波審查有結論" "$p" ' review 1 verdict'
-  step "結波（含測試）" "$p" ' wave-close 1 '
+  step "結波（含測試）" "$p" ' wave-close 1 tests ok'
   step "結案合併" "$p" ' task-close merged [0-9a-f]+'
   # 成果用自己的斷言驗，不信任務自己說的
   if [ "$(cd "$P" && bash greet.sh 2>/dev/null || true)" = "hello, world" ] \
@@ -211,20 +232,30 @@ cmd_check() {
   [ "$rc" = 0 ]
 }
 
-cmd_clean() {
-  local ws pid i=0
-  [ $# -eq 0 ] || usage
-  [ -f "$MARK" ] || { echo "沒有要清的（$V 不是 dk-verify 建的或還沒建）"; return 0; }
-  [ ! -d "$D" ] || isolated .dkbo/bin/dk-queue stop >/dev/null 2>&1 || true
-  ws=$(ws_id)
-  if [ -n "$ws" ]; then
-    dk_require_herdr
-    herdr workspace close "$ws" >/dev/null 2>&1 || echo "dk-verify: workspace $ws 關不掉（可能已經不在）" >&2
-    rm -f "$V/ws"
+# 關掉自己開的 workspace。herdr 重啟後 id 可能換人用，標籤不是 dkbo-verify 的不關
+ws_label() { herdr workspace list 2>/dev/null | jq -r --arg w "$1" '.result.workspaces[]? | select(.workspace_id == $w) | .label' 2>/dev/null || true; }
+close_ws() {
+  local ws label
+  ws=$(ws_id); [ -n "$ws" ] || return 0
+  label=$(ws_label "$ws")
+  if [ -z "$label" ] || [ "$label" = dkbo-verify ]; then
+    if ! herdr workspace close "$ws" >/dev/null 2>&1; then
+      # 確定它不在了才忘掉 id：裡面的 AI 可能還在花額度
+      herdr workspace list >/dev/null 2>&1 && [ -z "$(ws_label "$ws")" ] \
+        || dk_die "workspace $ws 關不掉；處理後重跑 dk-verify clean（臨時專案還在）"
+    fi
   fi
+  rm -f "$V/ws"
+}
+cmd_clean() {
+  local pid i=0
+  [ $# -eq 0 ] || usage
+  if [ ! -f "$MARK" ] && [ ! -f "$V/ws" ]; then echo "沒有要清的（$P 不是 dk-verify 建的或還沒建）"; return 0; fi
+  [ ! -f "$MARK" ] || isolated .dkbo/bin/dk-queue stop >/dev/null 2>&1 || true
+  close_ws
   for pid in $(bg_pids); do kill "$pid" 2>/dev/null || true; done
   while [ -n "$(bg_pids)" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
-  if [ -d "$D" ]; then
+  if [ -f "$MARK" ]; then
     rm -rf "${V:?}/evidence"; mkdir -p "$V/evidence"
     cp -R "$D/tasks" "$V/evidence/tasks" 2>/dev/null || true
     cp "$D/.sessions/queue.log" "$V/evidence/" 2>/dev/null || true
