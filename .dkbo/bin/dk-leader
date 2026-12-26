@@ -149,6 +149,13 @@ if [ "$run" = 1 ]; then
     # 交棒當下每個 repo 都要是乾淨的 git 根（乾淨只看已追蹤檔）。dk-task-new 已經做過名字、
     # 主 repo、git 根三項；「乾淨」是這裡才驗的那一項 —— worktree 從 HEAD 切，此刻才算數。
     dk_repos_check
+    # PR 交付的專案先把收件分支的最新拉回工作分支，新任務才從最新的切。拉不到（沒網路、衝突、別人正在合併）
+    # 不擋開工；鎖最多等 30 秒。
+    if [ -n "$DK_PR_BASE" ] && ! dk_repos_multi; then
+      lw="${DK_MERGE_LOCK_WAIT:-30}"; [[ "$lw" =~ ^[0-9]+$ ]] && [ "$lw" -le 30 ] || lw=30
+      DK_MERGE_LOCK_WAIT="$lw" "$DK_ROOT/bin/dk-ship" sync >&2 </dev/null \
+        || echo "dk-leader: 警告：沒有拉回 $DK_PR_BASE 的最新（原因見上），照目前的工作分支開工" >&2
+    fi
     if [ "${DK_NO_WORKTREE:-}" = 1 ]; then
       # 多 repo 沒有「共同的當前分支」可以就地做，一定要 N 個 worktree（plan.md 決策⑥）。
       if dk_repos_multi; then dk_die "多 repo 模式（DK_REPOS 非空）不支援 DK_NO_WORKTREE：N 個 repo 沒有共同的當前分支，一定要各切一個 worktree"; fi
