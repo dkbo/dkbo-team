@@ -1,7 +1,0 @@
-- feat(review): 審查分級。新增 `dk-tier [N|--task]`，看 diff 判 `small`／`medium`／`heavy`，印等級、理由、行數、程式檔數、危險類別。行數只算程式的增＋刪，測試、文件、`changes/`、`.dkbo/tasks/` 不算；≤130 行且沒碰到危險類別是 small，碰到危險類別、>400 行或 >20 個程式檔是 heavy，其他是 medium。判不出來回非零，呼叫端當 heavy。`--raise medium|heavy "<理由>"` 只能往上調。規則只在 `.dkbo/lib/tier.sh` 一份
-- feat(review): `dk-review` 沒指定 `--tier` 就照等級派：small 1 位 M 檔，medium 照設定，heavy 2 位、切片分工不同（一位照驗收標準逐條核對，一位專找漏洞與會壞掉的情況）。指定了就照指定的；只有一波的任務維持 L 檔 high effort
-- feat(review): 審查之後只改了 `changes/*.md`、`README*`、`docs/` 的一般文件，`dk-wave-close` 改記 `review-docs`、列出檔名，`dk-task-close --auto` 不再退回。`SKILL.md`、角色、範本這類會影響 AI 的文件、測試、程式，以及混在一起的，照舊記 `review-drift` 退回
-- feat(chore): 程式雜務碰到危險類別時 `dk-chore-close` 不合併，pane、worktree、分支都留著，請人改開任務；人明講要放行才用 `--allow-risk "<人的原話>"`，類別與原話寫進雜務檔的關閉行與 INDEX
-- feat(metrics): `dk-metrics` 印每波的審查等級；`--all` 多一張「審查等級」表，按等級列任務數、審查抓到的 Important、審後才發現的問題，不到 20 個任務標「樣本不足」，舊任務列「未記錄」
-- 升級（審查分級）：settings 多一個鍵 `DK_RISK_PATHS`（專案自己的危險路徑，空白分隔的 glob，預設空）；沒加也能用，只靠通用的危險類別判斷
-- 測試：+44（56_tier 23、20_review 9、11_chore 6、41_metrics 3、25_docs_tier 3）

@@ -1,3 +1,0 @@
-- fix(run): 員工切片多一段「## 測試閘」，寫明交件前跑哪一條測試指令：brief 有這一段就逐字照抄，沒有就印這台生效的 `DK_TEST_CMD`（含 `settings.local.env` 覆寫，多 repo 逐 repo 一行）。以前切片沒帶，員工可能跑錯測試。
-- docs(cloud): 新增 Claude 雲端總管說明（.dkbo/CLOUD.md）
-- 測試：+19（18_wave_open 9、25_docs_cloudchief 10）

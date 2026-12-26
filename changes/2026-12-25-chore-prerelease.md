@@ -1,4 +1,0 @@
-- feat(release): 支援 `x.y.z-beta.N` 試用版：`tools/changelog-release` 收 beta 版號、只印說明不動檔，小檔留到正式版才合成；流程見 `changes/README.md`。
-- fix(ws): `dk-ws upgrade`、`check` 比版本時 beta 比同號正式版舊；以前會把裝了 beta 的產品當成已是最新，升不到正式版。
-- fix(test): 測試收尾不再殺歷史任務紀錄裡的 PID；以前同號的無關行程會被誤殺，CI 因此偶發 `Terminated`。
-- 測試：+6（36_fixture 1、01_common 1、42_changelog_release 3、48_ws 1）
