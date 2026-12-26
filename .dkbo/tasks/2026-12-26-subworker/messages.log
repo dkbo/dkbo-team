@@ -72,3 +72,4 @@
 2026-12-26T20:35 leader-subworker -> subworker-reviewer-b [TASK] 第 4 輪複看，範圍只有 dk-leader 一小段，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r4.md
 2026-12-26T20:36 subworker-reviewer-b -> leader-subworker [DONE] review 波 1 第 4 輪: Important 0 條，symlink 問題已修好；Minor 1 條可進 BACKLOG，見 state/reviewer-b.r4.report.md
 2026-12-26T20:36 leader-subworker [ACK]
+2026-12-26T22:06 subworker-qa -> leader-subworker [DONE] AC12 跑成，AC1–AC11 抽驗通過，無程式 bug。4 處文件／測試要照實測改（尚未驗證、TaskStop 未實測），見 state/qa.report.md 疑慮；部分項目只有單元測試，已標明

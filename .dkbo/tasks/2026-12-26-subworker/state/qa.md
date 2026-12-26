@@ -1,12 +1,7 @@
-status: working
+status: done
 wave: 2
-current: 前置：讀完規格，準備乾淨環境與小例子
+current: AC12 跑成；AC1–AC11 抽驗通過，沒有程式 bug
 touched: []
-todo:
-  - 小例子（claude -p 等背景子代理、權限詢問、SendMessage/TaskStop）
-  - 全流程真跑到 dk-task-close
-  - 核對紀錄、model、guard.log
-  - 派 codex 角色看擋下
-  - 抽驗 AC1–AC11
+todo: []
 report: state/qa.report.md
-notes: 證據放 $HOME/.dkbo-verify/evidence/；受測 commit 974a5f4
+notes: 驗證方式逐條在 report 的 AC 表；4 處文件／測試要改見「疑慮」；證據在 $HOME/.dkbo-verify/evidence/
