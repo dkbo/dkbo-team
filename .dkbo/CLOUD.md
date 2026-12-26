@@ -125,6 +125,7 @@ export HERDR_PANE_ID=<root pane id>
 export HERDR_WORKSPACE_ID=<workspace id>
 ```
 
+- Claude Code 每次執行指令都是新的 shell，變數不會留到下一次，所以這三行要跟後面的 `dk-*` 指令寫在同一次執行裡。（已驗證）
 - `dk-leader <短名> --run` 會另開一個 tab 起執行領導。（已驗證）
 - 領導與員工的訊息送不進雲端 session 本身，要自己看任務目錄的 `process.md` 與 `messages.log`。
 
