@@ -28,9 +28,20 @@ tools/changelog-release <版本> --tests <N> [--date YYYY-MM-DD] [--dry-run]
 |---|---|
 | PR 合進 `beta`、快速檢測綠 | 打 `vx.y.z-beta.N`、開 pre-release |
 | 在 Actions 對 `beta` 執行 `prepare-release` | 開 `release/x.y.z` 到 `master` 的 PR，版號、README、CHANGELOG 都改好 |
-| 發布 PR 合進 `master`、測試綠 | 打 `vx.y.z`、開 Release，再把 `master` 自動合回 `beta` |
+| 發布 PR 合進 `master`、測試綠（同一份內容已整套通過就不重跑） | 打 `vx.y.z`、開 Release，再把 `master` 自動合回 `beta` |
 
-- 完整測試只在往正式版的路上跑：`release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag。
+- 完整測試只在往正式版的路上跑，同一份內容（同一個 git tree）原則上只跑一次。要不要跳過由 `tools/ci-dedupe` 判斷，查不到、查詢失敗或有疑問都照跑：
+
+  | 在哪裡 | 跑不跑整套 |
+  |---|---|
+  | `release/*`、`hotfix/*` 分支（推送或手動執行） | 一定跑。`prepare-release` 開的 PR 不會自己觸發 CI，所以它會指名跑 `release/*` 那次 |
+  | `release/*`、`hotfix/*` 到 `master` 的 PR | 合併後的內容與分支相同，而且分支那次正在跑或已整套通過，就跳過；其他情況（含 fork、分支那次失敗或取消、`master` 比分支新）照跑 |
+  | 推送到 `master` | 同一份內容已整套通過就跳過，直接發布；否則照跑，綠了才發布 |
+  | `v*` tag、在 Actions 對分支手動執行 `ci`（含 `master`，`beta` 除外） | 一定跑 |
+
+- PR 因為「分支那次正在跑」而跳過時，PR 自己會先綠。合併前要看分支那次也綠；還沒跑完就合併，`master` 會重跑整套。
+- 整套通過的證明是那次 CI 每一份 `bats` 都有「整套 bats 跑完且全綠」這個步驟；精簡版和被跳過的沒有，不算數。同一份內容後來又有一次失敗（一樣新也算），先前的證明就作廢、照跑；失敗在前、之後綠了，仍可跳過。每一份跳過或照跑的理由（含那次的連結）印在 CI log。
+- `hotfix/*` 跑完 `prepare-release` 後，`release/*` 多了版號與 CHANGELOG，內容不同，所以兩個分支各跑一次整套。
 - 到 `beta` 的 PR 跑精簡版 `tests/run.sh --changed <base>`：固定的快速檢查，加上提到被改檔案的測試檔；動到 `tests/helpers.bash`、`tests/stub/`、`tests/run.sh` 就是整套。合進 `beta` 後只跑 shellcheck 與版本測試就出 pre-release。
 - 想先測整套：本機跑 `tests/run.sh`（結波與結案跑的是 `tests/run.sh --changed origin/beta`），或在 Actions 對開發分支手動執行 `ci`。
 - 本機怎麼交付：`settings.env` 設 `DK_PR_BASE="beta"`，在工作分支上做事，`dk-ship deliver "<原話>"` 開 PR 進 `beta`；`dk-ship auto-deliver on "<原話>"` 之後結案自動交付（見 `.dkbo/README.md` 的「PR 交付」）。
