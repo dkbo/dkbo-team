@@ -44,7 +44,6 @@
 - 雲端環境是 root、`rm` 前面有保護腳本，假設一般使用者或攤平 PATH 的測試會紅。
 - 切片不含 brief 的「做法」段，追加給成員的事要寫進「全域約束」或波次列（記 BACKLOG）。
 ## 時間
-shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
 任務 2026-12-26-hubagents
 | 階段 | 開始 | 結束 | 時長 | dev | 審查 |
 |---|---|---|---|---|---|
