@@ -32,3 +32,4 @@
 | 2026-12-26 | 雲端總管說明與派工測試指令 | task | done | merged 0be347b |
 | 2026-12-26 | CI 去重複 | task | done | merged 9d35f2d |
 | 2026-12-26 | 雲端・verify 技能 | task | done | PR 到 beta（claude/verify-skill） |
+| 2026-12-26 | 產品層改用 AGENTS.md | task | running | — |
