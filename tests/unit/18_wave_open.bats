@@ -166,3 +166,95 @@ multirepo_task() {
   b=$(grep -nF '編輯一律用上面的 worktree 路徑' "$d/briefs/backend.md" | cut -d: -f1)
   [ "$b" -eq $((a+1)) ]
 }
+
+# ── 切片的測試閘段 ──────────────────────────────────────────────────────────
+gate_of() { awk '$0=="## 測試閘"{s=1;next} s&&/^## /{exit} s' "$1"; }   # 切片 → 測試閘段內文
+set_setting() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.env"; }
+set_local() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.local.env"; }
+
+@test "gate AC1: brief 的測試閘段逐字進每位成員的切片（兩種標題）" {
+  set_setting DK_TEST_CMD from-settings
+  body=$'交件前跑 `tests/run.sh a` && echo ok\n- 欄內的 a\\|b & c'
+  flag=''
+  for head in '## 測試閘' '## 測試閘（人同意）'; do
+    fixture_brief "$d"; printf '\n%s\n%s\n' "$head" "$body" >> "$d/brief.md"
+    run dk-wave-open 1 $flag; [ "$status" -eq 0 ]; flag=--refresh
+    for m in backend qa; do
+      [ "$(gate_of "$d/briefs/$m.md")" = "$body" ]
+      refute_grep 'from-settings' "$d/briefs/$m.md"
+    done
+  done
+}
+
+@test "gate AC2: 沒有測試閘段就印生效的 DK_TEST_CMD" {
+  set_setting DK_TEST_CMD 'run-project-tests --all'
+  run dk-wave-open 1; [ "$status" -eq 0 ]
+  gate_of "$d/briefs/backend.md" | grep -qxF '    run-project-tests --all'
+  gate_of "$d/briefs/backend.md" | grep -qF 'DK_TEST_CMD'
+  refute_grep -F 'settings.local.env' "$d/briefs/backend.md"
+}
+
+@test "gate AC2: 測試閘段只有空白視同沒有" {
+  set_setting DK_TEST_CMD run-project-tests
+  printf '\n## 測試閘\n\n   \n\t\n' >> "$d/brief.md"
+  run dk-wave-open 1; [ "$status" -eq 0 ]
+  gate_of "$d/briefs/backend.md" | grep -qxF '    run-project-tests'
+}
+
+@test "gate AC2: settings.local.env 覆寫時印覆寫後的值並註明來源" {
+  set_setting DK_TEST_CMD run-project-tests
+  set_local DK_TEST_CMD run-local-tests
+  run dk-wave-open 1; [ "$status" -eq 0 ]
+  gate_of "$d/briefs/backend.md" | grep -qxF '    run-local-tests'
+  gate_of "$d/briefs/backend.md" | grep -qF '來自這台的 settings.local.env'
+  refute_grep 'run-project-tests' "$d/briefs/backend.md"
+}
+
+@test "gate AC3: 多 repo 逐 repo 一行，沒設的不退回主 repo，本機覆寫註明來源" {
+  multirepo_task   # api 在 settings.env 是 true，shared 沒設
+  set_setting DK_TEST_CMD main-tests
+  set_local DK_TEST_CMD_api local-api-tests
+  run dk-wave-open 1; [ "$status" -eq 0 ]
+  g=$(gate_of "$d/briefs/backend.md")
+  grep -qxF -- '- main（DK_TEST_CMD）：main-tests' <<<"$g"
+  grep -qxF -- '- api（DK_TEST_CMD_api，來自這台的 settings.local.env）：local-api-tests' <<<"$g"
+  grep -qxF -- '- shared（DK_TEST_CMD_shared）：沒有測試指令，結波不跑它的測試；改到它就自己跑相關測試，寫進 report 的「## 測試」' <<<"$g"
+}
+
+@test "gate AC4: 生效值是空字串時講清楚沒有測試指令、要自己跑" {
+  run dk-wave-open 1; [ "$status" -eq 0 ]   # 夾具的 DK_TEST_CMD 是空字串
+  g=$(gate_of "$d/briefs/backend.md")
+  grep -qF '沒有設定測試指令、結波不跑測試' <<<"$g"
+  grep -qF '寫進 report 的「## 測試」' <<<"$g"
+}
+
+@test "gate AC4: 有段、無段、空字串三種切片都沒有剩下的佔位符" {
+  printf '\n## 測試閘\n跑 t.sh\n' >> "$d/brief.md"
+  run dk-wave-open 1; [ "$status" -eq 0 ]
+  [ "$(grep -c '{{' "$d/briefs/backend.md")" -eq 0 ]
+  fixture_brief "$d"; set_setting DK_TEST_CMD t.sh
+  run dk-wave-open 1 --refresh; [ "$status" -eq 0 ]
+  [ "$(grep -c '{{' "$d/briefs/backend.md")" -eq 0 ]
+  set_setting DK_TEST_CMD ''
+  run dk-wave-open 1 --refresh; [ "$status" -eq 0 ]
+  gate_of "$d/briefs/backend.md" | grep -qF '沒有設定測試指令'
+  [ "$(grep -c '{{' "$d/briefs/backend.md")" -eq 0 ]
+}
+
+@test "gate AC5: --refresh 重產的切片反映改過的測試閘段" {
+  printf '\n## 測試閘\n舊指令\n' >> "$d/brief.md"
+  run dk-wave-open 1; [ "$status" -eq 0 ]
+  sed -i 's/^舊指令$/新指令/' "$d/brief.md"
+  run dk-wave-open 1 --refresh; [ "$status" -eq 0 ]
+  [ "$(gate_of "$d/briefs/backend.md")" = 新指令 ]
+  [ "$(gate_of "$d/briefs/qa.md")" = 新指令 ]
+}
+
+@test "gate AC6: brief 範本講得出測試閘段怎麼用，但預設不帶出一段" {
+  . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/brief.sh"
+  t="$DK_ROOT/templates/brief.md"
+  [ -z "$(dk_brief_section "$t" '## 測試閘')" ]
+  h=$(grep -F '## 測試閘' "$t")
+  grep -qF '逐字' <<<"$h"
+  grep -qF 'DK_TEST_CMD' <<<"$h"
+}

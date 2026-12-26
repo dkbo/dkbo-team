@@ -75,6 +75,28 @@ dk_brief_wave_upstream() { # BRIEF WAVE → 這一波裡 group=dev 的成員短�
   done
   return 0   # 最後一位不是 dev 時 `[ … ] && echo` 會讓函式回非零，呼叫端在 set -e 下整支退出
 }
+# 切片的「## 測試閘」內文。brief 有非空白的段就逐字用它；沒有就印這台生效的測試指令，也就是
+# dk-wave-close 結波時實際跑的那一條。需要先跑過 dk_settings（DK_TEST_CMD、DK_TEST_LOCAL）並 source repos.sh。
+dk__test_source() { # KEY → 這個鍵的值是本機設定換過的才印來源註記
+  case " ${DK_TEST_LOCAL:-} " in *" $1 "*) printf '%s' '，來自這台的 settings.local.env';; esac
+}
+dk_brief_test_gate() { # BRIEF REPO名... → 段的內文
+  local body name key cmd
+  body=$(dk_brief_section "$1" "## 測試閘"); shift
+  if [[ "$body" =~ [^[:space:]] ]]; then printf '%s\n' "$body"; return 0; fi
+  if dk_repos_multi; then
+    echo "交件前，改到哪個 repo 就在它的 worktree 跑它那一條："
+    for name in "$@"; do
+      key=$(dk_repo_test_key "$name"); cmd=$(dk_repo_test_cmd "$name")
+      [ -n "$cmd" ] || cmd="沒有測試指令，結波不跑它的測試；改到它就自己跑相關測試，寫進 report 的「## 測試」"
+      printf -- '- %s（%s%s）：%s\n' "$name" "$key" "$(dk__test_source "$key")" "$cmd"
+    done
+  elif [ -n "${DK_TEST_CMD:-}" ]; then
+    printf '交件前在 worktree 跑這一條（DK_TEST_CMD%s）：\n\n    %s\n' "$(dk__test_source DK_TEST_CMD)" "$DK_TEST_CMD"
+  else
+    printf '沒有設定測試指令、結波不跑測試（DK_TEST_CMD 是空的%s）。交件前自己跑跟改動相關的測試，指令與結果寫進 report 的「## 測試」。\n' "$(dk__test_source DK_TEST_CMD)"
+  fi
+}
 dk_member_role() { # MEMBER → "role alias" (alias may be empty). role = longest dash-prefix that has a role file.
   local role="$1" alias
   while [ ! -f "$DK_ROOT/roles/$role.md" ] && [[ "$role" == *-* ]]; do role="${role%-*}"; done
