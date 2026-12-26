@@ -2,7 +2,7 @@
 ## 做了什麼
 - `tools/ci-dedupe`（新）：判斷同一個 git tree 的整套 bats 跑過了沒，寫 `suite=skip|full` 到 `$GITHUB_OUTPUT`，理由印在 log，永遠 exit 0。只在「push 到 master」與「本倉 release/*、hotfix/* 到 master 的 PR」查詢，其他一律 full、不呼叫 gh。每次呼叫 gh 都包 `timeout`：15 秒 × 最多 6 次 = 90 秒。
 - `ci.yml`：test job 加 `actions: read`、判斷步驟（`id: dedupe`，`continue-on-error`、`timeout-minutes: 2`）、整套步驟加上「不是明確 skip 才跑」、記號步驟「整套 bats 跑完且全綠」；shellcheck 清單加新腳本。
-- 測試：57（新，19 條）、54（+3 條）、37（清單與步驟抽取）。
+- 測試：57（新，21 條）、54（+3 條）、37（清單與步驟抽取）。
 - 文件：`changes/README.md`、小檔；README.md 與 README.en.md 各改 shellcheck 清單與 CI 說明一行（依 process.md 12:59 的裁決）。
 
 ### 改到的既有斷言（新舊對照）
@@ -28,15 +28,26 @@
 | b Minor 3 | `master` 那列沒寫是推送 | 改成「推送到 `master`」，手動執行那列註明含 `master` |
 
 b Minor 1 依裁決不修。
+
+### 第二次返工（a 複看的新 Minor）
+根因：失敗紀錄用「repo 等於本倉」一次篩掉不相關的，缺 `head_repository` 的也一起被當成別的 repo 略過，結果是 skip。
+改法：先篩 ci.yml 的 `push`／`workflow_dispatch`，再檢查 `head_repository.full_name` 是字串，不是就照跑，最後才比 repo。PR 的 run 在檢查之前就濾掉，所以 fork 刪掉後的 null 不影響。57 加兩條，小檔改成 +24。
 ## 測試
-- 測試閘（brief 那一條原樣）：exit 0，326 條 ok（返工後重跑）、0 條 not ok；9 條 skip 都是既有的「小檔已在出版時合成」，37 沒有被 skip。
+- 測試閘（brief 那一條原樣）：exit 0，328 條 ok（第二次返工後重跑）、0 條 not ok；9 條 skip 都是既有的「小檔已在出版時合成」，37 沒有被 skip。
 - `shellcheck tools/ci-dedupe`：零警告。
 - `git diff bbdb447 -- .github/workflows/publish.yml .github/workflows/prepare-release.yml`：空；`tests/run.sh`、`tests/helpers.bash`、`tests/stub/` 也零差異。
 - 改壞檢查：在 /tmp 的複本把腳本與 ci.yml 各改壞一處，共 15 種（拿掉 tree、repo、workflow、event、conclusion、status、記號、分支、sha、fork 等條件），每一種都有測試變紅。第一輪「拿掉 status」沒有紅，補一條反例後變紅。
 - 真實 API 唯讀試跑過，GitHub Actions 上真的跳過仍未驗證：用 0.23.0 的 master commit f36e348 跑腳本（返工後重跑，含失敗紀錄的查詢），輸出 full，理由是同 tree 有成功紀錄但沒有記號，符合預期。
 - 整套 `tests/run.sh` 沒有跑，照 brief 只跑測試閘。
 ### 紅
-返工：
+第二次返工：
+```
+$ tests/run.sh tests/unit/57_ci_dedupe.bats          # 先加測試，腳本還沒改
+not ok 9 失敗紀錄（push、workflow_dispatch）看不出是哪個 repo → 照跑（head_repository = null 時輸出 suite=skip）
+```
+另一條（PR 的 null 不影響）是防改過頭，舊腳本本來就過；把「先篩 push／dispatch」拿掉，它會變紅。
+
+第一次返工：
 ```
 $ tests/run.sh tests/unit/57_ci_dedupe.bats          # 先改測試，腳本還是舊的
 not ok 6 證據作廢：同一個 tree 有一樣新或更新的失敗 → 照跑…
@@ -59,8 +70,8 @@ not ok 5 README.md 與 README.en.md 的 shellcheck 清單與 sc_targets 同一�
 57 的紅是因為腳本不存在；54 是事後補取的。
 ### 綠
 ```
-$ tests/run.sh tests/unit/57_ci_dedupe.bats          # 返工後
-ok 1 … ok 19
+$ tests/run.sh tests/unit/57_ci_dedupe.bats          # 第二次返工後
+ok 1 … ok 21
 $ tests/run.sh tests/unit/54_shard.bats
 ok 1 … ok 13
 $ tests/run.sh tests/unit/37_shellcheck.bats

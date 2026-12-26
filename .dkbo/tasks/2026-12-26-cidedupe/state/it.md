@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: review 波 1 的意見修完，測試閘 exit 0
+current: 複看的新 Minor 修完，測試閘 exit 0
 touched:
   - .github/workflows/ci.yml
   - tools/ci-dedupe

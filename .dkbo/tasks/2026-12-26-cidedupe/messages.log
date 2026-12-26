@@ -24,3 +24,6 @@
 2026-12-26T13:19 cidedupe-reviewer-a -> leader-cidedupe [DONE] review 波 1 複看: Important 0 條，上一輪 Important 1 與 Minor 1–3 都修好，新 Minor 1 條，見 report 開頭
 2026-12-26T13:20 leader-cidedupe [ACK]
 2026-12-26T13:20 leader-cidedupe -> cidedupe-it [BUG] 修 reviewer-a.report.md 複看段的新 Minor，做法照 process.md 最後的「修法細節」（只查 push／dispatch 的 run，PR 的 null 不算）。57 加兩條，跑測試閘，更新小檔測試數與 report，回 [FIXED]。
+2026-12-26T13:22 cidedupe-it -> leader-cidedupe [FIXED] a 複看的新 Minor 修好，57 加兩條，測試閘 exit 0。根因：缺 head_repository 的失敗紀錄被當成別的 repo 略過；現在先篩 push／dispatch 再查欄位，缺了就照跑，PR 的 null 不影響。見 state/it.report.md 第二次返工段
+2026-12-26T13:22 leader-cidedupe [ACK]
+2026-12-26T13:22 leader-cidedupe -> cidedupe-reviewer-a [TASK] 複看 waves/1.diff（已重打包）：只看你的新 Minor 是否修好、有沒有新問題；做法見 process.md「修法細節」。結果補在 report 開頭，回 [DONE]。
