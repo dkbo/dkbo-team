@@ -59,3 +59,6 @@
 | 2026-12-26 | verify 實跑 | 結案時填的 `report.md`「時間」段可能混進 `shell-init: error retrieving current directory: getcwd…`（`dk-task-close` 的 `fill_timeline` 把 stderr 一起收；本倉 boss 任務的 report 也有） | 只收 stdout，或先 `cd` 到主樹再呼叫 `dk-timeline` |
 | 2026-12-26 | verify 實跑 | 全新安裝的專案，任務記憶 commit 帶進 `.blocked/`（含 `panes.lock`）與 `.panes` 這些執行期檔（`install.sh` 的 `.gitignore` 沒列） | 確認是否有東西需要它們進版控；沒有就加進 `install.sh` 的忽略清單 |
 | 2026-12-26 | verify 實跑 | 雲端從 Claude session 裡起 `herdr server`，pane 繼承 `CLAUDE_CODE_SESSION_ID` 等變數，多個員工的逐字紀錄寫進同一個檔；對 `/clear` 恢復與 context 量測的影響未驗 | `CLOUD.md` 起 server 那一步先用 `env -u` 拿掉，實測後寫進去 |
+| 2026-12-26 | hubagents 整枝評議 Minor 3、7 | `dk-ws check` 只看產品資料夾與 `$DK_WS`：更上層的 `CLAUDE.md`（總目錄 `~/ws` 時的 `~/CLAUDE.md`）一樣擋住 `AGENTS.md` 卻印「沒有問題」（已重現）；`CLAUDE_CONFIG_DIR` 換掉的使用者層設定也沒認（Claude Code 端未實測） | 人要的話往上查到 `/`；`CLAUDE_CONFIG_DIR` 先實測再認 |
+| 2026-12-26 | hubagents qa 疑慮 | 沒有 `HOME` 又沒設 `DK_WS` 時，`dk-ws check` 以 `HOME: unbound variable` 中止（改動前就如此） | 印一行要人設 `DK_WS` 再退出 |
+| 2026-12-26 | hubagents 波 1（領導實跑） | `dk-wave-open` 的切片不含 brief 的「做法」與官方規則段，寫在「做法（給成員）」的話成員看不到（領導追加指示時踩到） | 切片帶上「做法」段，或範本註明要寫進全域約束 |

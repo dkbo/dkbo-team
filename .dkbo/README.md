@@ -18,7 +18,7 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 2. **不要 symlink 主樹的 `node_modules`** 省裝依賴的時間：任務分支改了 lockfile 時，worktree 會透過 symlink 拿到主樹當下的舊依賴而不是自己 lockfile 對應的版本；而且 symlink 出來的 `node_modules` 會變成全隊共用的執行環境，一個任務裝壞的套件會波及其他 worktree。鉤子失敗只警告不 rollback，log 在 `tasks/<t>/setup.<名>.log`。
 
 ## 產品資料夾與多倉
-一個產品由多個 repo 組成（前端、後端、相關服務）時，照固定的位置放：`~/ws/<產品>/<repo>`，根目錄可用環境變數 `DK_WS` 換（預設 `$HOME/ws`）。產品資料夾自己是一個小 git 倉（主 repo，`DK_REPOS` 裡叫 `hub=.`），只放 `.dkbo/`、`README.md` 與 `.gitignore`；底下的 repo 各自獨立、寫進 `.gitignore`。只有一個 repo 的產品也照放。產品本身就是程式 repo（`DK_REPOS` 空）的例外形態也認得：`list`、`check`、`upgrade` 照常，`add`、`remote` 不適用。
+一個產品由多個 repo 組成（前端、後端、相關服務）時，照固定的位置放：`~/ws/<產品>/<repo>`，根目錄可用環境變數 `DK_WS` 換（預設 `$HOME/ws`）。產品資料夾自己是一個小 git 倉（主 repo，`DK_REPOS` 裡叫 `hub=.`），只放 `.dkbo/`、`AGENTS.md`、`README.md` 與 `.gitignore`；底下的 repo 各自獨立、寫進 `.gitignore`。只有一個 repo 的產品也照放。產品本身就是程式 repo（`DK_REPOS` 空）的例外形態也認得：`list`、`check`、`upgrade` 照常，`add`、`remote` 不適用。
 
 ### `dk-ws`
 在任一個裝了 dkbo 的地方跑 `.dkbo/bin/dk-ws`；`init` 複製的、`upgrade` 更新用的，就是執行指令的那一份。所以要從乾淨的 dkbo 來源跑（例如剛 clone 下來的 dkbo 原始碼倉）：來源是一般安裝的專案時，它自訂或改過的角色會被當成發佈內容，帶進新產品與所有被更新的產品。
@@ -28,7 +28,7 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 | `dk-ws`、`dk-ws list` | 一個產品一列：名字、顯示名、dkbo 版本、repo 數、進行中任務、待決數、是否在跑佇列 |
 | `dk-ws init <產品> [--display "<顯示名>"]` | 建產品資料夾：把執行這支指令的 `.dkbo/` 的發佈內容複製過去（不含任務紀錄與設定）、跑 `install.sh`、做第一個 commit；產品名要合 `[a-z][a-z0-9-]{0,30}`；資料夾已存在就拒絕 |
 | `dk-ws add <產品> <來源> [--name <名>] [--move "<人的原話>"]` | 放一個 repo 進產品：來源是 URL、scp 寫法或本機 bare 倉就 `git clone`；是本機資料夾一定要 `--move`（用 `mv` 搬，未 commit、未追蹤、gitignore 的檔原樣保留） |
-| `dk-ws check [<產品>]` | 只讀檢查：`DK_REPOS` 對不上資料夾、repo 沒寫進 `.gitignore`、資料夾是 git 倉卻沒寫進 `DK_REPOS`、缺測試指令、主工作樹不乾淨或 detached、版本落後；有問題 exit 3（`hub` 缺 `DK_TEST_CMD` 不報，但 `hub` 有程式變更時 `--auto` 會因此退回） |
+| `dk-ws check [<產品>]` | 只讀檢查：`DK_REPOS` 對不上資料夾、repo 沒寫進 `.gitignore`、資料夾是 git 倉卻沒寫進 `DK_REPOS`、缺測試指令、主工作樹不乾淨或 detached、版本落後、多 repo 產品的產品資料夾或總目錄有擋住 `AGENTS.md` 的檔（見「入口檔」）；有問題 exit 3（`hub` 缺 `DK_TEST_CMD` 不報，但 `hub` 有程式變更時 `--auto` 會因此退回） |
 | `dk-ws upgrade [<產品>…] "<人的原話>"` | 更新產品的 dkbo，省略產品＝全部 |
 | `dk-ws remote <產品> "<人的原話>" [--repo <擁有者/名稱>]` | 用 `gh` 建私有紀錄倉（預設 `<登入帳號>/<產品>-dkbo`），確認是 private 才加成 `origin` 並推主分支 |
 
@@ -36,11 +36,26 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 
 - **要人的原話**：搬移（`--move`）、更新（`upgrade`）、建倉推送（`remote`）都只認人親口的一句話（規則同 `dk-pending grant`：單行、至少 4 個字、不收代號）；`upgrade` 最後一個參數長得像產品名也不收。
 - **員工不能寫**：員工 pane（`DK_AGENT` 非空）跑 `init`、`add`、`upgrade`、`remote` 一律 exit 2；`list`、`check` 只讀、不擋。
-- **絕不刪使用者的檔案**：目的地已存在就拒絕、不覆蓋。路徑含空白也拒絕（`DK_REPOS` 用空白分隔）。
+- **絕不刪使用者的檔案**：目的地已存在就拒絕、不覆蓋（唯一會移除的是內容只有 `@AGENTS.md` 的產品層 `CLAUDE.md`，見「入口檔」）。路徑含空白也拒絕（`DK_REPOS` 用空白分隔）。
 - repo 名省略時取來源的資料夾名或倉名；要合 `[a-z][a-z0-9_]{0,15}`（不能有 `-`）、不能是 `hub`、不能重複，不合就用 `--name` 指定。
 - `add` 的前置：產品沒有進行中的任務、佇列或雜務，主 repo 的 `settings.env` 與 `.gitignore` 沒有未 commit 的改動。`--move` 另要求來源是 git 倉根（不是符號連結、linked worktree 或 submodule）、不在別的產品底下、它自己的 dkbo 沒有任務／佇列／雜務在跑、沒有 agent 或程式還在它底下工作（問不到 herdr 就不搬；herdr 沒回報工作目錄的 agent 只提醒、請你自己確認）、同一檔案系統、沒有做到一半的 merge／rebase 之類；有 linked worktree 會 `git worktree repair`（要 git 2.30 以上）。搬完 HEAD、分支、`git status` 跟搬前不同就搬回去。來源裡已有 `.dkbo/` 只提醒、不動。加完照它印的鍵名補 `DK_TEST_CMD_<名>`（要裝依賴再補 `DK_SETUP_CMD_<名>`）。
 - `upgrade` 只換發佈內容；`tasks/`、`decisions.md`、`settings.env`、`PROJECT.md`、`.sessions/` 與自訂角色檔不動。只有角色檔改過才不換、列出來請你比對（找不到上次 `init`／`upgrade` 的基準也當成改過）；其餘發佈檔（`bin/`、`lib/`、`VERSION` 等）改過也照換，並列出來，舊版在 git；查不到基準時會印一行說明，再列出與新版不同而被換掉的檔。新版已移除的發佈檔：沒改過就刪、改過就留著並列出。有任務、佇列或雜務在跑的產品跳過；要換的檔有未 commit 的改動，或內容與新版不同而沒被 git 追蹤（含被 ignore，換了救不回），整個產品跳過；版本等於或新於來源的不降版。新版 `settings.env` 多出的鍵只列出、不代寫。某個產品更新失敗就還原它、續跑下一個，最後彙總（有失敗 exit 1）。
 - `remote` 推送失敗，排除後重跑同一個指令只會補推；已有指向別處的 `origin`、或主分支已經推過就拒絕。
+
+### 入口檔：多 repo 產品只用 `AGENTS.md`
+多 repo 產品（`DK_REPOS` 非空，只有 `hub=.` 也算）的產品資料夾只用 `AGENTS.md`：`dk-ws init`、`dk-ws upgrade`、手動重跑 `install.sh` 都不建 `CLAUDE.md`。Claude Code 只要在目前資料夾或任一上層看到 `CLAUDE.md`、`.claude/CLAUDE.md` 或 `CLAUDE.local.md`，預設就不讀 `AGENTS.md`（使用者層 `~/.claude/CLAUDE.md` 與管理者層的不算）；產品層放一個，底下只有 `AGENTS.md` 的 repo 就讀不到自己的規則。單 repo 專案照舊用 `CLAUDE.md`（`@AGENTS.md`）。
+
+- **舊產品升級**：產品層的 `CLAUDE.md` 是一般檔且只有 `@AGENTS.md` 就移除並印一行；已進版控而有未 commit 改動、git 查不到它的狀態、`settings.env` 有語法錯誤時都不刪、只提醒；手動跑 `install.sh` 移除的要自己 commit。有其他內容或是 symlink 的一個字都不動，印一行提醒：把內容併進 `AGENTS.md` 後自己刪掉它，或改下面的使用者層設定。`AGENTS.md` 本身是指向 `CLAUDE.md` 的 symlink 時，先把它換成一般檔再刪。
+- **檢查**：`dk-ws check` 對多 repo 產品列出產品資料夾與總目錄（`$DK_WS`）裡的上述三種檔；使用者層設定已是兩種都讀時不列。它只看這兩層：總目錄更上層的（例如總目錄是 `~/ws` 時的 `~/CLAUDE.md`）一樣會擋，但不會列；使用者層設定只認 `~/.claude/settings.json`，用 `CLAUDE_CONFIG_DIR` 換過設定資料夾的人就算設好了仍會被列。
+- **版本**：直接讀 `AGENTS.md` 要 Claude Code 2.1.277 以上；更舊的版本只讀 `CLAUDE.md`，任何設定都沒用，要升級。2.1.281 之前，部分環境（如 Bedrock、關閉遙測）仍讀不到。
+- **底下 repo 自帶 `CLAUDE.md`**（或 `.claude/CLAUDE.md`、`CLAUDE.local.md`）：在那裡開的 session 預設讀不到產品層的 `AGENTS.md`。dkbo 員工仍拿得到 dkbo 的規範（首段提示指名主樹的角色檔、`PROTOCOL.md`、`PROJECT.md`），但你自己寫在產品層 `AGENTS.md` 的規則他們一樣讀不到；要兩層都讀就用下面的設定。dkbo 不新增、不修改底下 repo 的這些檔。
+- **兩種都讀的設定**（兩層都要讀，或不能移除某個 `CLAUDE.md` 時）：寫在 `~/.claude/settings.json`（`--settings` 與管理者設定也認，專案層的忽略）。它不是頂層鍵，2.1.285 之前外掛 id 是 `agents-md@builtin`；已有 `pluginConfigs` 就併進去：
+
+```json
+{"pluginConfigs":{"cc-plugin-agents-md@builtin":{"options":{"instructionFiles":"claude-md-and-agents-md"}}}}
+```
+
+- **資料夾名有 `-`**：`DK_REPOS` 的名字不能有 `-`，資料夾名可以，例如 `web_admin=web-admin`。`dk-ws add` 的資料夾名就是 repo 名，這種要手動：把 repo 放進產品資料夾、在 `settings.env` 的 `DK_REPOS` 加 `web_admin=web-admin`、`.gitignore` 加 `/web-admin/`、補 `DK_TEST_CMD_web_admin`，commit 後跑 `dk-ws check`。
 
 ### 多倉任務的自動合併
 結案方式選了自動合併的多 repo 任務，一樣由 `dk-task-close --auto` 收，十個條件（見「日常使用」的「結案方式」）逐 repo 判，任一不成立就退回並寫明是哪個 repo。與單 repo 不同的地方：
@@ -117,7 +132,7 @@ leader
 
 ## 手動安裝（同一件事拆開）
 1. 複製 `.dkbo/` 到專案根目錄，但先拿掉 `tasks/`、`decisions.md`、`PROJECT.md`、`settings.env`、`.sessions/`：那是源碼倉 dkbo 自己的開發紀錄與設定，不是你專案的（與「更新 dkbo」的 rsync 排除同一組）。
-2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss`、`dkbo-verify` 八個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
+2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss`、`dkbo-verify` 八個 symlink；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；單 repo 專案在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過），多 repo（`DK_REPOS` 非空）不建也不追加，只有 `@AGENTS.md` 的舊 `CLAUDE.md` 會移除（見「產品資料夾與多倉」的「入口檔」）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
 3. `git add -A && git commit`。員工在 worktree 工作，只看得到已 commit 的檔案，這步不能省。
 4. 在 herdr 內的 Claude Code 執行 `/dkbo-init`：偵測已裝的 AI CLI、選主模型與第二三意見、改寫角色檔的 model/effort、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
 
@@ -126,7 +141,7 @@ leader
 .dkbo/bin/dk-whoami            # leader
 .dkbo/bin/dk-version           # dkbo 0.23.0
 ls -l .claude/skills .agents/skills | grep dkbo   # 十六個 symlink
-tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md
+tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo 產品沒有 `CLAUDE.md`，只看 AGENTS.md）
 ```
 
 ## 日常使用

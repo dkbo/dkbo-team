@@ -1,0 +1,5 @@
+- fix(ws): 多 repo 產品（`DK_REPOS` 非空）的產品資料夾只用 `AGENTS.md`，`dk-ws init`、`dk-ws upgrade`、`install.sh` 不再建 `CLAUDE.md`；有它時 Claude Code 不讀 `AGENTS.md`，底下 repo 自己的規則會讀不到。單 repo 專案不變。
+- feat(ws): `dk-ws check` 對多 repo 產品列出產品資料夾與總目錄裡擋住 `AGENTS.md` 的 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`。
+- docs(ws): 寫明版本需求、兩種都讀的使用者層設定、資料夾名有 `-` 時的手動加法（`web_admin=web-admin`）。
+- 升級（hubagents）：直接讀 `AGENTS.md` 需要 Claude Code 2.1.277 以上。`dk-ws upgrade` 會移除只有 `@AGENTS.md` 的產品層 `CLAUDE.md`；有其他內容的會提醒你自己併進 `AGENTS.md`。
+- 測試：+32（14_install 10、48_ws 16、25_docs_hubagents 6）

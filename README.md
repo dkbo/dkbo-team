@@ -84,7 +84,14 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 ~/ws/<產品>/<repo>/   各自獨立的 repo（前端、後端、相關服務），寫進主 repo 的 .gitignore
 ```
 
-`dk-ws init shop` 建產品、`dk-ws add shop <來源> --name web` 放 repo。跨 repo 的任務一樣可以選自動合併：全部預檢過、測試全綠才一起合（主 repo 最後），中途失敗停下問人、不自動退回。搬移既有資料夾、更新 dkbo、建遠端紀錄倉都要你親口一句話，`dk-ws` 不刪你的任何檔案。細節見 [.dkbo/README.md](.dkbo/README.md) 的「產品資料夾與多倉」。
+`dk-ws init shop` 建產品、`dk-ws add shop <來源> --name web` 放 repo。跨 repo 的任務一樣可以選自動合併：全部預檢過、測試全綠才一起合（主 repo 最後），中途失敗停下問人、不自動退回。搬移既有資料夾、更新 dkbo、建遠端紀錄倉都要你親口一句話，`dk-ws` 不刪你的檔案（唯一的例外見下段的 `CLAUDE.md`）。細節見 [.dkbo/README.md](.dkbo/README.md) 的「產品資料夾與多倉」。
+
+多 repo 產品（`DK_REPOS` 非空）的產品資料夾只用 `AGENTS.md`，不建 `CLAUDE.md`：Claude Code 在目前資料夾或上層看到 `CLAUDE.md`、`.claude/CLAUDE.md` 或 `CLAUDE.local.md`，預設就不讀 `AGENTS.md`。舊產品 `dk-ws upgrade` 時，只有 `@AGENTS.md` 的 `CLAUDE.md` 會移除，有其他內容的不動、只提醒。單 repo 專案不變。
+
+- 直接讀 `AGENTS.md` 要 Claude Code 2.1.277 以上，更舊的要升級；2.1.281 之前部分環境（如 Bedrock、關閉遙測）仍讀不到。
+- 底下 repo 自帶上述任一個檔時，在那裡開的 session 預設讀不到產品層的 `AGENTS.md`。dkbo 員工仍拿得到 dkbo 的規範檔（首段提示指名），但你自己寫在產品層 `AGENTS.md` 的規則他們一樣讀不到。
+- 要兩層都讀，或不能移除 `CLAUDE.md`：在 `~/.claude/settings.json` 設下面這段（專案層的忽略；2.1.285 之前外掛 id 是 `agents-md@builtin`）：`{"pluginConfigs":{"cc-plugin-agents-md@builtin":{"options":{"instructionFiles":"claude-md-and-agents-md"}}}}`
+- `DK_REPOS` 的名字不能有 `-`，資料夾名可以，例如 `web_admin=web-admin`；這種要手動加進 `DK_REPOS`、`.gitignore`（`/web-admin/`）並補 `DK_TEST_CMD_web_admin`。
 
 ## BOSS 層（一次管多個產品）
 
