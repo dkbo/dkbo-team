@@ -36,3 +36,13 @@
 2026-12-26T06:13 pane-close lanes-reviewer-p3
 2026-12-26T06:13 gate1 approved
 2026-12-26T06:13 finish wait
+2026-12-26T06:13 materialize repos main tab w1:t2
+2026-12-26T06:13 handoff run-leader pane w1:p3
+2026-12-26T06:14 wave-open 1 repo main base defbed5
+2026-12-26T06:14 wave-open 1 base defbed5 members backend-check(M) backend-gate(L) backend-docs(M)
+2026-12-26T06:14 spawn lanes-backend-check (claude M)
+2026-12-26T06:14 model 1 lanes-backend-check dev claude M sonnet/high
+2026-12-26T06:14 spawn lanes-backend-gate (claude L)
+2026-12-26T06:14 model 1 lanes-backend-gate dev claude L opus/medium
+2026-12-26T06:14 spawn lanes-backend-docs (claude M)
+2026-12-26T06:14 model 1 lanes-backend-docs dev claude M sonnet/high
