@@ -1,6 +1,6 @@
 # 產品層改用 AGENTS.md 結案
-結果：merged | abandoned   分支：dk/hubagents   波數：1
-摘要：（由 dk-task-close 填入，不要手填）
+結果：merged f4fdf8b   分支：dk/hubagents   波數：1
+摘要：merged f4fdf8b・自主裁定 7 條・遺留 8 條
 ## 完成
 - 多 repo 產品的產品資料夾只建 `AGENTS.md`；`dk-ws init`、`dk-ws upgrade`、手動重跑 `install.sh` 都不建 `CLAUDE.md`。
 - 既有產品升級時移除只有 `@AGENTS.md` 的 `CLAUDE.md` 並印一行；有其他內容、symlink、有未 commit 改動、git 查不到狀態、`settings.env` 有語法錯誤時都不刪，只提醒。
@@ -44,10 +44,11 @@
 - 雲端環境是 root、`rm` 前面有保護腳本，假設一般使用者或攤平 PATH 的測試會紅。
 - 切片不含 brief 的「做法」段，追加給成員的事要寫進「全域約束」或波次列（記 BACKLOG）。
 ## 時間
+shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or directory
 任務 2026-12-26-hubagents
 | 階段 | 開始 | 結束 | 時長 | dev | 審查 |
 |---|---|---|---|---|---|
-| 任務 | 2026-12-26T15:26 | 2026-12-26T17:49 | 143m（進行中） | — | — |
+| 任務 | 2026-12-26T15:26 | 2026-12-26T17:49 | 143m | — | — |
 | 計畫 | 2026-12-26T15:26 | 2026-12-26T15:32 | 6m | — | — |
 | 波 1 | 2026-12-26T15:33 | 2026-12-26T17:48 | 135m | 29m | 56m |
-| 結案 | 2026-12-26T17:48 | — | — | — | — |
+| 結案 | 2026-12-26T17:48 | 2026-12-26T17:49 | 1m | — | — |

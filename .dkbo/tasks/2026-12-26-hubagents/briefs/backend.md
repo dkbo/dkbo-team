@@ -1,5 +1,5 @@
 # 產品層改用 AGENTS.md — 給 backend 的切片（波 1）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-hubagents/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-26-hubagents/brief.md。
 
 ## 目標
 多 repo 產品的產品資料夾只留 AGENTS.md，讓 Claude Code 在底下的 repo 同時讀得到產品層與 repo 自己的規則；
@@ -23,7 +23,7 @@
 | 1 | 實作 | backend | AC1–AC9：先寫會紅的測試再實作、文件、changes 小檔 | M | 相關測試檔與 shellcheck 過 | 預設 |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/hubagents
+<專案根>/.worktrees/hubagents
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權

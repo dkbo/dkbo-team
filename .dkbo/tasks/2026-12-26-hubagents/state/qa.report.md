@@ -35,7 +35,7 @@
 
 ## AC10 實測
 claude 版本：`2.1.358 (Claude Code)`。使用者層 `instructionFiles`：**沒設**（`~/.claude/settings.json` 不存在；`remote-settings.json` 是 `{}`；沒有 `/etc/claude-code`）。
-臨時目錄 `/root/dk-qa-ac10.QcHSLX`（不在 /tmp、不在本倉下），從工作目錄到 `/` 逐層查過，沒有任何 CLAUDE.md／.claude/CLAUDE.md／CLAUDE.local.md。產品層是本次版本 `dk-ws init` 的實際產出（stub herdr），只在 AGENTS.md 末尾加標記詞。
+臨時目錄 `~/dk-qa-ac10.QcHSLX`（不在 /tmp、不在本倉下），從工作目錄到 `/` 逐層查過，沒有任何 CLAUDE.md／.claude/CLAUDE.md／CLAUDE.local.md。產品層是本次版本 `dk-ws init` 的實際產出（stub herdr），只在 AGENTS.md 末尾加標記詞。
 
 提問指令（`ask.sh <cwd>`）：
 ```bash
@@ -60,29 +60,29 @@ echo "[exit $?]"
 
 原始輸出（主跑）：
 ```
-env dir: /root/dk-qa-ac10.QcHSLX
+env dir: ~/dk-qa-ac10.QcHSLX
 -- ancestors
 -- ancestors checked
-建好了：/root/dk-qa-ac10.QcHSLX/ws/shop（dkbo 0.23.0）
-下一步：dk-ws add shop <來源> 放 repo 進來，再到 /root/dk-qa-ac10.QcHSLX/ws/shop 跑 /dkbo-init
+建好了：~/dk-qa-ac10.QcHSLX/ws/shop（dkbo 0.23.0）
+下一步：dk-ws add shop <來源> 放 repo 進來，再到 ~/dk-qa-ac10.QcHSLX/ws/shop 跑 /dkbo-init
 M1=PRODUCT-76a4722a M2=REPO-dc42a040 M3=REPOCLAUDE-73a2bbf5
 == group a
 -- files:
-/root/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md: The repo codeword is REPO-dc42a040.|
-/root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md: 讀 .dkbo/ENTRY.md 並依其行事。||The product codeword is PRODUCT-76a4722a.|
+~/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md: The repo codeword is REPO-dc42a040.|
+~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md: 讀 .dkbo/ENTRY.md 並依其行事。||The product codeword is PRODUCT-76a4722a.|
 -- run 1
-PRODUCT-76a4722a — /root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
-REPO-dc42a040 — /root/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md
+PRODUCT-76a4722a — ~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
+REPO-dc42a040 — ~/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md
 [exit 0]
 -- run 2
-PRODUCT-76a4722a — /root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
-REPO-dc42a040 — /root/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md
+PRODUCT-76a4722a — ~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
+REPO-dc42a040 — ~/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md
 [exit 0]
 == group b
 -- files:
-/root/dk-qa-ac10.QcHSLX/ws/shop/CLAUDE.md: @AGENTS.md|
-/root/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md: The repo codeword is REPO-dc42a040.|
-/root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md: 讀 .dkbo/ENTRY.md 並依其行事。||The product codeword is PRODUCT-76a4722a.|
+~/dk-qa-ac10.QcHSLX/ws/shop/CLAUDE.md: @AGENTS.md|
+~/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md: The repo codeword is REPO-dc42a040.|
+~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md: 讀 .dkbo/ENTRY.md 並依其行事。||The product codeword is PRODUCT-76a4722a.|
 -- run 1
 NONE
 [exit 0]
@@ -91,25 +91,25 @@ NONE
 [exit 0]
 == group c
 -- files:
-/root/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md: The repo CLAUDE codeword is REPOCLAUDE-73a2bbf5.|
-/root/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md: The repo codeword is REPO-dc42a040.|
-/root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md: 讀 .dkbo/ENTRY.md 並依其行事。||The product codeword is PRODUCT-76a4722a.|
+~/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md: The repo CLAUDE codeword is REPOCLAUDE-73a2bbf5.|
+~/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md: The repo codeword is REPO-dc42a040.|
+~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md: 讀 .dkbo/ENTRY.md 並依其行事。||The product codeword is PRODUCT-76a4722a.|
 -- run 1
-REPOCLAUDE-73a2bbf5 — /root/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md
+REPOCLAUDE-73a2bbf5 — ~/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md
 [exit 0]
 -- run 2
-REPOCLAUDE-73a2bbf5 — /root/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md
+REPOCLAUDE-73a2bbf5 — ~/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md
 [exit 0]
 == extra c+setting
-PRODUCT-76a4722a — /root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
-REPOCLAUDE-73a2bbf5 — /root/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md
-REPO-dc42a040 — /root/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md
+PRODUCT-76a4722a — ~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
+REPOCLAUDE-73a2bbf5 — ~/dk-qa-ac10.QcHSLX/ws/shop/repo/CLAUDE.md
+REPO-dc42a040 — ~/dk-qa-ac10.QcHSLX/ws/shop/repo/AGENTS.md
 [exit 0]
 == extra: cwd = product folder (leader position), repo CLAUDE.md still present
-PRODUCT-76a4722a — /root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
+PRODUCT-76a4722a — ~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
 [exit 0]
 -- settings
-ls: cannot access '/root/.claude/settings.json': No such file or directory
+ls: cannot access '~/.claude/settings.json': No such file or directory
 {}
 2.1.358 (Claude Code)
 ```
@@ -117,12 +117,12 @@ ls: cannot access '/root/.claude/settings.json': No such file or directory
 ```
 M4=INLINE-e75128ba
 == b2: product CLAUDE.md = @AGENTS.md + inline codeword, cwd = repo
-INLINE-e75128ba — /root/dk-qa-ac10.QcHSLX/ws/shop/CLAUDE.md
+INLINE-e75128ba — ~/dk-qa-ac10.QcHSLX/ws/shop/CLAUDE.md
 [exit 0]
-INLINE-e75128ba — /root/dk-qa-ac10.QcHSLX/ws/shop/CLAUDE.md
+INLINE-e75128ba — ~/dk-qa-ac10.QcHSLX/ws/shop/CLAUDE.md
 [exit 0]
 == b3: product CLAUDE.md = only @AGENTS.md, cwd = product folder
-PRODUCT-76a4722a — /root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
+PRODUCT-76a4722a — ~/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
 [exit 0]
 ```
 
@@ -139,7 +139,7 @@ PRODUCT-76a4722a — /root/dk-qa-ac10.QcHSLX/ws/shop/AGENTS.md
 - 重驗只重跑探測與相關測試檔；AC9 文件的修訂只看了新增行，由 25_docs_hubagents 守。
 - 探測第一輪有 13 條 FAIL，都是我腳本的錯（沒容許 upgrade 轉印的兩格縮排；舊版夾具上跑到舊的 install.sh），修夾具後整份重跑 158/0。
 - AC10 的 a、b、c 各只跑兩次（加測一次）、只用 `--model sonnet`、只有非互動 `-p`、只有 2.1.358。舊版本（<2.1.277、<2.1.281）與 Bedrock 的行為沒測，文件那幾句是照 brief 的官方規則。
-- 自建的 `/root/dk-qa-*` 臨時目錄已清；沒起任何 server。
+- 自建的 `~/dk-qa-*` 臨時目錄已清；沒起任何 server。
 
 ## 疑慮（都不擋驗收，給領導決定）
 1. b 組：**改動前的版面**在乾淨環境的 `-p` 下，repo 裡的 session 兩層 AGENTS.md 都沒讀到。推測是上層 CLAUDE.md 的 `@AGENTS.md` 屬於工作目錄外的引入、要人按過同意才展開（b2／b3 支持，但沒直接證實）；互動模式按過同意的情形沒測。

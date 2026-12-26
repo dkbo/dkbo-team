@@ -67,3 +67,4 @@
 2026-12-26T17:48 wave 1 耗時 135m（dev 29m、審查 56m）
 2026-12-26T17:48 commit d9f1205 wave 1
 2026-12-26T17:49 review task skipped: 單波，波 1 審查即整枝評議
+2026-12-26T17:49 task-close merged f4fdf8b
