@@ -1,9 +1,7 @@
-status: working
+status: done
 wave: 1
-current: 讀 brief 與差異包
+current: 波 1 審查完成，Important 0、Minor 3
 touched: []
-todo:
-  - 找漏洞與會壞掉的情況
-  - 寫 report、送 DONE
+todo: []
 report: state/reviewer-b.report.md
-notes: 只讀審查
+notes: 兩條 Minor 是 brief 允許的取捨（PR 因分支正在跑而先綠、舊的成功證據仍算數），一條是文件用詞。曾在共用 worktree 誤跑 git add -N 與 git reset -q，無殘留，見 report。
