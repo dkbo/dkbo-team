@@ -2,7 +2,8 @@
 # dk-brief-review [--kinds "k1 k2 k3"] [--tier M|L] — 開工前的計畫審查：派 1–3 位隔離 reviewer
 # 讀 request.md + brief.md 出意見。與 dk-brief-check 同一層：那一支驗形狀，這一支看內容。
 # dk-brief-review --recheck [--kinds <k>] [--tier M|L] [--over-cap "<人的原話>"] — 收斂迴圈的下一輪：
-# 請上一輪的同一批 reviewer 整份重讀（pane 在就送 [TASK]，pane 不在才派同 kind 的替補）。
+# 請上一輪的同一批 reviewer 再看一次（pane 在就送 [TASK]，pane 不在才派同 kind 的替補）。
+# 有流程級別的任務，第 2 個有效輪只複查改過的地方（條件見 narrow_ok），其餘一律整份重讀。
 # 不帶 --recheck 而最後一輪還沒裁定＝輪內補派。輪、必改數、走勢的算法在 lib/review.sh 的 dk_brief_*。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"
@@ -36,6 +37,13 @@ rounds=$(dk_brief_rounds "$dir")
 read -r nvalid lmust _ <<< "$(printf '%s\n' "$rounds" | dk_brief_tally)"
 converged=0; { [ "$nvalid" = 0 ] || [ "$lmust" = 0 ]; } && converged=1
 
+level=""; has_level=0
+if level=$(dk_brief_level "$dir/brief.md"); then has_level=1; fi
+
+snapshot() { # ROUND — 存下這一輪 reviewer 讀的 brief；已有這一輪的 round 行就不動（輪內補派、送到一半）
+  dk_brief_events "$dir" | awk -v n="$1" '$2 == "round" && $4 + 0 == n { f = 1 } END { exit !f }' \
+    || cp "$dir/brief.md" "$(dk_brief_snap "$dir" "$1")"
+}
 count() { echo $#; }
 pool_check() { # NEED — dk_review_aliases 的「池用完」訊息教人記 skipped 收掉這一輪，計畫審查不適用：先自己算
   local used=" " tok al left=0 msg
@@ -49,6 +57,38 @@ pool_check() { # NEED — dk_review_aliases 的「池用完」訊息教人記 sk
     msg="$msg；真的不審就記 dk-process \"brief-review skipped: <理由>\"，不做就 dk-task-close --abandon"
   fi
   dk_die "$msg"
+}
+add_level_note() { # FILE — 第 1 輪與窄版切片插一句流程級別的審法（插在「## 報告寫到」之前；範本不加占位符，沒有級別行時逐字不變）
+  local note
+  note="流程級別（brief 標頭的 \`級別：\`）這份標的是 \`$level\`：預計會改到 \`dk-tier\` 的危險類別（$DK_ROOT/lib/tier.sh）或 \`settings.env\` 的 \`DK_RISK_PATHS\`、牽涉時序、安全閘、合併或範圍大，卻標 \`中\` 算必改，標 \`中（人指定）\` 只寫進 Minor 提醒風險；檢查方法寫不出過或不過的分界也算必改。"
+  NOTE="$note" awk '!f && index($0, "## 報告寫到 ") == 1 { print ENVIRON["NOTE"]; print ""; f = 1 } { print } END { exit !f }' "$1" > "$1.tmp" \
+    || dk_die "計畫審查範本找不到「## 報告寫到」，插不進流程級別那一句"
+  mv "$1.tmp" "$1"
+}
+narrow_round() { # → 恰好 1 個有效輪時印它的輪號，否則印空
+  printf '%s\n' "$rounds" | awk 'NF && $2 != "skip" { v++; n = $1 } END { if (v == 1) print n }'
+}
+narrow_ok() { # ALIAS — 這位續看的人可以只複查改過的地方嗎
+  local last
+  [ "$has_level" = 1 ] && ! dk_brief_queued "$dir" "$DK_SHORT" || return 1
+  last=$(narrow_round); [ -n "$last" ] || return 1
+  [ -n "$(dk_brief_conclusion "$(dk_brief_report "$dir" "$last" "$1")")" ] && [ -f "$(dk_brief_snap "$dir" "$last")" ]
+}
+render_narrow() { # ALIAS ROUND → briefs/reviewer-<別名>.r<N>.md（只複查改過的地方）
+  local a="$1" n="$2" last diff rc=0 prev="" x f out
+  last=$(narrow_round)
+  diff=$(diff -u --label "brief（第 $last 輪）" --label "brief（現在）" "$(dk_brief_snap "$dir" "$last")" "$dir/brief.md") || rc=$?
+  [ "$rc" -le 1 ] || dk_die "比不出第 $last 輪到現在的 brief 差異（diff exit $rc）"
+  for x in $(dk_brief_members "$dir" | awk -v n="$last" '$1 == n { $1 = ""; print }'); do
+    f=$(dk_brief_report "$dir" "$last" "$x"); [ ! -f "$f" ] || prev="$prev${prev:+$'\n'}   - $f"
+  done
+  out="$dir/briefs/reviewer-$a.r$n.md"
+  # dk_render 依序逐鍵取代：DIFF 一定放最後，diff 裡的 {{…}} 才不會又被換掉
+  dk_render "$DK_ROOT/templates/brief-reviewer-diff.md" "DISPLAY=$DK_DISPLAY" "ROUND=$n" "LAST=$last" "REQUEST=$req" \
+    "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "PREV=$prev" "REPORT=$(dk_brief_report "$dir" "$n" "$a")" \
+    "DIFF=${diff:-（brief 沒有改動）}" > "$out"
+  add_level_note "$out"   # 審完才改標中的話，這一輪是唯一看得到的人
+  printf '%s' "$out"
 }
 render_recheck() { # ALIAS ROUND → briefs/reviewer-<別名>.r<N>.md（複看切片；前幾輪全體 reviewer 存在的報告逐一列出）
   local a="$1" n="$2" prev="" rn rals x f out
@@ -70,6 +110,7 @@ spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的�
     if [ "$n" = 1 ]; then
       dk_render "$DK_ROOT/templates/brief-reviewer-plan.md" "DISPLAY=$DK_DISPLAY" "REQUEST=$req" \
         "BRIEF=$dir/brief.md" "CONSTRAINTS=$constraints" "REPORT=$dir/state/reviewer-$a.report.md" > "$dir/briefs/reviewer-$a.md"
+      [ "$has_level" = 0 ] || add_level_note "$dir/briefs/reviewer-$a.md"
     else
       cp "$(render_recheck "$a" "$n")" "$dir/briefs/reviewer-$a.md"
     fi
@@ -104,6 +145,7 @@ if [ "$recheck" = 0 ]; then
   # shellcheck disable=SC2086  # split kinds on purpose
   pool_check "$(count $use)"
   aliases=$(dk_review_aliases "$pool" "$use" brief-review)
+  snapshot "$n"
   new=$(spawn_new "$use" "$aliases" "$n")
   [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
   dk_process "brief-review round $n${members}$new"
@@ -129,11 +171,12 @@ fi
 m=$((n + 1))
 [ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 送派全失敗也保留：人的決定已經做了
 
+snapshot "$m"
 sent=""; failed=""; need=""; errf=$(mktemp); trap 'rm -f "$errf"' EXIT
 for a in $members; do
   agent="$DK_SHORT-reviewer-$a"
   if awk -v n="$agent" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then
-    slice=$(render_recheck "$a" "$m")
+    if narrow_ok "$a"; then slice=$(render_narrow "$a" "$m"); else slice=$(render_recheck "$a" "$m"); fi
     # 前景送才拿得到回傳碼（領導對 .panes 成員的 [TASK] 預設背景送、恆回 0）。dk-msg 送達時重新武裝守望的逾時。
     # 內文寫任務目錄內的相對路徑：絕對路徑在深的專案裡會撞 dk-msg 的 200 字上限，被誤判成送不出
     if DK_MSG_BG=1 "$DK_ROOT/bin/dk-msg" "$agent" "[TASK] 第 $m 輪複看，見 ${slice#"$dir"/}" 2>"$errf"; then sent="$sent $a"

@@ -96,6 +96,7 @@ r ~ /^task-close (merged|in-tree|abandoned)([ :]|$)/ {
   next
 }
 r ~ /^brief-review / { br = 1; next }
+r ~ /^level (中|大)(（人指定）)?$/ { flow = substr(r, 7); next }
 END {
   printf "blocked\t%d\nselfclr\t%d\nlimit\t%d\ntdown\t%d\ntwork\t%d\ntwave\t%d\nidle\t%d\nwatch\t%d\nherdr\t%d\n", \
     blocked, selfclr, limit, tdown, twork, twave, idle, watch, herdr
@@ -108,7 +109,7 @@ END {
   for (i = 1; i <= nf; i++) printf "fix\t%d\n", fixord[i]
   for (i = 1; i <= nr; i++) printf "reason\t%s\n", reasons[i]
   for (i = 1; i <= nt; i++) tl = tl (i > 1 ? "、" : "") (tord[i] == "task" ? "整枝評議 " : "波 " tord[i] " ") tv[tord[i]]
-  printf "late\t%d\nlevel\t%s\ntiers\t%s\n", late, tlv, tl
+  printf "late\t%d\nlevel\t%s\ntiers\t%s\nflow\t%s\n", late, tlv, tl, flow
 }'
 
 # 任務資料夾 → 全域變數 S_*。has=0 表示沒有 process.md（各欄印 —）。
@@ -116,7 +117,7 @@ scan() {
   local dir="$1" k v ml="$1/messages.log" gl="$1/guard.log"
   S_has=0; S_blocked=0; S_selfclr=0; S_limit=0; S_tdown=0; S_twork=0; S_twave=0; S_idle=0; S_watch=0; S_herdr=0
   S_auto=0; S_fin=""; S_status=""; S_mclean=0; S_br=0; S_tvc=0; S_timp=-1; S_tsk=0
-  S_late=0; S_level=""; S_tiers=""
+  S_late=0; S_level=""; S_tiers=""; S_flow=""
   S_waves=""; S_fix=""; S_reasons=""; S_undeliv=0; S_guard="—"; S_guardpat=""
   [ -f "$dir/process.md" ] || return 0
   S_has=1
@@ -125,7 +126,7 @@ scan() {
       wave) S_waves="$S_waves$v"$'\n';;
       fix) S_fix="${S_fix:+$S_fix,}$v";;
       reason) S_reasons="$S_reasons$v"$'\n';;
-      blocked|selfclr|limit|tdown|twork|twave|idle|watch|herdr|auto|fin|status|mclean|br|tvc|timp|tsk|late|level|tiers)
+      blocked|selfclr|limit|tdown|twork|twave|idle|watch|herdr|auto|fin|status|mclean|br|tvc|timp|tsk|late|level|tiers|flow)
         printf -v "S_$k" '%s' "$v";;
     esac
   done < <(LC_ALL=C awk "$scan_awk" "$dir/process.md")
@@ -371,6 +372,7 @@ one() {
     printf '%s\n' "$P_rounds" | while IFS= read -r s; do [ -z "$s" ] || echo "- $s"; done
     echo "必改數走勢：$(dash "$P_trend")"
   fi
+  [ -z "$S_flow" ] || echo "流程級別：$S_flow"
 
   echo; echo "## 波審查"
   echo "| 波 | 審查輪 | Important | drift | 測試紅 | 略過 |"; echo "|---|---|---|---|---|---|"
@@ -410,6 +412,15 @@ tier_table() {
       for (i = 1; i <= k; i++) printf "| %s | %d | %d | %d | %s |\n", o[i], n[o[i]], imp[o[i]], late[o[i]], (n[o[i]] < min ? "樣本不足" : "") }'
 }
 
+# stdin＝每個任務一行「<中|大|未分級> <有效輪數|0|—>」→ 各流程級別的任務數與有效輪平均（沒有有效輪的不進平均）
+flow_lines() {
+  LC_ALL=C awk '
+    { n[$1]++; if ($2 + 0 > 0) { s[$1] += $2; c[$1]++ } }
+    END { split("中 大 未分級", o, " ")
+      for (i = 1; i <= 3; i++) { k = o[i]
+        printf "流程級別 %s：%d 個任務，計畫審查有效輪平均 %s\n", k, n[k], (c[k] ? sprintf("%.1f", s[k] / c[k]) : "—") } }'
+}
+
 split_reasons() { # stdin 每行一條 auto-declined 原文 → 依「；」切開，一個原因一行（去前後空白、丟空的）
   LC_ALL=C awk '{ n = split($0, a, "；"); for (i = 1; i <= n; i++) { t = a[i]; gsub(/^[ \t]+|[ \t]+$/, "", t); if (t != "") print t } }'
 }
@@ -428,7 +439,7 @@ all() {
   # 加總用的累計
   local g_blocked=0 g_selfclr=0 g_limit=0 g_tdown=0 g_twork=0 g_twave=0 g_idle=0 g_watch=0 g_herdr=0
   local g_undeliv=0 g_guard=0 g_guard_seen=0 g_choice=0 g_merged=0 g_imp=0 g_fix=0 g_noplan=0
-  local g_reasons="" g_rounds="" g_seats="" g_timp=0 g_tiers=""
+  local g_reasons="" g_rounds="" g_seats="" g_timp=0 g_tiers="" g_flows="" g_has_flow=0
   echo "| 專案 | 任務 | 狀態 | 結案方式 | 任務時長 | 計畫時長 | 波數 | 卡審批 | 審批自解 | guard 擋下 | 額度 | 逾時 | 送不到 | 守望死 | herdr 降級 | 計畫審查輪 | 必改走勢 | 波審查輪 | Important | 修復波 | drift | 測試紅 | 自主裁定 | 自動合併 |"
   echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
   for root in "${roots[@]}"; do
@@ -444,7 +455,7 @@ all() {
       scan "$d"
       if [ "$S_has" = 0 ]; then
         printf '| %s | %s |' "$proj" "$name"; for _ in $(seq 22); do printf ' — |'; done; echo
-        g_noplan=$((g_noplan + 1))
+        g_noplan=$((g_noplan + 1)); g_flows="${g_flows}未分級 —"$'\n'
         continue
       fi
       plan_scan "$d"; wave_sum; seat_scan "$d"
@@ -467,6 +478,8 @@ all() {
       [ "$S_timp" -lt 0 ] || g_timp=$((g_timp + S_timp))
       case "$S_status" in merged|in-tree)
         g_tiers="$g_tiers${S_level:-未記錄} $W_imp $((S_late + (S_timp > 0 ? S_timp : 0)))"$'\n';; esac
+      [ -z "$S_flow" ] || g_has_flow=1
+      a="${S_flow%（人指定）}"; g_flows="$g_flows${a:-未分級} $P_valid"$'\n'
       case "$P_valid" in —|0) g_noplan=$((g_noplan + 1));; *) g_rounds="$g_rounds$P_valid"$'\n';; esac
     done
   done
@@ -492,6 +505,7 @@ all() {
     printf '%s' "$g_rounds" | sort -n | uniq -c | awk '{ print $2 " 輪：" $1 " 個任務" }'
   fi
   echo "無計畫審查：$g_noplan 個任務"
+  [ "$g_has_flow" = 0 ] || printf '%s' "$g_flows" | flow_lines
   echo "波審查 Important 總數：$g_imp"
   echo "修復波總數：$g_fix"
 

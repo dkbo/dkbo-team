@@ -48,3 +48,11 @@
 | 2026-12-26 | prflow 波 1 Minor | `56_deliver.bats` 的「鎖最多等 30 秒」只查腳本裡有沒有 30 這個數字，上限改壞也不會紅（reviewer 讀碼） | 改成斷言實際傳給 `sync` 的等鎖上限 |
 | 2026-12-26 | prflow 波 1 Minor | 「交付停下」的待決項沒收掉時，同類再停只寫 log 不通知；之後交付成功也不會自動收掉（backend-docs 對照實作，領導讀碼確認） | 交付成功時收掉同類題；同類但原因不同時更新題目並通知 |
 | 2026-12-26 | prflow 波 1 Minor | `dk-ship sync` 合併紀錄檔衝突的瞬間，若另一個腳本剛好寫 INDEX，那次寫入可能被蓋掉（backend-ship 推論，未實測） | INDEX 的寫入端也拿同一把鎖 |
+| 2026-12-26 | lanes 波 1 Minor | `中` 的任務第 1 輪必改 0 之後再加第 2 波或難度 L，`dk-task-new --gate1` 不跑 `dk-brief-check`，照樣放行並凍結 `level 中`（reviewer 實測；舊行為也不跑） | 有 `級別：` 行時 `--gate1` 一律跑一次 `dk-brief-check` |
+| 2026-12-26 | lanes 波 1 Minor | 標頭誤寫成半形 `級別:中` 會被當成舊 brief，級別與檢查方法全部不查、不提醒（reviewer 實測） | `dk-brief-check` 看到半形冒號就 WARN |
+| 2026-12-26 | lanes 波 1 Minor | 驗收標準內文剛好出現「檢查：」就算有寫檢查方法（reviewer 實測） | 只認契約的 `（檢查：…）` 寫法 |
+| 2026-12-26 | lanes 波 1 Minor | `dk-brief-review` 派工後、記 `round` 前被中斷，改過 brief 再跑會覆寫第 1 輪快照，第 2 輪的 diff 少一段（reviewer 刪掉 round 行模擬重現） | 有 `spawned` 而沒有 `round` 時另存一份或提醒 |
+| 2026-12-26 | lanes 波 1 Minor | 大改中之後，第 2 輪拿整份重讀切片的人（替補等）沒被要求看「標中對不對」，審完就能收尾（reviewer 用測試替身實測） | `render_recheck` 在有 `級別：` 行時也插那一句 |
+| 2026-12-26 | lanes 波 1 Minor | 題目先被 `dk-queue remove`、之後才跑 `dk-task-new`，`.task.env` 不會留佇列記號，被當成人開的任務（reviewer 用測試替身實測；需求檔也沒了，機會小） | `--from` 指向佇列需求檔路徑時也留記號 |
+| 2026-12-26 | lanes 波 1 Minor | `brief-review settled` 的交代只寫 `…` 仍算有交代（reviewer 實測） | 去掉標點後是空的就不算 |
+| 2026-12-26 | lanes 波 1 疑慮 | `dk-wave-open` 的切片沒收 brief 的「## 測試閘」段，成員因此誤跑 `--changed`，整波多花約 35 分鐘（實際發生） | 切片帶上測試閘段，或直接印這台生效的 `DK_TEST_CMD` |
