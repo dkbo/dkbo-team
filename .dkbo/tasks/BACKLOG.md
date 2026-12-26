@@ -37,3 +37,14 @@
 | 2026-12-25 | donelatch 波 1 Minor | `dk-spawn`、`dk-wave-close` 不清 `<agent>.late`，同名重派的 reviewer 又掛掉時會少熔斷一次；領導仍收得到 `[TIMEOUT]`（reviewer 模擬實測） | 關 pane 與派工時一併刪 `.late` |
 | 2026-12-25 | donelatch 波 1 Minor | `dk-msg` 的 `round_answered` 清 `.late` 那一行沒有測試守著（reviewer 拿掉後測試仍綠） | 補一條：回覆後再逾時不走「未熔斷」 |
 | 2026-12-25 | donelatch 波 1 Minor | `dk-watch` 推完「全員完成」用 `marker_add` 記 `delivered`，這個競態沒有測試守著（reviewer 改回 `>>` 後測試仍綠；現在的程式實測是對的） | 補一條：通知領導的當下標記被刪，不得憑空造出 `delivered` |
+| 2026-12-26 | prflow 波 1 Minor | `dk-ship sync`：主樹有已 staged 的紀錄且要真合併時 exit 3，誤說「會被覆蓋」（reviewer 實測） | 訊息補一句「或已 staged」 |
+| 2026-12-26 | prflow 波 1 Minor | `dk-ship` 的 `fragment_check` 沒查進 `beta` 的 PR 不得改 `.dkbo/VERSION`、`CHANGELOG.md`，註解卻寫規矩同 `tools/pr-policy`；改到時等 CI 才紅（reviewer 讀碼） | 改準註解，或補查這一條 |
+| 2026-12-26 | prflow 波 1 Minor | `56_deliver.bats` 有幾處管線接 `grep -q`，違反約束字面；bats 沒開 pipefail 不會誤紅，既有測試也有 82 處（reviewer 讀碼） | 與既有的一起改寫，或把約束寫明只管腳本 |
+| 2026-12-26 | prflow 波 1 Minor | `merge_index`：兩邊各自加了一模一樣的 INDEX 列，合完變兩列（reviewer 實測；AC2 字面是撞鍵兩列都留） | 整列完全相同時只留一列 |
+| 2026-12-26 | prflow 波 1 Minor | 兩台主機都派過雜務時，`tasks/_chores/messages.log` 兩邊都在檔尾加行，`dk-ship sync` 會衝突停下（reviewer 實測）；這台與雲端並行時會反覆遇到 | 比照 BACKLOG、`decisions.md`，兩邊都只加行時自動合 |
+| 2026-12-26 | prflow 波 1 Minor | 交付的 CI 紅時，`dk-ship` 狀態列只寫 `dk-ship ci <sha>`，沒提已建的待決項（reviewer 讀碼） | 交付的那種補「見 dk-pending」 |
+| 2026-12-26 | prflow 波 1 Minor | `dk-leader --run` 開工前的 `sync` 只限等鎖 30 秒，`git fetch` 沒有時限，網路半通時會卡到 TCP 逾時（reviewer 讀碼） | 給 fetch 加時限，逾時照樣只警告 |
+| 2026-12-26 | prflow 波 1 Minor | 交付監看途中人換了工作分支，通知仍寫舊分支名（reviewer 讀碼） | 通知用實際更新的那條分支 |
+| 2026-12-26 | prflow 波 1 Minor | `56_deliver.bats` 的「鎖最多等 30 秒」只查腳本裡有沒有 30 這個數字，上限改壞也不會紅（reviewer 讀碼） | 改成斷言實際傳給 `sync` 的等鎖上限 |
+| 2026-12-26 | prflow 波 1 Minor | 「交付停下」的待決項沒收掉時，同類再停只寫 log 不通知；之後交付成功也不會自動收掉（backend-docs 對照實作，領導讀碼確認） | 交付成功時收掉同類題；同類但原因不同時更新題目並通知 |
+| 2026-12-26 | prflow 波 1 Minor | `dk-ship sync` 合併紀錄檔衝突的瞬間，若另一個腳本剛好寫 INDEX，那次寫入可能被蓋掉（backend-ship 推論，未實測） | INDEX 的寫入端也拿同一把鎖 |
