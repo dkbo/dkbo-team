@@ -940,3 +940,203 @@ cm() { echo "$DK_ROOT/.sessions/chores.blocked"; }   # 檔頭的 cmark 在載入
   dk-watch --chores --once
   grep -q '^agent prompt leader-login \[BLOCKED\] from dk-watch: chore-frontend-1 卡在審批$' "$HERDR_STUB_LOG"
 }
+
+# --- donelatch：員工真的交件後，領導一定收得到通知；返工後再交一次就再通知一次 -------------
+# 三個實際事故：shipci 波 1（推過之後自己改回 working 再交，不再推）、clearchore 波 1（排隊的退回訊息
+# 晚到，剛寫好的 done 被當成上一輪的）、wsrepo 波 1（同因，reviewer 被誤報逾時並熔斷 kind）。
+
+pushes() { grep -c '^agent prompt leader-login \[DONE\] from dk-watch: wave 1 dev 全員完成' "$HERDR_STUB_LOG" || true; }
+dev_state() { # SNAME STATUS [NOTE] — 一份 dk-msg 收得下的 dev state
+  echo x > "$d/state/$1.report.md"
+  printf 'status: %s\ntouched: []\nreport: state/%s.report.md\nnotes: %s\n' "$2" "$1" "${3:-}" > "$d/state/$1.md"
+}
+both_done() { dev_state backend "done" 首交; dev_state frontend "done" 首交; }
+from() { local a="$1"; shift; DK_AGENT="$a" dk-msg "$@"; }
+hold() { # AGENT — 對 AGENT 的 agent wait 要等 open 檔出現才放行（最多 10 秒）；其他對象不受影響
+  mkdir -p "$BATS_TEST_TMPDIR/gate"
+  cat > "$BATS_TEST_TMPDIR/gate/herdr" <<SH
+#!/usr/bin/env bash
+if [ "\$1 \$2 \$3" = "agent wait $1" ]; then
+  : > "$BATS_TEST_TMPDIR/waiting"
+  for _ in \$(seq 1 100); do [ -f "$BATS_TEST_TMPDIR/open" ] && break; sleep 0.1; done
+fi
+exec "$REPO_ROOT/tests/stub/herdr" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/gate/herdr"; export PATH="$BATS_TEST_TMPDIR/gate:$PATH"
+}
+until_ok() { local _; for _ in $(seq 1 50); do "$@" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
+release() { : > "$BATS_TEST_TMPDIR/open"; }
+landed() { until_ok grep -q "leader-login -> $1 \\[$2\\]" "$d/messages.log"; }   # AGENT TYPE
+age_row() { sed -i "s/^\\($1 [^ ]*\\) [0-9]*/\\1 $old/" "$d/.panes"; }            # 指派是 25 分鐘前的事
+no_kind_down() { grep -q '^DK_KIND_DOWN=""$' "$d/.task.env" && [ ! -f "$DK_ROOT/.sessions/kinds-down" ]; }
+
+@test "donelatch AC1: 推過之後 dev 改回 working（守望跑過一輪）再 done → 再推恰好一則" {
+  dev_wave; both_done
+  dk-watch --once; [ "$(pushes)" -eq 1 ]
+  dev_state backend working; dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 1 ]
+  [ -f "$d/.blocked/wave-1.frontend.done" ]   # 夥伴的完成認定不動
+  dev_state backend "done" 首交               # 一字不差地改回來也算
+  dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 2 ]
+}
+@test "donelatch AC1: 聚合還沒送達時改回 working，那一則作廢不補送；再交才推一則" {
+  dev_wave; both_done
+  HERDR_STUB_FAIL="agent wait" dk-watch --once
+  [ "$(pushes)" -eq 0 ]; [ -f "$d/.blocked/wave-1.devdone" ]
+  dev_state frontend working; dk-watch --once
+  [ "$(pushes)" -eq 0 ]; [ ! -f "$d/.blocked/wave-1.devdone" ]
+  dev_state frontend "done" 重交; dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 1 ]
+}
+@test "donelatch AC1 端到端（shipci 波 1）：領導的訊息排隊中 dev 自己返工，送達後再交 → 再推一則" {
+  dev_wave; both_done; dk-watch --once; [ "$(pushes)" -eq 1 ]
+  hold login-backend
+  dk-msg login-backend "[DECISION] 錯誤碼照 brief" >/dev/null
+  until_ok test -f "$BATS_TEST_TMPDIR/waiting"
+  dev_state backend working; dk-watch --once
+  release; landed login-backend DECISION
+  dev_state backend "done" 首交; from login-backend leader "[DONE] 補好了"
+  dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 2 ]
+}
+
+@test "donelatch AC2: 兩輪守望之間改掉又改回 done 並重送 [DONE] → 再推恰好一則" {
+  dev_wave; both_done; dk-watch --once; [ "$(pushes)" -eq 1 ]
+  dev_state backend working; dev_state backend "done" 第二次
+  from login-backend leader "[DONE] 補好了"
+  dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 2 ]
+}
+@test "donelatch AC2 反向: 內容與推送當時相同的 [DONE] 晚到不重推；只改 state 沒送 [DONE] 也不重推" {
+  dev_wave; both_done; dk-watch --once; [ "$(pushes)" -eq 1 ]
+  from login-backend leader "[DONE] 第一則晚到"
+  dk-watch --once; [ "$(pushes)" -eq 1 ]
+  dev_state backend "done" 只補了一句筆記
+  dk-watch --once; dk-watch --once; [ "$(pushes)" -eq 1 ]
+}
+@test "donelatch AC2 反向: 送了 [DONE] 之後、聚合之前又改 state，不會每輪重推" {
+  dev_wave; both_done; from login-backend leader "[DONE] 好了"
+  dev_state backend "done" 送出後又補一句
+  dk-watch --once; dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 1 ]
+}
+@test "donelatch AC2 反向: 舊版留下的 devdone（沒有 state= 行）照舊不重推、不報錯" {
+  dev_wave; both_done; mkdir -p "$d/.blocked"
+  printf 'notified\nat=1\ndelivered\n' > "$d/.blocked/wave-1.devdone"
+  from login-backend leader "[DONE] 好了"
+  run dk-watch --once; [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(pushes)" -eq 0 ]
+}
+
+late_to_dev() { # TYPE — clearchore 波 1 的順序：退回排隊 → dev 寫好 done → 才送達；之後過了 25 分鐘
+  dev_wave; dev_state backend working; dev_state frontend "done"
+  hold login-backend
+  dk-msg login-backend "[$1] 錯誤碼沒對齊" >/dev/null
+  until_ok test -f "$BATS_TEST_TMPDIR/waiting"
+  dev_state backend "done" 做完了
+  release; landed login-backend "$1"
+  age_row login-backend; list_agent login-backend idle; neutral_screen
+}
+@test "donelatch AC3 端到端（clearchore 波 1）：排隊的 [BUG] 晚到，送達後回 [DONE]、state 一字未改 → 推恰好一則、不報閒置" {
+  late_to_dev BUG
+  from login-backend leader "[DONE] 已對齊"
+  dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 1 ]; refute_grep '閒置' "$HERDR_STUB_LOG"
+}
+@test "donelatch AC3: 回的是 [FIXED] 也算，而且領導還在忙、還沒收到就算" {
+  late_to_dev TASK
+  rm -f "$BATS_TEST_TMPDIR/open" "$BATS_TEST_TMPDIR/waiting"; hold leader-login
+  from login-backend leader "[FIXED] 已對齊，根因是舊錯誤碼表" 3>&- &
+  until_ok test -f "$BATS_TEST_TMPDIR/waiting"
+  HERDR_STUB_FAIL="agent wait" PATH="${PATH#*:}" dk-watch --once   # 領導忙：這一輪送不到
+  [ -f "$d/.blocked/wave-1.devdone" ]; refute_grep ' idle login-backend' "$d/process.md"
+  release; wait
+  dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 1 ]; refute_grep '閒置' "$HERDR_STUB_LOG"
+}
+@test "donelatch AC3 反向: 送達後還沒回覆 → 不推，逾時照既有閒置提醒、不熔斷" {
+  late_to_dev TASK
+  dk-watch --once; dk-watch --once
+  [ "$(pushes)" -eq 0 ]
+  [ "$(grep -c "$(idle_msg login-backend 25)" "$HERDR_STUB_LOG")" -eq 1 ]
+  no_kind_down
+}
+@test "donelatch AC3 反向: 送達之前回的 [DONE] 不算這一輪的回覆" {
+  dev_wave; both_done; hold login-backend
+  dk-msg login-backend "[TASK] 再補一塊" >/dev/null
+  until_ok test -f "$BATS_TEST_TMPDIR/waiting"
+  from login-backend leader "[DONE] 上一件好了"
+  release; landed login-backend TASK
+  dk-watch --once
+  [ "$(pushes)" -eq 0 ]
+}
+@test "donelatch AC3 反向: state 不是 done 時送 [FIXED] 不算交件" {
+  dev_wave; both_done; dev_state backend working
+  DK_MSG_BG=1 dk-msg login-backend "[BUG] 錯誤碼沒對齊" >/dev/null
+  from login-backend leader "[FIXED] 好了"
+  dk-watch --once; [ "$(pushes)" -eq 0 ]
+}
+
+late_to_reviewer() { # wsrepo 波 1 的順序：[TASK] 排隊 → reviewer 寫好 done → 才送達；之後過了 25 分鐘
+  : > "$d/.panes"   # 只留 reviewer：額度畫面不該去判別人
+  neutral_screen; reviewer_row "$old"; printf 'status: working\n' > "$d/state/reviewer-b.md"
+  list_agent login-reviewer-b idle
+  hold login-reviewer-b
+  dk-msg login-reviewer-b "[TASK] 複看第二輪" >/dev/null
+  until_ok test -f "$BATS_TEST_TMPDIR/waiting"
+  printf 'status: done\n' > "$d/state/reviewer-b.md"
+  release; landed login-reviewer-b TASK
+  age_row login-reviewer-b
+}
+@test "donelatch AC4 端到端（wsrepo 波 1）：排隊的 [TASK] 晚到，reviewer 回了 [DONE] → 不報逾時、兩層都不熔斷" {
+  late_to_reviewer
+  from login-reviewer-b leader "[DONE] review 波 1: Important 0 條"
+  dk-watch --once; quota_screen; dk-watch --once   # 畫面殘留的額度字樣也不再判他
+  refute_grep 'TIMEOUT\|LIMIT' "$HERDR_STUB_LOG"
+  refute_grep ' timeout \| limit ' "$d/process.md"; no_kind_down
+}
+@test "donelatch AC4: 領導一直忙、[DONE] 還在等送達時就算已回覆，不報逾時、不熔斷" {
+  late_to_reviewer
+  rm -f "$BATS_TEST_TMPDIR/open" "$BATS_TEST_TMPDIR/waiting"; hold leader-login
+  from login-reviewer-b leader "[DONE] review 波 1: Important 0 條" 3>&- &
+  until_ok test -f "$BATS_TEST_TMPDIR/waiting"
+  refute_grep 'reviewer-b -> leader-login' "$d/messages.log"   # 真的還沒送達
+  HERDR_STUB_FAIL="agent wait" PATH="${PATH#*:}" dk-watch --once
+  refute_grep ' timeout ' "$d/process.md"; [ ! -f "$d/.blocked/login-reviewer-b.timeout" ]; no_kind_down
+  release; wait
+  dk-watch --once; refute_grep 'TIMEOUT' "$HERDR_STUB_LOG"; no_kind_down
+}
+
+late_msg='^agent prompt leader-login \[TIMEOUT\] from dk-watch: login-reviewer-b 逾時.*未熔斷，請核對最後一則指派有沒有處理'
+@test "donelatch AC5: done 寫在排隊之後、送達之前而一直沒回覆 → 推一則「未熔斷」的 [TIMEOUT]，送不到下一輪重試" {
+  late_to_reviewer
+  HERDR_STUB_FAIL="agent wait" dk-watch --once
+  refute_grep 'TIMEOUT' "$HERDR_STUB_LOG"
+  dk-watch --once; dk-watch --once
+  [ "$(grep -c "$late_msg" "$HERDR_STUB_LOG")" -eq 1 ]
+  [ "$(grep -c ' timeout login-reviewer-b' "$d/process.md")" -eq 1 ]
+  refute_grep 'kind codex down' "$d/process.md"; no_kind_down
+}
+@test "donelatch AC5: 那一則還沒送到、他先回覆了 → 不再補送" {
+  late_to_reviewer
+  HERDR_STUB_FAIL="agent wait" dk-watch --once
+  from login-reviewer-b leader "[DONE] review 波 1: Important 0 條"
+  dk-watch --once
+  refute_grep 'TIMEOUT' "$HERDR_STUB_LOG"
+}
+@test "donelatch AC5 反向: 同樣情況但畫面真的有額度字樣，[LIMIT] 照樣熔斷" {
+  late_to_reviewer; quota_screen
+  dk-watch --once
+  grep -q '^agent prompt leader-login \[LIMIT\] from dk-watch: login-reviewer-b' "$HERDR_STUB_LOG"
+  grep -q '^DK_KIND_DOWN="codex"$' "$d/.task.env"; [ -f "$DK_ROOT/.sessions/kinds-down" ]
+}
+@test "donelatch AC5 反向: 排隊當下就已經是同一份 done，送達後沒動靜 → 照舊逾時並熔斷" {
+  neutral_screen; reviewer_row "$old"; printf 'status: done\n' > "$d/state/reviewer-b.md"
+  list_agent login-reviewer-b idle
+  dk-msg login-reviewer-b "[TASK] 複看第二輪" >/dev/null; landed login-reviewer-b TASK
+  age_row login-reviewer-b
+  dk-watch --once
+  grep -q '^agent prompt leader-login \[TIMEOUT\] from dk-watch: login-reviewer-b 逾時$' "$HERDR_STUB_LOG"
+  grep -q '^DK_KIND_DOWN="codex"$' "$d/.task.env"
+}

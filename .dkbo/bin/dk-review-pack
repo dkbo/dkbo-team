@@ -47,7 +47,8 @@ while read -r rname _rroot rwt rbase; do
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     printf '%s\t%s\t%s\n' "$rname" "$f" "$(GIT_INDEX_FILE="$idx" git -C "$rwt" diff --cached -U10 "$b" -- "$f" | cksum | tr -d ' ')"
-  done <<< "$(GIT_INDEX_FILE="$idx" git -C "$rwt" -c core.quotePath=false diff --cached --name-only "$b")" >> "$sums"
+  # --no-renames：改名要同時列出舊路徑，否則把程式搬進 docs/ 看起來只動了文件
+  done <<< "$(GIT_INDEX_FILE="$idx" git -C "$rwt" -c core.quotePath=false diff --cached --no-renames --name-only "$b")" >> "$sums"
   [ "$sums_only" = 0 ] || continue
   {
     [ "$multi" = 0 ] || { echo "## repo $rname"; echo; }

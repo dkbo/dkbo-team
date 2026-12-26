@@ -249,6 +249,10 @@ X
   grep -q '| 同步四個文件位置 | chore | done |' "$DK_ROOT/tasks/INDEX.md"
   refute_grep -q '| chore | working |' "$DK_ROOT/tasks/INDEX.md"
 }
+@test "雜務首段提示沒被確認而員工閒著 → 自動補送一次" {
+  HERDR_STUB_FAIL_FIRST="agent prompt" run dk-chore frontend "fix"; [ "$status" -eq 0 ]
+  [ "$(grep -c '^agent prompt chore-frontend-1 ' "$HERDR_STUB_LOG")" = 2 ]
+}
 @test "chore --code keeps the live worker's worktree when the first prompt fails" {
   HERDR_STUB_FAIL="agent prompt" run dk-chore frontend "fix" --code
   [ "$status" -eq 1 ]; [[ "$output" == *"first prompt"* ]]
@@ -1121,4 +1125,43 @@ assert_api_untouched() {
   [[ "$output" == *"git -C $REPO_API branch -D chore/fix"* ]]
   [[ "$output" != *"$REPO_SHARED"* ]]
   [ -d "$wt" ]
+}
+@test "hostlocal: 程式雜務合併前不認本機換過的測試指令" {
+  code_chore; set_cmd DK_TEST_CMD false; echo 'DK_TEST_CMD="true"' > "$DK_ROOT/settings.local.env"
+  run dk-chore-close chore-frontend-1; [ "$status" -eq 7 ]; assert_untouched
+}
+
+# ── 程式雜務碰到危險類別不合併（dk-tier）──────────────────────────────────────
+risky_chore() { code_chore; echo 'flock 9' > "$wt/run.sh"; git -C "$wt" add run.sh; git -C "$wt" commit -q -m lock; }
+@test "tier: 程式雜務碰到危險類別 → exit 1、不測不合併，pane、worktree、分支都留著，說明改開任務" {
+  risky_chore; set_cmd DK_TEST_CMD "echo . >> $PROJECT/.runs"
+  run dk-chore-close chore-frontend-1; [ "$status" -eq 1 ] || { echo "$output"; false; }
+  [[ "$output" == *"併發與鎖（run.sh）"* && "$output" == *"改開任務"* ]]; [ ! -f "$PROJECT/.runs" ]; assert_untouched
+}
+@test "tier: 專案的 DK_RISK_PATHS 也擋；行數多但沒碰危險類別照常合併" {
+  code_chore; seq 500 > "$wt/big.ts"; git -C "$wt" add big.ts; git -C "$wt" commit -q -m big
+  echo 'DK_RISK_PATHS="x.txt"' >> "$DK_ROOT/settings.env"; run dk-chore-close chore-frontend-1; [ "$status" -eq 1 ]; assert_untouched
+  echo 'DK_RISK_PATHS=""' >> "$DK_ROOT/settings.env"; run dk-chore-close chore-frontend-1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+@test "tier: --allow-risk 放行並把類別與原話寫進關閉行與 INDEX；空的、缺值、配 --abandon、非程式雜務都拒絕" {
+  risky_chore
+  for a in "--allow-risk" "--allow-risk --skip-tests" "--abandon --allow-risk x"; do run dk-chore-close chore-frontend-1 $a; [ "$status" -eq 1 ]; done
+  run dk-chore-close chore-frontend-1 --allow-risk " "; [ "$status" -eq 1 ]; assert_untouched
+  run dk-chore-close chore-frontend-1 --allow-risk '合了吧 | 我看過'; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -f "$PROJECT/run.sh" ]; grep -qF '放行危險類別 併發與鎖（run.sh）：合了吧 | 我看過' "$(chore_files)"; grep -qF '合了吧 ／ 我看過' "$DK_ROOT/tasks/INDEX.md"
+  dk-chore frontend "翻譯" >/dev/null; run dk-chore-close "$(ls "$DK_ROOT/.sessions/chores" | head -1)" --allow-risk x; [ "$status" -eq 1 ]
+}
+@test "tier: 沒碰到危險類別時帶 --allow-risk 照常合併、不留放行紀錄；主分支接進來的危險改動不算雜務的" {
+  code_chore; main_commit lock.sh "flock 9"
+  run dk-chore-close chore-frontend-1 --allow-risk "好"; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  refute_grep '放行危險類別' "$(chore_files)"
+}
+@test "tier: 測試期間員工補了危險的 commit → 不合併" {
+  code_chore; set_cmd DK_TEST_CMD "[ -f run.sh ] || { echo 'flock 9' > run.sh; git add run.sh; git commit -q -m sneak; }"
+  run dk-chore-close chore-frontend-1; [ "$status" -eq 1 ]; run dk-chore-close chore-frontend-1; [ "$status" -eq 1 ]; [[ "$output" == *"併發與鎖"* ]]; assert_untouched
+}
+@test "tier: 雜務的等級判不出來 → 當危險處理、不合併" {
+  code_chore; mkdir -p "$PROJECT/.bin"
+  printf '#!/usr/bin/env bash\ncase "$*" in *--numstat*) exit 128;; esac\nexec %s "$@"\n' "$(command -v git)" > "$PROJECT/.bin/git"; chmod +x "$PROJECT/.bin/git"
+  PATH="$PROJECT/.bin:$PATH" run dk-chore-close chore-frontend-1; [ "$status" -eq 1 ]; [[ "$output" == *"判不出來"* ]]; assert_untouched
 }

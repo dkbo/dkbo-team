@@ -2,6 +2,50 @@
 
 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，規則見 `changes/README.md`），不再往 `## Unreleased` 加；出版時用 `tools/changelog-release <版本> --tests <N>` 合成新版本節。
 
+## 0.23.0 — 2026-12-26
+
+- test: 到 `beta` 的 PR 改跑精簡測試（新的 `tests/run.sh --changed <base>`：固定的快速檢查＋跟改動有關的測試檔），合進 `beta` 後只跑 shellcheck 與版本測試就出 pre-release；整套 bats 只在 `release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag 跑，也可對開發分支手動執行 `ci`。
+- test: CI 的 bats 分成 4 台同時跑（`tests/run.sh --shard I/N`，依測試數分配）；夾具不再複製歷史任務的 `waves/`、`briefs/`、`state/`，挑掉進行中任務也改成一次讀完，每條測試的準備時間不再隨任務數變長。
+- fix(spawn): 員工、雜務與領導剛起來時沒收到首段提示而閒著，自動補送一次；停在權限或信任確認、狀態不明時不補送，照舊標 `prompt-failed`。
+- fix(wave-close): 報告「### 紅」「### 綠」的證據寫成縮排程式碼區塊（4 格或 tab）也算，不再退回重寫。
+- fix(timeline): 每波的 dev 時長算到第一次派審查前的交件；之前把等審查與補件的時間也算成 dev。
+- feat(settings): 新增 `.dkbo/settings.local.env`：這台主機專用、不進版控，蓋在 `settings.env` 上面；只當資料讀，只認清單裡的鍵，審查人數、guard、關卡①不能從這裡放寬。沒有這個檔行為不變。
+- feat(ship): 新增 `DK_GH`（`auto`／`api`／`off`）與 `DK_PUSH_MAIN`，描述這台主機的 GitHub 能力；經過代理的雲端主機 `gh auth status` 會誤報沒登入，設 `DK_GH="api"` 就能照用 `gh api` 查 CI。
+- 升級（hostlocal）：重跑 `install.sh`，它會把 `.dkbo/settings.local.env` 加進 `.gitignore`。測試指令被本機設定換過的任務不會自動合併。
+- feat(release): 支援 `x.y.z-beta.N` 試用版：`tools/changelog-release` 收 beta 版號、只印說明不動檔，小檔留到正式版才合成；流程見 `changes/README.md`。
+- fix(ws): `dk-ws upgrade`、`check` 比版本時 beta 比同號正式版舊；以前會把裝了 beta 的產品當成已是最新，升不到正式版。
+- fix(test): 測試收尾不再殺歷史任務紀錄裡的 PID；以前同號的無關行程會被誤殺，CI 因此偶發 `Terminated`。
+- feat(release): 版號與發布改由 GitHub Actions 處理：合進 `beta` 自動出 pre-release，`prepare-release` 產生發布 PR，合進 `master` 自動發布並合回 `beta`；hotfix 走同一條路。流程見 `changes/README.md`。
+- test: `21_version` 的 CHANGELOG 首節檢查改成每一版都成立的形狀，不再逐版手寫關鍵字。
+- feat(close): 任務紀錄不再把差異包與測試 log（`tasks/<任務>/waves/`）提交進版控，檔案仍留在本機；結案時紀錄裡的家目錄路徑換成 `~`，不再帶出使用者名稱。
+- 升級：重跑 `.dkbo/install.sh`，會在 `.gitignore` 補 `.dkbo/tasks/*/waves/`。已經提交過的舊檔不動。
+- test: `50_boss` 停止排程器後等行程真的退出再檢查，消掉偶發紅燈。
+- fix(watch): 「全員完成」推過之後有人返工（自己改回 `working`，或兩輪守望之間改掉又改回 `done` 並重送 `[DONE]`），他再交件就再推一次；還沒送達的那一則在返工時作廢。
+- fix(watch): 排隊的 `[TASK]`／`[BUG]` 在員工寫好 `done` 之後才送達時，他回 `[DONE]`／`[FIXED]` 給 leader 就算這一輪交件，state 不必再改；不再漏推「全員完成」、誤報閒置，也不再把已回覆的 reviewer 判逾時並熔斷 kind。
+- fix(watch): 同樣晚到而 reviewer 一直沒回覆時，`[TIMEOUT]` 只請領導核對最後一則指派，不熔斷 kind；畫面真的有額度字樣仍照 `[LIMIT]` 熔斷。
+- feat(plan): 流程級別與精簡審查。領導開任務或派雜務前先判小／中／大、一句話講原因，人可以改；小走雜務，中走簡短計畫（不追問、1 波、審 1 輪），大先追問（最多 5 題，回答寫進 `request.md` 的 `## 追問`）再走完整計畫。判斷規則只在 `LEADER.md`「流程級別」
+  - `dk-brief-check`：`級別：` 只收 中、大、中（人指定）、大（人指定）；`中` 超過 1 波、3 位成員或有難度 L 就 FAIL（人指定只 WARN）；有 `級別：` 行時每條驗收標準同一行要寫 `（檢查：<方法>）`
+  - 計畫審查：第 2 輪只複查改過的地方（每輪存 `briefs/brief.r<N>.md`）；仍有必改時逐條記 `brief-review settled` 就能收尾過關卡①（`中` 至少 1 個有效輪、`大` 至少 2 個，審途中由大改中的也要 2 個；佇列任務含已移出佇列的不收尾）；第 1 輪切片請 reviewer 一併複核級別
+  - `dk-task-new --gate1` 把級別記成 process 的 `level` 行；`dk-metrics` 多印流程級別，`--all` 彙總分 中、大、未分級
+- 升級（流程級別）：沒有 `級別：` 行的舊任務行為不變。新開的任務 brief 範本帶 `級別：大`，照判出的級別改。「中」已在真的任務上實跑一次，「大」尚未
+- feat(review): 審查分級。新增 `dk-tier [N|--task]`，看 diff 判 `small`／`medium`／`heavy`，印等級、理由、行數、程式檔數、危險類別。行數只算程式的增＋刪，測試、文件、`changes/`、`.dkbo/tasks/` 不算；≤130 行且沒碰到危險類別是 small，碰到危險類別、>400 行或 >20 個程式檔是 heavy，其他是 medium。判不出來回非零，呼叫端當 heavy。`--raise medium|heavy "<理由>"` 只能往上調。規則只在 `.dkbo/lib/tier.sh` 一份
+- feat(review): `dk-review` 沒指定 `--tier` 就照等級派：small 1 位 M 檔，medium 照設定，heavy 2 位、切片分工不同（一位照驗收標準逐條核對，一位專找漏洞與會壞掉的情況）。指定了就照指定的；只有一波的任務維持 L 檔 high effort
+- feat(review): 審查之後只改了 `changes/*.md`、`README*`、`docs/` 的一般文件，`dk-wave-close` 改記 `review-docs`、列出檔名，`dk-task-close --auto` 不再退回。`SKILL.md`、角色、範本這類會影響 AI 的文件、測試、程式，以及混在一起的，照舊記 `review-drift` 退回
+- feat(chore): 程式雜務碰到危險類別時 `dk-chore-close` 不合併，pane、worktree、分支都留著，請人改開任務；人明講要放行才用 `--allow-risk "<人的原話>"`，類別與原話寫進雜務檔的關閉行與 INDEX
+- feat(metrics): `dk-metrics` 印每波的審查等級；`--all` 多一張「審查等級」表，按等級列任務數、審查抓到的 Important、審後才發現的問題，不到 20 個任務標「樣本不足」，舊任務列「未記錄」
+- 升級（審查分級）：settings 多一個鍵 `DK_RISK_PATHS`（專案自己的危險路徑，空白分隔的 glob，預設空）；沒加也能用，只靠通用的危險類別判斷
+- fix(run): 員工切片多一段「## 測試閘」，寫明交件前跑哪一條測試指令：brief 有這一段就逐字照抄，沒有就印這台生效的 `DK_TEST_CMD`（含 `settings.local.env` 覆寫，多 repo 逐 repo 一行）。以前切片沒帶，員工可能跑錯測試。
+- docs(cloud): 新增 Claude 雲端總管說明（.dkbo/CLOUD.md）
+- feat(ship): 長期分支只收 PR 的專案，本機也能從頭做到尾。`settings.env` 設 `DK_PR_BASE="<收件分支>"` 後，任務照舊在本機合併進工作分支，`dk-ship deliver "<人的原話>"` 把工作分支開 PR、等 CI、綠了用 merge commit 合併、拉回來；紅了或卡住進待決清單
+  - `dk-ship sync` 只拉不推（`tasks/INDEX.md` 一列一列三方合併）；`dk-leader --run` 切 worktree 之前先跑一次
+  - `dk-ship auto-deliver on "<人的原話>"`：長期同意，之後任務與程式雜務結案自動交付；只在這台有效、只限交付到收件分支
+  - 推之前查私有字（`settings.local.env` 的 `DK_PRIVATE_WORDS`）、email 與本機絕對路徑，誤判用 `--allow <短 sha>` 放行
+  - 走 PR 交付的專案，結案清路徑時專案根也換成 `<專案根>`
+  - 尚未在真的 GitHub 上實跑
+- feat(test): `tests/run.sh --changed <base>` 把還沒 commit 與未追蹤的檔也算進去；本倉 `DK_TEST_CMD` 改跑 `tests/run.sh --changed origin/beta`
+- 升級（PR 交付）：不設 `DK_PR_BASE` 行為不變。要用：在 `settings.env` 自行加 `DK_PR_BASE="<收件分支>"`（更新 dkbo 不會改你的 `settings.env`）、私有字寫進 `settings.local.env` 的 `DK_PRIVATE_WORDS`、`gh auth login`，再開工作分支（`git switch -c host/<名字>`）
+- 測試：1911 bats（+262；chore-betaci +4：54_shard 4；chore-fasterci +4：54_shard 4；chore-firstprompt +9：07_spawn 3、08_wave_close 3、11_chore 1、13_leader 1、32_timeline 1；chore-hostlocal +14：52_settings_local 6、08_wave_close 1、11_chore 1、12_task_close 2、45_ship 2、47_session_hook 1、48_ws 1；chore-prerelease +6：36_fixture 1、01_common 1、42_changelog_release 3、48_ws 1；chore-releaseflow +10：53_release_flow 10；chore-slimrecords +4：55_slim_records 4；donelatch +20：06_msg 2、09_watch 18；lanes +73：05_task_new 23、15_brief_lib 2、16_brief_check 10、25_docs_lanes 12、28_brief_review 16、41_metrics 6、44_queue 4；chore-dktier +44：56_tier 23、20_review 9、11_chore 6、41_metrics 3、25_docs_tier 3；cloudchief +19：18_wave_open 9、25_docs_cloudchief 10；prflow +55：56_deliver 46、25_docs_prflow 7、54_shard 2）
+
 ## 0.22.0 — 2026-12-25
 
 - feat(kinds): Haiku 5.5（2026-10-07 發布，第一個有 effort 的 Haiku）進 S 檔：frontend、backend 的 S 由 `sonnet/medium` 改 `haiku/medium`，it 的 S 由 `sonnet/medium` 改 `haiku/high`（多步驟終端操作）。`kinds/claude.sh` 的 `KIND_MODEL_EFFORTS` 加上 `haiku:low,medium,high,xhigh,max`；`KIND_DEFAULT_TIERS` 不動。qa、pm、reviewer 是抓錯的關卡，不換；M 檔不用 haiku。依據（註解在 `kinds/claude.sh`）：AA 的 haiku/medium 34 分 $0.05、haiku/high 38 分 $0.08，對 sonnet/medium 41 分 $0.48；FrontierCode medium ≈ high；但 TTFT 13–28s，牆鐘不比 sonnet/medium 快。**沒有實跑數據**，品質出問題退回 `sonnet/medium` 並記 `trial:` 行。

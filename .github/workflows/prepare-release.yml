@@ -1,0 +1,39 @@
+name: prepare-release
+# 手動執行，在畫面上選分支：
+#   beta        → 發布目前累積的內容
+#   hotfix/<名> → 緊急修正，只升最後一位（分支要從 master 開，附 changes/ 小檔）
+# 產生 release/<版本> 分支與到 master 的 PR；人按合併之後，ci.yml 會發布並把 master 合回 beta。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REF: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          case "$REF" in
+            beta) flag=();;
+            hotfix/*) flag=(--hotfix);;
+            *) echo "::error::只能從 beta 或 hotfix/<名稱> 執行，現在是 $REF"; exit 1;;
+          esac
+          git merge-base --is-ancestor origin/master HEAD || { echo "::error::$REF 還沒接上最新的 master，先合進來再跑"; exit 1; }
+          v=$(tools/release prepare --tests "$(tests/run.sh --count tests/unit)" ${flag[@]+"${flag[@]}"})
+          git push origin "release/$v"
+          tools/release notes "$v" > "$RUNNER_TEMP/notes.md"
+          gh workflow run ci.yml --ref "release/$v"   # 機器人開的 PR 不觸發 CI，指名跑
+          gh pr create --base master --head "release/$v" --title "release: $v" --body-file "$RUNNER_TEMP/notes.md"

@@ -5,28 +5,43 @@ on:
     branches: ['**']
     tags: ['v*']
   pull_request:
+  workflow_dispatch:   # 機器人推的 commit 不會觸發 push，由 publish.yml、prepare-release.yml 指名重跑
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # master 與 beta 不取消：綠了會接著發布，砍在一半會留下有 tag 沒 Release 的版本
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/beta' }}
 
 jobs:
   test:
-    name: bats
+    name: bats (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false   # 一份紅了其他照跑，一次看到全部紅的
+      matrix: { shard: [1, 2, 3, 4] }
+    env: { SHARD: "${{ matrix.shard }}/4" }
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }   # --changed 要比對 PR 的起點
       # tests/run.sh clones bats-core itself and uses tests/stub as a fake herdr,
       # so jq, flock, git and bash 5 from the runner image are all it needs.
       # 記錄檔要登入才看得到，公開註記不用：紅的時候把前 10 個測試名稱印成 ::error::。
       # shell: bash 帶 pipefail，tests/run.sh 的退出碼不會被後面的 awk 吞掉。
       # awk 邊轉印邊收集；不用 tee：Ubuntu 26 的 uutils tee 0.8.0 會截掉分批到達的輸出。
-      - shell: bash
+      # 整套很慢，只在往正式版的路上跑：release/*、hotfix/*、master、到 master 的 PR、tag。
+      # 到 beta 的 PR 跑精簡版（固定的快速檢查＋跟改動有關的測試檔）；開發分支的 push 與 beta 不跑。
+      # 跳過步驟而不是整個 job：job 被 skip 會讓 needs 它的 publish 也跟著 skip。
+      - if: >-
+          github.ref == 'refs/heads/master' || github.event_name == 'pull_request' || github.ref_type == 'tag' ||
+          startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/') ||
+          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta')
+        shell: bash
+        env: { BASE: "${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}" }
         run: |
-          tests/run.sh | awk '
+          tests/run.sh ${BASE:+--changed "$BASE"} --shard "$SHARD" | awk '
             { print; fflush() }
             /^not ok [0-9]+ / && n < 10 { sub(/^not ok [0-9]+ /, ""); gsub(/%/, "%25"); err[++n] = "::error::" $0 }
             END { for (i = 1; i <= n; i++) print err[i] }'
@@ -36,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck --version
-      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh
+      - run: shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh
 
   release:
     name: tag matches VERSION
@@ -49,5 +64,33 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           ver=$(tr -d '[:space:]' < .dkbo/VERSION)
           [ "$tag" = "$ver" ] || { echo "tag $GITHUB_REF_NAME does not match .dkbo/VERSION $ver"; exit 1; }
+          # beta 的條目還在 changes/，正式版才合成進 CHANGELOG
+          case "$ver" in *-beta.*)
+            ls changes/*.md | grep -qv '/README.md$' || { echo "beta $ver has no entries in changes/"; exit 1; }
+            echo "beta $ver ok"; exit 0;;
+          esac
           grep -q "^## $ver " CHANGELOG.md || { echo "CHANGELOG.md has no '## $ver' entry"; exit 1; }
           echo "release $ver ok"
+
+  policy:
+    name: PR policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || format('fork:{0}', github.head_ref) }}
+          FROM: ${{ github.event.pull_request.base.sha }}
+        run: tools/pr-policy "$BASE" "$HEAD" "$FROM"
+
+  # 檢測綠了才發布（beta 只跑 shellcheck 與 publish.yml 裡的版本測試）。只有 master、beta 會進來；PR 與 fork 拿不到寫入權限。
+  publish:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/beta')
+    needs: [test, shellcheck]
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: write
+    uses: ./.github/workflows/publish.yml

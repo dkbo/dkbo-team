@@ -24,15 +24,35 @@
 | 2026-12-24 | shipci Minor 11 | 匯出很小的 `COLUMNS` 時 `ps` 截斷命令列，背景監看認不出自己；`dk-queue`、`dk-watch` 同樣寫法（reviewer 用 `COLUMNS=40` 重現） | 三支一起改成 `ps -ww` |
 | 2026-12-24 | shipci Minor 12 | `dk-ship` 查 PR 審查只取最後 100 則，更早的要求修改會漏看，`pr-merge` 擋不到（讀碼，未實測） | 翻頁，或超過 100 則時明說看不全並 exit 3 |
 | 2026-12-24 | shipci backend-ship 完整測試 | `28_brief_review` 的「brloop AC4b」並跑負載下紅過一次，停在準備步驟的 `dk-brief-check`，重跑 13 次都綠；根因未確認（推測是管線在 pipefail 下偶發 SIGPIPE） | 先讓測試失敗時印出 `dk-brief-check` 的輸出，再到負載下重現 |
-| 2026-12-24 | shipci 波 1 | dev 自己把 state 改回 `working` 再改成 `done` 並重送 `[DONE]` 後，`dk-watch` 沒有再推「全員完成」，領導等到整波逾時才發現（實際發生一次，原因未查） | 查聚合的 latch：state 離開 `done` 時清掉 `dev-done` |
 | 2026-12-24 | titlerc Minor 4 | `.sessions/title/` 的記錄、自訂名與鎖檔結案後沒有人清，會一直累積（reviewer 讀碼確認，檔案很小） | `dk-task-close` 結案成功後刪該任務的三個檔 |
 | 2026-12-24 | clearchore reviewer-a Minor 14 | `dk-chore-close` 最後的真合併失敗但沒有衝突檔時（主樹的 `commit-msg` 鉤子拒絕 `chore: …`）仍報成 `merge conflict`、exit 3、叫員工解衝突，鉤子的錯誤訊息沒印出來；沒有合併、什麼都留著（實測，舊版就有） | 比照 `sync_main`：衝突檔清單是空的就印 git 原訊息、exit 1 |
 | 2026-12-24 | clearchore reviewer-a Minor 6 | 恢復 hook 的看板測試都把上限放寬到 20 秒，守望已死、`dk-resume` 要重新叫回守望時的耗時沒有測；超過 1.5 秒只是走退路（只印身分與規範） | 補一條守望已死時的耗時測試；常超時就讓看板先印、守望丟背景叫回 |
-| 2026-12-24 | clearchore 波 1 | 退回訊息排隊，在員工寫好 `state: done` 之後才送達時，`dk-watch` 把那個 done 當成上一輪的，不推「全員完成」、還誤報閒置（實際發生：state 19:41:41、送達 19:41:49）；可能與 shipci 波 1 那條同源（推測） | 送達時若 state 在訊息排隊之後已改寫成 `done`，就用排隊當下的 cksum 當基準，不用送達當下的 |
-| 2026-12-24 | wsrepo 波 1 | 同上一條的成因也發生在 reviewer：state 22:34:28 寫 `done`、排隊的 `[TASK]` 22:34:35 送達，20 分鐘後誤報 `[TIMEOUT]` 並把 claude 熔斷（只有任務層；實際發生） | 與 clearchore 波 1 那條一起修；reviewer 這邊還要避免誤熔斷 kind |
 | 2026-12-25 | wsrepo 整枝評議 Minor 1 | `.dkbo/README.md` 的 `dk-task-close` exit 3 那一列寫「一個 repo 都還沒合併」；多 repo 上次 exit 4 已合一部分、重跑又撞衝突時不成立（讀碼確認，程式訊息是對的） | 補半句「先前已合的會另外列出」 |
 | 2026-12-25 | boss 第 2 輪 Minor 1 | dkbo 就地更新後 `dk-boss stop` 還在收尾（印「做完手上這一輪就退出」）就馬上 `resume`，停止旗標被刪、舊版排程器繼續跑（reviewer 實測） | `resume` 遇到停止旗標還在就等它退出；至少 README 補「等 `status` 顯示沒在跑再 `resume`」 |
 | 2026-12-25 | boss 波 1 Minor 3 | 題停在關卡①而產品當下沒建成待決項時，先以題號叫醒 BOSS 一次，補建後又以待決編號叫醒一次（reviewer 實測） | 記下題與待決編號的對應，補建後不再叫醒 |
 | 2026-12-25 | boss 波 1 Minor 5 | `dk-boss run <產品> dk-resume <任務>` 會寫產品的 `.sessions/<pane>`；守望死了還會重起並寫 `.task.env`、`process.md`（reviewer 實測），目前只靠文件提醒改用 `dk-status --json` | 帶任務名的 `dk-resume` 從 `run` 的白名單拿掉，或給 `dk-resume` 一個唯讀旗標 |
 | 2026-12-25 | boss 波 1 Minor 6 | 產品舊任務多時 `/clear` 後的 BOSS 看板來不及（reviewer 實測單一產品 25 個舊任務 2.03 秒，上限 1.5 秒），退路是叫 BOSS 自己跑 `status` | `dk-status --json` 對已結案的任務走快取或只讀 INDEX |
 | 2026-12-25 | boss 波 1 Minor 7 | 放行後領導寫過一行 process 才不見，`--grant-min` 抓不到、名額一直占著（讀碼推論，未實測） | 排程器對 BOSS 派的 `running` 題也查領導在不在，連續幾輪不在就標 `stopped` |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-metrics` 不認得 `timeout … late (no kind down)`，這種逾時不計入統計（reviewer 實測） | `dk-metrics` 的逾時樣式補這一種，README 的統計說明一起改 |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-spawn`、`dk-wave-close` 不清 `<agent>.late`，同名重派的 reviewer 又掛掉時會少熔斷一次；領導仍收得到 `[TIMEOUT]`（reviewer 模擬實測） | 關 pane 與派工時一併刪 `.late` |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-msg` 的 `round_answered` 清 `.late` 那一行沒有測試守著（reviewer 拿掉後測試仍綠） | 補一條：回覆後再逾時不走「未熔斷」 |
+| 2026-12-25 | donelatch 波 1 Minor | `dk-watch` 推完「全員完成」用 `marker_add` 記 `delivered`，這個競態沒有測試守著（reviewer 改回 `>>` 後測試仍綠；現在的程式實測是對的） | 補一條：通知領導的當下標記被刪，不得憑空造出 `delivered` |
+| 2026-12-26 | prflow 波 1 Minor | `dk-ship sync`：主樹有已 staged 的紀錄且要真合併時 exit 3，誤說「會被覆蓋」（reviewer 實測） | 訊息補一句「或已 staged」 |
+| 2026-12-26 | prflow 波 1 Minor | `dk-ship` 的 `fragment_check` 沒查進 `beta` 的 PR 不得改 `.dkbo/VERSION`、`CHANGELOG.md`，註解卻寫規矩同 `tools/pr-policy`；改到時等 CI 才紅（reviewer 讀碼） | 改準註解，或補查這一條 |
+| 2026-12-26 | prflow 波 1 Minor | `56_deliver.bats` 有幾處管線接 `grep -q`，違反約束字面；bats 沒開 pipefail 不會誤紅，既有測試也有 82 處（reviewer 讀碼） | 與既有的一起改寫，或把約束寫明只管腳本 |
+| 2026-12-26 | prflow 波 1 Minor | `merge_index`：兩邊各自加了一模一樣的 INDEX 列，合完變兩列（reviewer 實測；AC2 字面是撞鍵兩列都留） | 整列完全相同時只留一列 |
+| 2026-12-26 | prflow 波 1 Minor | 兩台主機都派過雜務時，`tasks/_chores/messages.log` 兩邊都在檔尾加行，`dk-ship sync` 會衝突停下（reviewer 實測）；這台與雲端並行時會反覆遇到 | 比照 BACKLOG、`decisions.md`，兩邊都只加行時自動合 |
+| 2026-12-26 | prflow 波 1 Minor | 交付的 CI 紅時，`dk-ship` 狀態列只寫 `dk-ship ci <sha>`，沒提已建的待決項（reviewer 讀碼） | 交付的那種補「見 dk-pending」 |
+| 2026-12-26 | prflow 波 1 Minor | `dk-leader --run` 開工前的 `sync` 只限等鎖 30 秒，`git fetch` 沒有時限，網路半通時會卡到 TCP 逾時（reviewer 讀碼） | 給 fetch 加時限，逾時照樣只警告 |
+| 2026-12-26 | prflow 波 1 Minor | 交付監看途中人換了工作分支，通知仍寫舊分支名（reviewer 讀碼） | 通知用實際更新的那條分支 |
+| 2026-12-26 | prflow 波 1 Minor | `56_deliver.bats` 的「鎖最多等 30 秒」只查腳本裡有沒有 30 這個數字，上限改壞也不會紅（reviewer 讀碼） | 改成斷言實際傳給 `sync` 的等鎖上限 |
+| 2026-12-26 | prflow 波 1 Minor | 「交付停下」的待決項沒收掉時，同類再停只寫 log 不通知；之後交付成功也不會自動收掉（backend-docs 對照實作，領導讀碼確認） | 交付成功時收掉同類題；同類但原因不同時更新題目並通知 |
+| 2026-12-26 | prflow 波 1 Minor | `dk-ship sync` 合併紀錄檔衝突的瞬間，若另一個腳本剛好寫 INDEX，那次寫入可能被蓋掉（backend-ship 推論，未實測） | INDEX 的寫入端也拿同一把鎖 |
+| 2026-12-26 | lanes 波 1 Minor | `中` 的任務第 1 輪必改 0 之後再加第 2 波或難度 L，`dk-task-new --gate1` 不跑 `dk-brief-check`，照樣放行並凍結 `level 中`（reviewer 實測；舊行為也不跑） | 有 `級別：` 行時 `--gate1` 一律跑一次 `dk-brief-check` |
+| 2026-12-26 | lanes 波 1 Minor | 標頭誤寫成半形 `級別:中` 會被當成舊 brief，級別與檢查方法全部不查、不提醒（reviewer 實測） | `dk-brief-check` 看到半形冒號就 WARN |
+| 2026-12-26 | lanes 波 1 Minor | 驗收標準內文剛好出現「檢查：」就算有寫檢查方法（reviewer 實測） | 只認契約的 `（檢查：…）` 寫法 |
+| 2026-12-26 | lanes 波 1 Minor | `dk-brief-review` 派工後、記 `round` 前被中斷，改過 brief 再跑會覆寫第 1 輪快照，第 2 輪的 diff 少一段（reviewer 刪掉 round 行模擬重現） | 有 `spawned` 而沒有 `round` 時另存一份或提醒 |
+| 2026-12-26 | lanes 波 1 Minor | 大改中之後，第 2 輪拿整份重讀切片的人（替補等）沒被要求看「標中對不對」，審完就能收尾（reviewer 用測試替身實測） | `render_recheck` 在有 `級別：` 行時也插那一句 |
+| 2026-12-26 | lanes 波 1 Minor | 題目先被 `dk-queue remove`、之後才跑 `dk-task-new`，`.task.env` 不會留佇列記號，被當成人開的任務（reviewer 用測試替身實測；需求檔也沒了，機會小） | `--from` 指向佇列需求檔路徑時也留記號 |
+| 2026-12-26 | lanes 波 1 Minor | `brief-review settled` 的交代只寫 `…` 仍算有交代（reviewer 實測） | 去掉標點後是空的就不算 |
+| 2026-12-26 | cloudchief 波 1 Minor | brief 任一段的 code block 裡有行首 `## ` 的內容，切片會從那行截斷，圍欄沒關（reviewer 實測；`dk_brief_section` 既有行為） | 讀段落時略過圍欄內的行 |

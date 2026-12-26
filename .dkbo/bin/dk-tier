@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# dk-tier [N | --task] — 判波 N（預設目前開著的波）或整個任務的審查等級：small／medium／heavy。
+# dk-tier [N | --task] --raise medium|heavy "<理由>" — 領導往上調，記進 process；不能往下調（exit 2）。
+# dk-tier --range <repo 路徑> <主分支> <分支> [--repo <名>] — 判一段 commit（程式雜務用，不需要任務）。
+# 印五行：等級、理由、行數（程式增＋刪）、程式檔、危險類別。規則全在 lib/tier.sh。
+# 判不出來（git 失敗、範圍不存在）exit 1：呼叫端一律當 heavy。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/tier.sh"
+usage='usage: dk-tier [N | --task] [--raise medium|heavy "<理由>"] | dk-tier --range <repo 路徑> <主分支> <分支> [--repo <名>]'
+n=""; raise=""; why=""; rdir=""; from=""; to=""; repo=main
+while [ $# -gt 0 ]; do case "$1" in
+  --task) n=task; shift;;
+  --raise) [ $# -ge 3 ] || dk_die "$usage"; raise="$2"; why="$3"; shift 3;;
+  --range) [ $# -ge 4 ] || dk_die "$usage"; rdir="$2"; from="$3"; to="$4"; shift 4;;
+  --repo) [ -n "${2:-}" ] || dk_die "$usage"; repo="$2"; shift 2;;
+  *) [ -z "$n" ] && [[ "$1" =~ ^[0-9]+$ ]] || dk_die "$usage"; n="$1"; shift;;
+esac; done
+if [ -n "$raise" ]; then
+  case "$raise" in medium|heavy) ;; *) echo "dk-tier: 只能往上調到 medium 或 heavy，不能調成 $raise" >&2; exit 2;; esac
+  [ -z "$rdir" ] || dk_die "$usage"
+  [ -n "${why//[[:space:]]/}" ] || dk_die "--raise 要帶理由"
+  case "$why" in *$'\n'*|*$'\r'*) dk_die "--raise 的理由不得含換行";; esac
+fi
+
+raw=""   # 各 repo 的掃描結果接起來，每段前面一行「repo <名>」
+scan() { # REPO DIR BASE [HEAD]
+  local out
+  out=$(dk_tier_scan "$@") || dk_die "判不出等級：$1 的差異讀不到"
+  raw="$raw"$'\n'"repo $1"$'\n'"$out"
+}
+multi=0
+if [ -n "$rdir" ]; then
+  dk_settings
+  base=$(git -C "$rdir" merge-base "$from" "$to" 2>/dev/null) || dk_die "判不出等級：$rdir 找不到 $from 與 $to 的共同起點"
+  scan "$repo" "$rdir" "$base" "$to"
+else
+  dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+  n="${n:-${DK_WAVE:-}}"; [ -n "$n" ] || dk_die "$usage  (no wave is open)"
+  if [ "$n" = task ]; then base="${DK_BASE:-}"; else base=$(dk_wave_base "$dir" "$n"); fi
+  [ -n "$base" ] || dk_die "判不出等級：沒有 $n 的起點（process.md 的 wave-open，或 .task.env 的 DK_BASE）"
+  if dk_repos_multi; then multi=1; fi
+  rows=$(dk_repos_rows "$dir" 2>/dev/null || true)
+  [ -n "$rows" ] || rows="main $DK_PROJECT_ROOT ${DK_WORKTREE:-} $base"
+  first=1
+  while read -r name _root wt rbase; do   # 每個 repo 的起點同 dk-review-pack，但 worktree 不見要當場失敗
+    [ -n "$name" ] || continue
+    if [ "$n" = task ]; then b="${rbase:-$base}"
+    else
+      b=$(dk_wave_base "$dir" "$n" "$name")
+      if [ -z "$b" ] && [ "$first" = 1 ]; then b="$base"; fi
+      [ -n "$b" ] || b="$rbase"
+    fi
+    first=0
+    [ -n "$b" ] && [ -d "${wt:-}" ] || dk_die "判不出等級：repo $name 的 worktree 或起點不見了（${wt:-空路徑}）"
+    scan "$name" "$wt" "$b"
+  done <<< "$rows"
+fi
+
+# 各 repo 分開算，加起來判一個等級
+sum=$(awk '$1 == "repo" { r = $2 } $1 == "sum" { l += $2; f += $3; s = s (s == "" ? "" : "、") r " " $2 } END { print l + 0, f + 0, s }' <<< "$raw")
+read -r lines files parts <<< "$sum"
+risks=$(awk -F'\t' -v m="$multi" '
+  /^repo / { r = m == 1 ? substr($0, 6) ":" : "" }
+  /^risk / { c = substr($1, 6); if (!(c in n)) { ord[++k] = c; first[c] = r $2 } n[c]++ }
+  END { for (i = 1; i <= k; i++) { c = ord[i]; o = o (i > 1 ? "、" : "") c "（" first[c] (n[c] > 1 ? " 等 " n[c] " 個檔" : "") "）" } print o }' <<< "$raw")
+if [ -n "$risks" ]; then level=heavy; reason="碰到危險類別"
+elif [ "$lines" -gt "$DK_TIER_HEAVY" ]; then level=heavy; reason="程式超過 $DK_TIER_HEAVY 行"
+elif [ "$files" -gt "$DK_TIER_FILES" ]; then level=heavy; reason="程式檔超過 $DK_TIER_FILES 個"
+elif [ "$lines" -gt "$DK_TIER_SMALL" ]; then level=medium; reason="程式超過 $DK_TIER_SMALL 行，沒碰到危險類別"
+else level=small; reason="程式 $DK_TIER_SMALL 行以內，沒碰到危險類別"; fi
+
+if [ -z "$rdir" ]; then
+  up=$(sed -nE "s/^[^ ]+ tier-raise $n (medium|heavy): (.*)/\\1 \\2/p" "$dir/process.md" 2>/dev/null \
+    | awk '{ r = $1 == "heavy" ? 2 : 1 } r >= m { m = r; l = $0 } END { print l }')
+  if [ -n "$up" ] && [ "$(dk_tier_rank "${up%% *}")" -gt "$(dk_tier_rank "$level")" ]; then
+    reason="領導上調（腳本判 $level）：${up#* }"; level="${up%% *}"
+  fi
+  if [ -n "$raise" ]; then
+    if [ "$(dk_tier_rank "$raise")" -le "$(dk_tier_rank "$level")" ]; then
+      echo "dk-tier: 現在已經是 $level，只能往上調，不能調成 $raise" >&2; exit 2
+    fi
+    dk_process "tier-raise $n $raise: $why"
+    reason="領導上調（腳本判 $level）：$why"; level="$raise"
+  fi
+fi
+echo "等級：$level"
+echo "理由：$reason"
+if [ "$multi" = 1 ]; then echo "行數：$lines（$parts）"; else echo "行數：$lines"; fi
+echo "程式檔：$files"
+echo "危險類別：${risks:-無}"

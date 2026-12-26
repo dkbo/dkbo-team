@@ -16,7 +16,8 @@ setup_project() {
   # 源碼倉自己的 settings.env 是 dogfood 任務在用的（DK_TEST_CMD=tests/run.sh 給 gate c），
   # fixture 不能原樣繼承：gate c 會在假 worktree 裡跑一個不存在的指令，每條「閘全過」的
   # wave-close 測試都紅。要測 gate c 的測試自己往 settings.env append 一行蓋掉即可。
-  sed -i 's/^DK_TEST_CMD=.*/DK_TEST_CMD=""/' "$PROJECT/.dkbo/settings.env"
+  # DK_PR_BASE 同理：本倉走 PR 交付，夾具一律當成沒有這回事；要測的自己 append 一行。
+  sed -i 's/^DK_TEST_CMD=.*/DK_TEST_CMD=""/; s/^DK_PR_BASE=.*/DK_PR_BASE=""/' "$PROJECT/.dkbo/settings.env"
   git -C "$PROJECT" init -q
   git -C "$PROJECT" config user.name t; git -C "$PROJECT" config user.email t@t
   git -C "$PROJECT" commit -q --allow-empty -m init
@@ -36,7 +37,8 @@ setup_project() {
   export DK_NO_WATCH=1   # unit tests do not launch the background watcher (Task 9 has one test that unsets this)
   cd "$PROJECT"
 }
-# 把 SRC_REPO/.dkbo 複製成 DEST_DKBO。整份 cp -r：worktree 裡未 commit 的 .dkbo/ 改動（含未追蹤的
+# 把 SRC_REPO/.dkbo 複製成 DEST_DKBO。tasks/<任務>/ 的 waves/、briefs/、state/ 不帶：那是歷史紀錄，
+# 沒有測試讀，卻占大半體積，每條測試都複製的話任務越多越慢。其餘整份複製：worktree 裡未 commit 的 .dkbo/ 改動（含未追蹤的
 # 新 bin）照樣進夾具，員工才測得到自己正在寫的東西。複製完再丟掉三類主樹的執行期狀態：
 # - .sessions/（gitignore，只追蹤 .gitkeep）：原樣帶進來的話，開發機上一筆未過期的 kinds-down 就讓
 #   10_resume 兩條紅 —— 測試結果不能取決於誰的機器、哪一天跑。
@@ -50,12 +52,14 @@ setup_project() {
 #   一個進行中任務，dk-brief-check 的並跑段就會對它 WARN。INDEX 列不動：夾具的 INDEX 可能有沒有
 #   資料夾的 planning／running 列（那一列沒有資料夾，並跑檢查本來就讀不到它）。done／abandoned 的任務照帶。
 # git 只用不刷新 index 的 plumbing 加 --no-optional-locks：每條測試的 setup 都跑這裡、同波數人並跑，
-# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做 cp、清 .sessions/ 與最後一步、不報錯。
+# 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做複製、清 .sessions/ 與最後一步、不報錯。
 fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
   local src="$1" dest="$2" p
   local g=(git --no-optional-locks -C "$src")
-  cp -r "$src/.dkbo" "$dest"
+  mkdir -p "$dest"
+  tar -C "$src/.dkbo" --exclude='./tasks/*/waves' --exclude='./tasks/*/briefs' --exclude='./tasks/*/state' -cf - . | tar -C "$dest" -xmf -
   find "$dest/.sessions" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +
+  rm -f "$dest/settings.local.env"   # 這台主機專用的設定：測試結果不能取決於誰的機器
   if "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     while IFS= read -r -d '' p; do
       rm -rf "${dest:?}/${p#.dkbo/}"
@@ -75,14 +79,24 @@ fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
 # DEST_DKBO/tasks/INDEX.md 的狀態欄是 planning 或 running 的資料夾，整個丟掉。判定與 dk-brief-check 的
 # 並跑段同一個定義（讀 .task.env 用 sed、不 source）。INDEX 列不動。
 fixture_drop_active_tasks() { # DEST_DKBO
-  local dest="$1" f disp st
+  local dest="$1" f
   [ -f "$dest/tasks/INDEX.md" ] || return 0
-  for f in "$dest"/tasks/*/.task.env; do
-    [ -f "$f" ] || continue
-    disp=$(sed -n 's/^DK_DISPLAY="\(.*\)"$/\1/p' "$f" | head -1)
-    st=$(D="${disp//|/／}" awk -F'|' '{ n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); if (n == ENVIRON["D"]) r = s } END { print r }' "$dest/tasks/INDEX.md")
-    case "$st" in planning|running) rm -rf "$(dirname "$f")";; esac
-  done
+  set -- "$dest"/tasks/*/.task.env
+  [ -f "$1" ] || return 0
+  # 一支 awk 讀完全部任務：每條測試的 setup 都跑這裡，逐任務起 sed、awk 會隨歷史任務數越來越慢
+  while IFS= read -r f; do rm -rf "$(dirname "$f")"; done < <(awk -F'|' '
+    FNR == NR { n = $3; s = $5; gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); st[n] = s; next }
+    !(FILENAME in seen) && /^DK_DISPLAY=".*"$/ {
+      seen[FILENAME] = 1; d = $0; sub(/^DK_DISPLAY="/, "", d); sub(/"$/, "", d); gsub(/[|]/, "／", d)
+      if (st[d] == "planning" || st[d] == "running") print FILENAME }' "$dest/tasks/INDEX.md" "$@")
+}
+# 只殺這個夾具自己起的行程（命令列帶 $PROJECT/）。夾具會帶進歷史任務的 .task.env，裡面是當年開發機的 PID；
+# 不認人就殺，同號的無關行程會被殺掉——CI 上是 bats 自己（偶發的 Terminated），開發機上可能是任何程式。
+fixture_kill_own() { # PID
+  local a
+  [[ "${1:-}" =~ ^[0-9]+$ ]] || return 0
+  a=$(ps -p "$1" -o args= 2>/dev/null) || return 0
+  case "$a" in *"$PROJECT/"*) kill "$1" 2>/dev/null || true;; esac
 }
 teardown_project() {
   # --ensure 起的是背景常駐行程（輪詢一條、訂閱一條）。留著的話它們會在後面的測試裡
@@ -92,11 +106,10 @@ teardown_project() {
     [ -f "$f" ] || continue
     for v in DK_WATCH_PID DK_EVENTS_PID; do
       p=$(sed -n "s/^$v=\"\([0-9]*\)\"$/\1/p" "$f")
-      [ -n "$p" ] && kill "$p" 2>/dev/null || true
+      fixture_kill_own "$p"
     done
   done
-  p=$(cat "$DK_ROOT/.sessions/chores.watch.pid" 2>/dev/null || true)
-  [ -n "$p" ] && kill "$p" 2>/dev/null || true
+  fixture_kill_own "$(cat "$DK_ROOT/.sessions/chores.watch.pid" 2>/dev/null || true)"
   # setup_multirepo 的兩個 repo 是 $PROJECT 的兄弟目錄（多 repo 的路徑必須在主樹之外，
   # 否則 git 會把它們當成主 repo 的子目錄）—— 沒呼叫過 setup_multirepo 時這兩行是 no-op。
   rm -rf "$PROJECT" "$PROJECT-api" "$PROJECT-shared"

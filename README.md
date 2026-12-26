@@ -4,7 +4,7 @@
 
 以 herdr 為底的多模型 AI 開發團隊套件。一位領導（Claude Code）在主 pane 讀需求、寫 brief、拆波、派工、裁定；員工（`claude` / `codex` / `agy`）各佔一個 pane 實作、測試、審查、互相傳訊。所有記憶都是小型 markdown，領導失憶可一鍵恢復。整個套件就是一個可攜目錄 `.dkbo/`，複製進任何 git 專案即可用。
 
-- 目前版本：`.dkbo/VERSION`（0.22.0），變更紀錄見 [CHANGELOG.md](CHANGELOG.md)
+- 目前版本：`.dkbo/VERSION`（0.23.0），變更紀錄見 [CHANGELOG.md](CHANGELOG.md)
 - Repo：https://github.com/dkbo/dkbo-team
 - 安裝、更新與疑難排解的完整手冊：**[.dkbo/README.md](.dkbo/README.md)**
 
@@ -32,7 +32,7 @@
 **一個任務的生命週期**
 
 1. 你叫 `/dkbo-plan`，對它說「開任務 login，顯示名『使用者登入』，需求是…」。
-2. 領導寫 `brief.md`：目標、驗收標準、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`），必改為 0 才放行、上限 4 輪、到上限由你決定，才把三份（需求原文、brief、裁定摘要）給你確認。這是**關卡①**。
+2. 領導先判流程級別（小／中／大，一句話講原因，你可以改）：小改不開任務、直接派雜務；大的任務寫 brief 前先追問你最多 5 題。接著寫 `brief.md`：目標、驗收標準（每條附檢查方法）、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`，第 2 輪只複查改過的地方）。第 1 輪必改為 0 就過；有必改時中改完可收尾、大至少審 2 輪（收尾要逐條交代；審途中自行由大改中的仍要 2 輪；佇列任務含已移出佇列的，仍要必改為 0），上限 4 輪、到上限由你決定。過了才把需求原文、brief、裁定摘要、級別與沒有再複審的必改給你確認。這是**關卡①**。
 3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/README.md](.dkbo/README.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個新 tab（label 是 `<產品>・<任務>・<狀態>`，見「取名與遠端控制」），並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
 4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，同一個 bug 修一次沒好就升報。
 5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
@@ -52,7 +52,7 @@
 ```bash
 test "$HERDR_ENV" = 1 || { echo "不在 herdr 內"; exit 1; }
 git status --porcelain | grep -q . && { echo "工作樹不乾淨，先 commit"; exit 1; }
-VER=v0.22.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp" \
+VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp" \
   && (cd "$tmp/.dkbo" && rm -rf tasks decisions.md PROJECT.md settings.env .sessions) \
   && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 .dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
@@ -118,11 +118,17 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 某個任務想走 PR 審查時（要有登入好的 `gh`），告訴領導：它用 `dk-ship pr <短名> "<你的原話>"` 開 PR，CI 全綠、審查也有結論後請你授權，再用 `dk-ship pr-merge` 合併。沒有 `gh` 就不能走 PR，只能本機合併後推送。PR 流程只用替身測過，還沒在真的 GitHub 上跑過；細節見同一份文件的「走 PR」。
 
+長期分支只收 PR 時（例：`beta`），在 `settings.env` 設 `DK_PR_BASE="beta"`，任務照舊合併在你自己的工作分支上：`dk-ship deliver "<你的原話>"` 把工作分支開 PR 進收件分支、CI 綠了合併、把結果拉回來（`dk-ship sync` 只拉不推）。跑一次 `dk-ship auto-deliver on "<你的原話>"`，之後每個任務結案都自動交付。要有登入好的 `gh`（`gh auth login`）。要公開的內容先過私有字檢查：清單寫在 `settings.local.env` 的 `DK_PRIVATE_WORDS`，誤判用 `--allow <短 sha>` 放行。細節與停下時怎麼處理見 [.dkbo/README.md](.dkbo/README.md) 的「PR 交付」。尚未在真的 GitHub 上實跑。
+
 ## 取名與遠端控制
 
 任務 tab 自動顯示 `<產品>・<任務>・<狀態>`（例：計畫中、波1、波1審查、等你決定、已完成），隨進度更新；你手動改過的 tab 不覆蓋。`dk-title` 看目前標題、`dk-title set` 改任務名、`dk-title auto` 恢復自動。產品名是 `settings.env` 的 `DK_PRODUCT`（空＝資料夾名）。
 
 `DK_RC="1"` 時，執行領導的 claude 會開 Remote Control，手機上看得到 `<產品>・<任務>`（需要 claude.ai 登入）。**開著的期間對話內容會存在 Anthropic 伺服器**；單一產品設 `DK_RC="0"` 就關掉，整台機器用 Claude Code 的 `disableRemoteControl`。既有專案升級後沒有這個鍵就是不開。每台機器第一次要先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。細節見 [.dkbo/README.md](.dkbo/README.md) 的「取名與遠端控制」。
+
+## Claude 雲端總管
+
+選用功能，目前只支援 Claude Code 雲端 session：一個雲端 session 當總管，把任務分給其他雲端 session。本地 herdr 用法不受影響。說明見 [.dkbo/CLOUD.md](.dkbo/CLOUD.md)。
 
 ## 指令一覽
 
@@ -136,17 +142,18 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` | 列出熔斷中的 kind 與恢復時間（本專案的，加上同一台機器其他專案登記的帳號層熔斷）；解除一個 kind 的熔斷；從其他來源確認額度耗盡時手動登記（沒給 `--until` 就猜現在＋5 小時） |
 | `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log |
-| `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer |
+| `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級 |
+| `dk-tier [N]` | 看 diff 判審查等級 small／medium／heavy（程式行數、危險類別）；`--raise heavy "<理由>"` 往上調 |
 | `dk-wave-close` | 四道閘後關 pane，並在 worktree 內 commit 這一波 |
 | `dk-process` / `dk-resume` | 記事件；印恢復包（brief、本波、裁定、未處理訊息，含任務／本波已進行時長與每位員工等了幾分鐘） |
 | `dk-timeline` | 只讀 process.md 算整張時間表（任務、計畫、每波的 dev 與審查、結案），結案時由 `dk-task-close` 附進 report.md |
 | `dk-metrics [<任務>]`、`dk-metrics --all [<dkbo 目錄>…]` | 只讀任務統計（零 token）：中斷次數（卡審批、額度、逾時、送不到、guard 擋下…）、計畫審查與波審查的輪數、結案方式與自動合併率、各階段耗時，以及每個席次（波×dev 成員）的模型與首次通過結果；`--all` 印跨任務總表、彙總與各 kind／檔位／模型的首次通過率，可再加別的專案的 `.dkbo/` 目錄 |
 | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
 | `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab；結案是合併佇列：持 `merge.lock`、主分支有新變動就先 merge 接進任務分支並重跑測試，綠了才合併（衝突 exit 3、接入後測試紅 exit 7，`--no-sync` 跳過） |
-| `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過；多 repo 專案用 `--repo <名>` 指定 repo |
+| `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過；碰到危險類別不合併，你明講放行才用 `--allow-risk`；多 repo 專案用 `--repo <名>` 指定 repo |
 | `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
 | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
-| `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送 |
+| `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送與交付。設了 `DK_PR_BASE` 的專案：`push`、`pr` 改用 `dk-ship deliver ["<人的原話>"] [--allow <短 sha>]`，另有 `dk-ship sync`、`auto-deliver [on "<人的原話>"｜off]` |
 | `dk-ws` | 產品資料夾 `~/ws/<產品>/<repo>`：`init` 建產品、`add <產品> <來源>` 放 repo、不帶參數列出全部、`check` 查問題、`upgrade "<人的原話>"` 更新 dkbo、`remote <產品> "<人的原話>"` 建私有紀錄倉（要 `gh`） |
 | `dk-boss` | BOSS 層：`start`／`stop`／`resume`、`status`、`pending`、`answer`、`grant`、`drop`、`order`＋`add`＋`go`、`next`、`remove`、`enroll`／`unenroll`、`run`、`upgrade`（見「BOSS 層」） |
 | `dk-chore-tidy` | 雜務檔歸位到日期資料夾、`messages.log` 歸檔（沒有雜務在跑時） |
@@ -163,7 +170,8 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   skills/             init、add-role、auto（自動佇列）、boss（BOSS 層），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC、DK_CTX_WARN
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
+  settings.local.env  這台主機專用、不進版控的蓋寫（可省略；範本在 templates/）；DK_PRIVATE_WORDS 只能寫在這裡
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
   bin/  lib/          dk-* 腳本與共用函式
@@ -179,20 +187,24 @@ example/              給 e2e RUNBOOK 用的最小 Node 專案
 ## 開發與測試
 
 ```bash
-tests/run.sh                          # 單元測試，bats-core 會自動 clone 進 tests/lib；用 tests/stub 的假 herdr
+tests/run.sh                          # 整套單元測試，bats-core 會自動 clone 進 tests/lib；用 tests/stub 的假 herdr
+tests/run.sh --changed origin/beta    # 精簡：快速檢查加上跟改動有關的測試檔（含未 commit 與未追蹤的）
 tests/integration/herdr-real.sh       # 對真 herdr 0.9.0 驗證 stub 假設的 JSON 形狀，零 token
 tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標與提示行為
-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh   # 目標零警告
+shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh   # 目標零警告
 ```
+
+本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版，整套由往正式版那條路的 CI 跑。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要到出正式版前才紅；想在本機跑整套就直接 `tests/run.sh`。
 
 `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
 
 CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，不再往 `## Unreleased` 加），出版時用 `tools/changelog-release <版本> --tests <N>` 合成一個版本節；文件測試放 `25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目。
 
-單元測試與 shellcheck 由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在每次 push 與 PR 上跑（版本字串一致性是其中一個 bats 測試）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
+shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 執行：shellcheck 每次 push 與 PR 都跑；整套單元測試只在 `release/*`、`hotfix/*`、`master`、到 `master` 的 PR 與 `v*` tag 跑，到 `beta` 的 PR 只跑快速檢查與跟改動有關的測試，開發分支可手動執行（版本字串一致性是其中一個 bats 測試，出 beta 前也會單獨跑）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
 
 ## 文件
 
 - [.dkbo/README.md](.dkbo/README.md)：安裝、驗證、日常使用、更新、疑難排解
+- [.dkbo/CLOUD.md](.dkbo/CLOUD.md)：Claude 雲端總管（選用）
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
 - 設計文件不進版控（`docs/` 已 gitignore）：定案的結論寫進 `.dkbo/decisions.md`，待實作的寫成任務的 `plan.md`。

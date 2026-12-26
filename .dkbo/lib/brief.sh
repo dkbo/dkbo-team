@@ -22,13 +22,15 @@ dk__brief_rows() { # BRIEF HEADING → data rows as trimmed "|"-joined cells (ou
     } print out }' \
     | tail -n +2 | grep -v '^（範例）' || true
 }
-dk_brief_finish() { # BRIEF → 標頭（第一個 `## ` 之前）「結案方式：」的值：到三個連續空白或行尾、去頭尾空白。
+dk__brief_head() { # BRIEF KEY → 標頭（第一個 `## ` 之前）「KEY：」的值：到三個連續空白或行尾、去頭尾空白。
   # 沒有那一行印空、回非零；有那一行而值是空的印空、回 0。值合不合法由呼叫端判斷。
   local line
-  line=$(awk '/^## /{exit} /^結案方式：/{print; exit}' "$1")
+  line=$(awk -v k="$2：" '/^## /{exit} index($0, k)==1 {print; exit}' "$1")
   [ -n "$line" ] || return 1
-  printf '%s\n' "${line#結案方式：}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//'
+  printf '%s\n' "${line#"$2："}" | sed -E 's/ {3,}.*$//; s/^[[:space:]]+//; s/[[:space:]]+$//'
 }
+dk_brief_finish() { dk__brief_head "$1" 結案方式; }
+dk_brief_level()  { dk__brief_head "$1" 級別; }
 dk_brief_owners() { dk__brief_rows "$1" "## 檔案所有權"; }   # member|globs|readonly[|exclusive]
 dk_brief_waves()  { dk__brief_rows "$1" "## 波次表"; }       # wave|type|member|what|tier|done|review
 # 上面兩支的輸出仍把欄內的字面管線留成 \|，所以下游不能再拿裸 awk -F'|' 切 —— 「做什麼」欄
@@ -72,6 +74,28 @@ dk_brief_wave_upstream() { # BRIEF WAVE → 這一波裡 group=dev 的成員短�
     [ "$g" = dev ] && echo "$m"
   done
   return 0   # 最後一位不是 dev 時 `[ … ] && echo` 會讓函式回非零，呼叫端在 set -e 下整支退出
+}
+# 切片的「## 測試閘」內文。brief 有非空白的段就逐字用它；沒有就印這台生效的測試指令，也就是
+# dk-wave-close 結波時實際跑的那一條。需要先跑過 dk_settings（DK_TEST_CMD、DK_TEST_LOCAL）並 source repos.sh。
+dk__test_source() { # KEY → 這個鍵的值是本機設定換過的才印來源註記
+  case " ${DK_TEST_LOCAL:-} " in *" $1 "*) printf '%s' '，來自這台的 settings.local.env';; esac
+}
+dk_brief_test_gate() { # BRIEF REPO名... → 段的內文
+  local body name key cmd
+  body=$(dk_brief_section "$1" "## 測試閘"); shift
+  if [[ "$body" =~ [^[:space:]] ]]; then printf '%s\n' "$body"; return 0; fi
+  if dk_repos_multi; then
+    echo "交件前，改到哪個 repo 就在它的 worktree 跑它那一條："
+    for name in "$@"; do
+      key=$(dk_repo_test_key "$name"); cmd=$(dk_repo_test_cmd "$name")
+      [ -n "$cmd" ] || cmd="沒有測試指令，結波不跑它的測試；改到它就自己跑相關測試，寫進 report 的「## 測試」"
+      printf -- '- %s（%s%s）：%s\n' "$name" "$key" "$(dk__test_source "$key")" "$cmd"
+    done
+  elif [ -n "${DK_TEST_CMD:-}" ]; then
+    printf '交件前在 worktree 跑這一條（DK_TEST_CMD%s）：\n\n    %s\n' "$(dk__test_source DK_TEST_CMD)" "$DK_TEST_CMD"
+  else
+    printf '沒有設定測試指令、結波不跑測試（DK_TEST_CMD 是空的%s）。交件前自己跑跟改動相關的測試，指令與結果寫進 report 的「## 測試」。\n' "$(dk__test_source DK_TEST_CMD)"
+  fi
 }
 dk_member_role() { # MEMBER → "role alias" (alias may be empty). role = longest dash-prefix that has a role file.
   local role="$1" alias

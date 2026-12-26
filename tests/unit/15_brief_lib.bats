@@ -110,3 +110,22 @@ T
   fixture_brief "$d"; sed -i '/^結案方式：/d' "$b"; printf '結案方式：自動合併\n' >> "$b"   # 第一個 ## 之後的不算
   run dk_brief_finish "$b"; [ "$status" -ne 0 ]; [ -z "$output" ]
 }
+@test "lanes AC1: dk_brief_level 取標頭的級別" {
+  local v
+  for v in 中 大 "中（人指定）" "大（人指定）" 亂寫; do
+    fixture_brief "$d"; sed -i "3a 級別：$v" "$b"
+    run dk_brief_level "$b"; [ "$status" -eq 0 ]; [ "$output" = "$v" ]
+    fixture_brief "$d"; sed -i "3a 級別： $v   （中、大；預設取高的一級）" "$b"
+    run dk_brief_level "$b"; [ "$status" -eq 0 ]; [ "$output" = "$v" ]
+  done
+  fixture_brief "$d"
+  run dk_brief_level "$b"; [ "$status" -eq 1 ]; [ -z "$output" ]
+  fixture_brief "$d"; sed -i '3a 級別：' "$b"
+  run dk_brief_level "$b"; [ "$status" -eq 0 ]; [ -z "$output" ]
+  fixture_brief "$d"; printf '級別：大\n' >> "$b"   # 第一個 ## 之後的不算
+  run dk_brief_level "$b"; [ "$status" -eq 1 ]; [ -z "$output" ]
+}
+@test "lanes AC1: templates/brief.md 標頭預設 級別：大，附四個合法值" {
+  [ "$(dk_brief_level "$DK_ROOT/templates/brief.md")" = 大 ]
+  grep '^級別：' "$DK_ROOT/templates/brief.md" | grep -F '中｜大｜中（人指定）｜大（人指定）' | grep -q '預設取高的一級'
+}

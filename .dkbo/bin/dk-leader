@@ -5,7 +5,7 @@
 # dk-leader <short> "<display>" --queue <需求檔>  — dk-queue 的執行器用：一律開新 tab 起規劃領導。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-. "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
+. "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
 dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
@@ -149,6 +149,13 @@ if [ "$run" = 1 ]; then
     # 交棒當下每個 repo 都要是乾淨的 git 根（乾淨只看已追蹤檔）。dk-task-new 已經做過名字、
     # 主 repo、git 根三項；「乾淨」是這裡才驗的那一項 —— worktree 從 HEAD 切，此刻才算數。
     dk_repos_check
+    # PR 交付的專案先把收件分支的最新拉回工作分支，新任務才從最新的切。拉不到（沒網路、衝突、別人正在合併）
+    # 不擋開工；鎖最多等 30 秒。
+    if [ -n "$DK_PR_BASE" ] && ! dk_repos_multi; then
+      lw="${DK_MERGE_LOCK_WAIT:-30}"; [[ "$lw" =~ ^[0-9]+$ ]] && [ "$lw" -le 30 ] || lw=30
+      DK_MERGE_LOCK_WAIT="$lw" "$DK_ROOT/bin/dk-ship" sync >&2 </dev/null \
+        || echo "dk-leader: 警告：沒有拉回 $DK_PR_BASE 的最新（原因見上），照目前的工作分支開工" >&2
+    fi
     if [ "${DK_NO_WORKTREE:-}" = 1 ]; then
       # 多 repo 沒有「共同的當前分支」可以就地做，一定要 N 個 worktree（plan.md 決策⑥）。
       if dk_repos_multi; then dk_die "多 repo 模式（DK_REPOS 非空）不支援 DK_NO_WORKTREE：N 個 repo 沒有共同的當前分支，一定要各切一個 worktree"; fi
@@ -218,7 +225,7 @@ if [ "$run" = 1 ]; then
   mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$DK_ROOT_PANE"
   if [ -n "$caller" ] && [ "$caller" != "$DK_ROOT_PANE" ]; then rm -f "$DK_ROOT/.sessions/$caller"; fi
   dk_process "handoff run-leader pane $DK_ROOT_PANE"
-  if ! herdr agent prompt "leader-$short" "讀 .dkbo/LEADER.md 與 .dkbo/skills/run/SKILL.md，然後執行 dk-resume $(basename "$dir") 並開始跑波。" --wait --until working --timeout 15000 >/dev/null; then
+  if ! dk_prompt_start "leader-$short" "讀 .dkbo/LEADER.md 與 .dkbo/skills/run/SKILL.md，然後執行 dk-resume $(basename "$dir") 並開始跑波。"; then
     echo "dk-leader: first prompt to leader-$short failed or timed out; pane $DK_ROOT_PANE 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
     rc_hint "這次開了 Remote Control，先看那個 pane：停在 RC 確認就在那裡按過，再重送提示；CLI 已經退出才把 $DK_ROOT/settings.env 改成 DK_RC=\"0\" 再重跑（pane 還活著時重跑 --run 會判成已交棒，不會用新設定重啟）"
     echo "leader-$short $DK_ROOT_PANE"; exit 1
@@ -246,9 +253,7 @@ fi
 herdr agent start "leader-$short" --kind "$kind" --pane "$pane" -- "${argv[@]}" >/dev/null
 prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" 並開始寫 brief。"
 [ -z "$queue" ] || prompt="讀 .dkbo/LEADER.md 與 .dkbo/skills/plan/SKILL.md，然後執行 .dkbo/bin/dk-task-new $short \"$display\" --from \"$queue\" 並開始寫 brief。這是佇列任務：照 plan 篇的「佇列任務」段一路做到交棒，不要停下來等人說開始。"
-# --until working：見 dk-spawn 的同一段註解。預設的 --wait 等的是「這一輪結束」，
-# 而領導第一輪要讀 LEADER.md 與 plan 篇、跑 dk-task-new、開始寫 brief，一定超過任何合理逾時。
-if ! herdr agent prompt "leader-$short" "$prompt" --wait --until working --timeout 15000 >/dev/null; then
+if ! dk_prompt_start "leader-$short" "$prompt"; then
   echo "dk-leader: first prompt to leader-$short failed or timed out; pane $pane 還活著 —— herdr agent read leader-$short 看它卡在哪，處理後再重送提示" >&2
   echo "leader-$short $pane"; exit 1
 fi

@@ -236,3 +236,23 @@ err_case() { # 描述用的 stderr 關鍵字 腳本參數…
   [ "$rc" -eq 0 ]
   [ ! -s "$O/err" ] || { echo "沒有這類測試卻有 stderr："; cat "$O/err"; false; }
 }
+
+@test "beta：只印那一節，不寫檔、不刪小檔；之後照樣能出正式版" {
+  mk_changelog; mk_two_smalls; printf '0.22.0-beta.2\n' > "$T/.dkbo/VERSION"
+  before="$(snap)"; rel 0.22.0-beta.2 --tests 850 --date 2026-12-25
+  [ "$rc" -eq 0 ] || { cat "$O/err"; false; }
+  [ "$(snap)" = "$before" ]; [ "$(head -1 "$O/out")" = "## 0.22.0-beta.2 — 2026-12-25" ]
+  grep -q '^- fix(foo): 修$' "$O/out"; refute_grep '0.21.0' "$O/out"; grep -q '^- 測試：850 bats（+44；' "$O/out"
+  printf '0.22.0\n' > "$T/.dkbo/VERSION"; rel 0.22.0 --tests 850 --date 2026-12-26; [ "$rc" -eq 0 ]
+  grep -q '^## 0.22.0 — 2026-12-26$' "$T/CHANGELOG.md"; [ ! -e "$T/changes/2026-12-21-chore-foo.md" ]
+}
+@test "beta 錯誤：同號正式版已出過、VERSION 對不上、沒有條目" {
+  mk_changelog; mk_two_smalls
+  before="$(snap)"; rel 0.22.0-beta.1 --tests 850; [ "$rc" -eq 1 ]; [ "$(snap)" = "$before" ]
+  printf '0.21.0-beta.1\n' > "$T/.dkbo/VERSION"; rel 0.21.0-beta.1 --tests 850; [ "$rc" -eq 1 ]; grep -q '已有 ## 0.21.0 節' "$O/err"
+  mk_changelog no-unreleased; rm "$T"/changes/2026-*; printf '0.22.0-beta.1\n' > "$T/.dkbo/VERSION"; rel 0.22.0-beta.1 --tests 850; [ "$rc" -eq 1 ]
+}
+@test "beta 錯誤：別種尾綴一律不收" {
+  mk_changelog; mk_two_smalls
+  for v in 0.22.0-alpha.1 0.22.0-beta 0.22.0-beta.0 0.22.0-rc.1 0.22.0-beta.1x; do rel "$v" --tests 850; [ "$rc" -eq 1 ] || { echo "收了 $v"; false; }; done
+}

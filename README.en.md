@@ -4,7 +4,7 @@
 
 A multi-model AI development team packaged as one portable directory, `.dkbo/`, built on top of herdr. One leader (Claude Code) sits in the main pane, reads the request, writes the brief, splits the work into waves, dispatches, and rules on escalations. Workers (`claude`, `codex`, `agy`) each get their own pane to implement, test, review, and message each other. Every piece of memory is a small markdown file, so a leader that loses its context recovers with one command. Copy `.dkbo/` into any git project and it works.
 
-- Current version: `.dkbo/VERSION` (0.22.0); history in [CHANGELOG.md](CHANGELOG.md)
+- Current version: `.dkbo/VERSION` (0.23.0); history in [CHANGELOG.md](CHANGELOG.md)
 - Repo: https://github.com/dkbo/dkbo-team
 - Full install, update and troubleshooting manual: **[.dkbo/README.md](.dkbo/README.md)** (Traditional Chinese)
 
@@ -32,7 +32,7 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
 **Life of a task**
 
 1. You invoke `/dkbo-plan` and tell it: "open task login, display name 'User login', requirements are…".
-2. The leader writes `brief.md`: goal, acceptance criteria, file ownership, shared contracts, and a wave table with one row per member tagged S/M/L. It runs `dk-brief-check` and only then moves on to review. Next `dk-brief-review` dispatches 2 to 3 reviewers of different kinds to read the raw request and the brief; after each revision the leader asks the same reviewers to look again (`--recheck`), and the loop only lets go once a round has zero must-fix items (at most 4 rounds; at the cap you decide). Only then does the leader hand you all three — the raw request, the brief, and a summary of the ruling — to confirm. This is **gate 1**.
+2. The leader first picks a process level (small / medium / large, with a one-line reason; you can change it): a small change opens no task and goes straight to a chore, and a large one starts with up to 5 questions to you. It then writes `brief.md`: goal, acceptance criteria (each with how to check it), file ownership, shared contracts, and a wave table with one row per member tagged S/M/L. It runs `dk-brief-check` and only then moves on to review. Next `dk-brief-review` dispatches 2 to 3 reviewers of different kinds to read the raw request and the brief; after each revision the leader asks the same reviewers to look again (`--recheck`; in round 2 they only re-check what changed). A first round with zero must-fix items passes; with must-fix items, a medium task can close out after fixing them and a large one needs at least 2 rounds (closing out means answering every item; a task the leader relabels from large to medium mid-review still needs 2 rounds; a queued task still needs zero, even after it is removed from the queue), at most 4 rounds and at the cap you decide. Only then does the leader hand you the raw request, the brief, a summary of the ruling, the level, and any fixes that were not re-reviewed, to confirm. This is **gate 1**.
 3. You invoke `/dkbo-run`: only then does `dk-leader <short> --run` "materialize" the task — one worktree per repo in `DK_REPOS` (a multi-repo project; see [.dkbo/README.md](.dkbo/README.md), Traditional Chinese), a new tab (labeled `<product>・<task>・<status>`, see "Titles and Remote Control") opened in the workspace you invoke `/dkbo-run` from (`HERDR_WORKSPACE_ID`; falls back to `.task.env`'s `DK_WORKSPACE` when empty, and rewrites it when the two differ), and a handoff to an execution leader in its root pane, freeing your session for the next task. Each wave: `dk-wave-open` writes a per-member slice of the brief, `dk-spawn` opens a pane and sends the first prompt. Workers may only edit files they own (in a multi-repo project, ownership and `touched` carry a `<name>:` prefix). When done they write their state and report and send `dk-msg leader "[DONE] …"`.
 4. After a dev is done the leader runs `dk-review-pack` to build the diff pack and `dk-review` to dispatch reviewers; reviewers and qa run in parallel. Important findings go back to the dev as a BUG. One fix attempt per bug, then it escalates.
 5. Any A-or-B choice, any edit outside one's ownership, any tight context: the worker sends `[ESCALATE]`. If the brief settles it the leader replies `[DECISION]` and records a ruling; if it does not, the leader still rules on its own (recorded as `ruling: [自主] …`). **Once `/dkbo-run` starts it never stops to ask you**, so a task keeps running while you sleep; problems that stay unfixed are parked or worked around with the smallest change by a circuit breaker instead of stalling the task.
@@ -52,7 +52,7 @@ Paste this into a Claude Code session running inside herdr at the project root:
 ```bash
 test "$HERDR_ENV" = 1 || { echo "not inside herdr"; exit 1; }
 git status --porcelain | grep -q . && { echo "working tree dirty, commit first"; exit 1; }
-VER=v0.22.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp" \
+VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp" \
   && (cd "$tmp/.dkbo" && rm -rf tasks decisions.md PROJECT.md settings.env .sessions) \
   && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 .dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
@@ -118,11 +118,17 @@ After a task is merged, you say in your own words that it should be pushed, and 
 
 If you want a task reviewed through a pull request (this needs a logged-in `gh`), tell the leader: it opens the PR with `dk-ship pr <name> "<your words>"`, asks for your authorization once CI is green and the review has an outcome, then merges with `dk-ship pr-merge`. Without `gh` there is no PR path; merge locally and push. The PR flow has only been tested against stubs, never against real GitHub.
 
+When a long-lived branch only accepts pull requests (say `beta`), set `DK_PR_BASE="beta"` in `settings.env`; tasks keep merging into your own working branch. `dk-ship deliver "<your words>"` opens a PR from the working branch into that base branch, merges it once CI is green, and pulls the result back (`dk-ship sync` only pulls). Run `dk-ship auto-deliver on "<your words>"` once and every closed task is delivered automatically. This needs a logged-in `gh` (`gh auth login`). Everything that becomes public is checked first: list private words in `DK_PRIVATE_WORDS` in `settings.local.env`, and release a false positive with `--allow <short sha>`. Details, including what to do when delivery stops, are in the "PR 交付" section of [.dkbo/README.md](.dkbo/README.md). Not yet exercised against real GitHub.
+
 ## Titles and Remote Control
 
 The task tab shows `<product>・<task>・<status>` and follows the task as it progresses. The status words are written in Chinese: 計畫中 (planning), 準備中 (preparing), 波N (wave N), 波N審查 (wave N in review), 收尾 (wrapping up), 等你決定 (waiting for you), 已完成 (done), 已放棄 (abandoned). A tab you renamed by hand is never overwritten. `dk-title` shows the current titles, `dk-title set` renames the task, `dk-title auto` goes back to automatic. The product name is `DK_PRODUCT` in `settings.env` (empty means the folder name).
 
 With `DK_RC="1"` the execution leader's claude starts Remote Control, so `<product>・<task>` shows up on your phone (requires a claude.ai login). **While it is on, the conversation is stored on Anthropic's servers.** Set `DK_RC="0"` to turn it off for one product, or use Claude Code's `disableRemoteControl` setting for the whole machine. An existing project without the key stays off after upgrading. The first time on each machine, run `/rc` by hand and accept the confirmation, otherwise the leader hangs on that dialog at start. Details are in the 「取名與遠端控制」 section of [.dkbo/README.md](.dkbo/README.md).
+
+## Claude cloud coordinator
+
+Optional, Claude Code cloud sessions only for now: one cloud session coordinates and hands tasks to other cloud sessions. Local herdr use is unaffected. See [.dkbo/CLOUD.md](.dkbo/CLOUD.md) (in Chinese).
 
 ## Commands
 
@@ -136,17 +142,18 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
 | `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log |
-| `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers |
+| `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers, count and tier chosen by `dk-tier` |
+| `dk-tier [N]` | Grade a diff small / medium / heavy from its code lines and risk categories; `--raise heavy "<reason>"` moves it up |
 | `dk-wave-close` | Four gates, then close panes and commit the wave inside the worktree |
 | `dk-process` / `dk-resume` | Append an event; print the recovery pack (brief, current wave, rulings, unread messages, plus how long the task and the current wave have been running and how long each worker has been waiting) |
 | `dk-timeline` | Read-only: compute the whole timeline from process.md (task, planning, each wave's dev and review, close-out); `dk-task-close` appends it to report.md |
 | `dk-metrics [<task>]`, `dk-metrics --all [<dkbo dir>…]` | Read-only task statistics (zero tokens): interruptions (approval stalls, quota, timeouts, undelivered messages, guard denials…), plan-review and wave-review rounds, finish mode and auto-merge rate, per-phase durations, and each seat (one dev member in one wave) with its model and first-pass result; `--all` prints a cross-task table, totals and the first-pass rate per kind/tier/model, and can take other projects' `.dkbo/` directories |
 | `dk-status --json [<task>]` | Read-only: print the task memory as JSON for the dashboard (no task: a summary of every task; with a task: that task's detail; never calls herdr, writes no file); schema in `.dkbo/status-schema.md` |
 | `dk-task-close` | Merge into the main branch, remove the worktree, mark INDEX done; the task tab is not closed automatically (the last line prints `herdr tab close <id>`; close it yourself after reading the report); `--auto` is run by the leader only when gate 1 chose auto-merge and exits 6 when it declines; `自動合併並關 tab` closes the tab a few seconds later; closing is a merge queue: it holds `merge.lock`, merges new main-branch changes into the task branch first and re-runs the tests, and only merges once they are green (conflict exits 3, red tests after the sync exit 7, `--no-sync` skips it) |
-| `dk-chore` / `dk-chore-close` | Dispatch and finish a chore; a `--code` one merges only after tests pass, `--skip-tests "<reason>"` skips them; in a multi-repo project pick the repo with `--repo <name>` |
+| `dk-chore` / `dk-chore-close` | Dispatch and finish a chore; a `--code` one merges only after tests pass, `--skip-tests "<reason>"` skips them; one that touches a risk category is not merged unless you say so (`--allow-risk`); in a multi-repo project pick the repo with `--repo <name>` |
 | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; `remove`, `resume`, `stop` |
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
-| `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes |
+| `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes and deliveries. With `DK_PR_BASE` set, `push` and `pr` are replaced by `dk-ship deliver ["<your own words>"] [--allow <short sha>]`, plus `dk-ship sync` and `auto-deliver [on "<your own words>"｜off]` |
 | `dk-ws` | Product folders `~/ws/<product>/<repo>`: `init` creates a product, `add <product> <source>` puts a repo in it, no argument lists them all, `check` reports problems, `upgrade "<your words>"` updates dkbo, `remote <product> "<your words>"` creates a private record repo (needs `gh`) |
 | `dk-boss` | BOSS layer: `start` / `stop` / `resume`, `status`, `pending`, `answer`, `grant`, `drop`, `order` + `add` + `go`, `next`, `remove`, `enroll` / `unenroll`, `run`, `upgrade` (see "BOSS layer") |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
@@ -163,7 +170,8 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_PRODUCT, DK_RC, DK_CTX_WARN
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
+  settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
   bin/  lib/          dk-* scripts and shared functions
@@ -179,20 +187,24 @@ example/              minimal Node project used by the e2e RUNBOOK
 ## Development and testing
 
 ```bash
-tests/run.sh                          # unit tests; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+tests/run.sh                          # full unit suite; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+tests/run.sh --changed origin/beta    # trimmed: quick checks plus tests related to your changes (uncommitted and untracked included)
 tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
 tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
-shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tests/run.sh   # target: zero warnings
+shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tests/run.sh   # target: zero warnings
 ```
+
+This repo's `DK_TEST_CMD` is `tests/run.sh --changed origin/beta`: closing a wave or a task locally runs only the trimmed set, and CI runs the full suite on the way to a release. The trade-off is that a local green only covers tests related to your changes, so a miss shows up late; run `tests/run.sh` for the full suite locally.
 
 `tests/e2e/RUNBOOK.md` walks a full task by hand with `example/` as the target project. Every script change starts with a failing bats test.
 
 New CHANGELOG entries go into `changes/<task-folder>.md` (one fragment per task; nothing is added to `## Unreleased` any more) and `tools/changelog-release <version> --tests <N>` merges them into one version section at release time; documentation tests live in `25_docs_<task-short>.bats` and read their own entries through `changes_text`.
 
-The unit tests and shellcheck run on every push and pull request via [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (version-string consistency is one of the bats tests). Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
+CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on every push and pull request. The full unit test suite runs only for `release/*`, `hotfix/*`, `master`, pull requests into `master` and `v*` tags; pull requests into `beta` run a quick set plus the tests related to the changed files. Run the workflow manually to test a development branch. Version-string consistency is one of the bats tests and is also checked before each beta. Pushing a `v*` tag additionally checks that the tag matches `.dkbo/VERSION` and that CHANGELOG.md has an entry for it.
 
 ## Documents
 
 - [.dkbo/README.md](.dkbo/README.md): install, verify, daily use, upgrade, troubleshooting (Traditional Chinese)
+- [.dkbo/CLOUD.md](.dkbo/CLOUD.md): the optional Claude cloud coordinator (Chinese)
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
 - Design documents are not version-controlled (`docs/` is gitignored): settled conclusions go into `.dkbo/decisions.md`, and work still to be done becomes a task's `plan.md`.

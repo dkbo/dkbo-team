@@ -494,3 +494,92 @@ other_task() {
   [ -f "$DK_ROOT/tasks/2026-12-01-fin/.task.env" ]
   rm -rf "$src"
 }
+
+# ── 流程級別與檢查方法（lanes AC1、AC2）───────────────────────────────────────────
+level_brief() { # 級別值 — 1 波、2 位成員、沒有 L、每條 AC 都有檢查方法的 brief
+  fixture_brief "$d"
+  sed -i '/^| 2 | 實作 | frontend-cart /d' "$b"
+  sed -i 's/^\(- \[ \] .*\)$/\1（檢查：bats 綠）/' "$b"
+  sed -i "3a 級別：$1" "$b"
+}
+break_waves()   { printf '| 2 | 實作 | frontend-cart | 表單 | S | 可用 | 預設 |\n' >> "$b"; }
+break_members() { # 同一波 4 位
+  sed -i '/^| qa | tests/a | backend-b | db/** | — |\n| backend-c | ops/** | — |' "$b"
+  printf '| 1 | 實作 | backend-b | 遷移 | M | 過 | |\n| 1 | 實作 | backend-c | 部署 | M | 過 | |\n' >> "$b"
+}
+break_tier()    { sed -i 's#^| 1 | 實作 | backend | POST /login | M |#| 1 | 實作 | backend | POST /login | L |#' "$b"; }
+
+@test "lanes AC1: 四個合法值各過（有無尾註皆可）" {
+  local v
+  for v in 中 大 "中（人指定）" "大（人指定）"; do
+    level_brief "$v"; run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+    level_brief "$v   （預設取高的一級）"; run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+  done
+}
+
+@test "lanes AC1: 非法值與空值 FAIL 並列出四個值" {
+  local v
+  for v in 小 "" "中 （人指定）" "大（人指定）（說明）"; do
+    level_brief "$v"; run dk-brief-check; [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL 級別: 值須為 中、大、中（人指定）、大（人指定）"* ]]; [[ "$output" == *"1 FAIL"* ]]
+  done
+}
+
+@test "lanes AC1: 中 超過 1 波／超過 3 位成員／有 L 各 FAIL 並寫明哪一條、改成 大" {
+  local c
+  for c in "waves:波次表有 2 波" "members:成員有 4 位" "tier:難度 L"; do
+    level_brief 中; "break_${c%%:*}"
+    run dk-brief-check; [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL 級別: "*"${c#*:}"*"改成 大"* ]]; [[ "$output" == *"1 FAIL"* ]]
+  done
+}
+
+@test "lanes AC1: 中（人指定）同樣三種情況只 WARN；大 不檢查" {
+  local c
+  for c in "waves:波次表有 2 波" "members:成員有 4 位" "tier:難度 L"; do
+    level_brief "中（人指定）"; "break_${c%%:*}"
+    run dk-brief-check; [ "$status" -eq 0 ]; [[ "$output" == *"WARN 級別: "*"${c#*:}"* ]]; refute_grep FAIL <<< "$output"
+    level_brief 大; "break_${c%%:*}"
+    run dk-brief-check; [ "$status" -eq 0 ]; refute_grep 級別 <<< "$output"
+  done
+}
+
+@test "lanes AC1: 沒有級別行的舊 brief，2 波加 L 也照過、輸出不變" {
+  fixture_brief "$d"; break_tier
+  run dk-brief-check; [ "$status" -eq 0 ]; refute_grep -e 級別 -e '檢查' <<< "$output"
+  fixture_brief "$d"; run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+}
+
+@test "lanes AC2: 缺 0 條檢查方法 → OK（含整句裡另外提到「檢查：」）" {
+  level_brief 大; sed -i 's/^- \[ \] renderLogin.*$/- [x] 缺「檢查：」會擋（檢查：跑 16）/' "$b"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+}
+
+@test "lanes AC2: 缺 2 條 → 逐條點出第幾條" {
+  level_brief 大
+  sed -i 's/^\(- \[ \] POST.*\)（檢查：bats 綠）$/\1/' "$b"
+  sed -i '/^- \[ \] renderLogin/a - [ ] 第三條（檢查：bats 綠）\n- [ ] 第四條' "$b"
+  run dk-brief-check; [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL 驗收標準 第 1 條"* ]]; [[ "$output" == *"FAIL 驗收標準 第 4 條"* ]]; [[ "$output" == *"2 FAIL"* ]]
+  refute_grep -e '第 2 條' -e '第 3 條' <<< "$output"
+}
+
+@test "lanes AC2: 「檢查：」後面是空白 → FAIL" {
+  local tail
+  for tail in "（檢查：）" "（檢查：  ）" "（檢查：　）" "檢查： " "要有「檢查：」（檢查：）"; do
+    level_brief 大; sed -i "s/^\(- \[ \] POST.*\)（檢查：bats 綠）\$/\1$tail/" "$b"
+    run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 驗收標準 第 1 條"* ]]; [[ "$output" == *"1 FAIL"* ]]
+  done
+}
+
+@test "lanes AC2: 沒有級別行的舊 brief 不檢查" {
+  fixture_brief "$d"   # AC 兩條都沒有檢查方法
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ]
+}
+
+@test "lanes AC2: 範本的 AC 範例帶檢查方法，沒填就 FAIL" {
+  local t="$DK_ROOT/templates/brief.md"
+  grep -q '能用數字就用數字' "$t"; grep -q '^- \[ \] AC1.*（檢查：）' "$t"
+  level_brief 大; sed -i 's/^- \[ \] POST.*$/'"$(grep '^- \[ \] AC1' "$t")"'/' "$b"
+  run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 驗收標準 第 1 條"* ]]
+}

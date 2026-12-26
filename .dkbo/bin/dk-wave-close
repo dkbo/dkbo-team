@@ -2,7 +2,7 @@
 # dk-wave-close [--force] [-m "<commit msg>"] | dk-wave-close --agent <agent>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
 dk_require_herdr
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
@@ -66,7 +66,7 @@ if [ "$legacy" = 0 ]; then
       t && /^## /{exit}
       t && /^### 紅/{s="r"; next}
       t && /^### 綠/{s="g"; next}
-      t && s!="" && /^[^[:space:]（]/{
+      t && s!="" && (/^[^[:space:]（]/ || /^(    |\t)[[:space:]]*[^[:space:]]/) {   # 縮排 4 格或 tab 是 markdown 的程式碼區塊
         n[s]++
         if (n[s]==1 && $0 ~ /^不適用[:：]/) ok[s]=1   # 沒有測試的波：首行就是豁免宣告（半形／全形冒號都算）
         if (n[s]>=2) ok[s]=1                      # 指令列＋輸出，至少兩行
@@ -112,12 +112,18 @@ if [ -n "$problems" ] && [ "$force" = 0 ]; then printf 'dk-wave-close: refused (
 # 差異包（N.diff.sums）與現在的 diff：一樣就記 review-covered，不一樣就把審後才改的檔列出來記
 # review-drift —— 只記不擋，結案報告與整枝評議據此判斷要不要補看（下游專案 A 的 cuteui：快照其實
 # 就是最終版，reviewer 卻以為 qa 還在改而跳過 e2e，報告又寫成「沒有未經審查的波」）。
+# 變動的檔全部是一般文件（lib/tier.sh 的 dk_doc_plain）就改記 review-docs：--auto 只認 review-drift，不退回。
 if [ "$legacy" = 0 ] && [ -n "$n" ] && [ -f "$dir/waves/$n.diff.sums" ]; then
   if now_sums=$("$DK_ROOT/bin/dk-review-pack" "$n" --sums 2>/dev/null); then
     drift=$(awk -F'\t' 'NR==FNR {old[$1 FS $2] = $3; next}
       { k = $1 FS $2; if (old[k] != $3) print $2; delete old[k] }
-      END { for (k in old) { split(k, p, FS); print p[2] } }' "$dir/waves/$n.diff.sums" <(printf '%s\n' "$now_sums" | grep . || true) | sort -u | tr '\n' ' ' | sed 's/ *$//')
+      END { for (k in old) { split(k, p, FS); print p[2] } }' "$dir/waves/$n.diff.sums" <(printf '%s\n' "$now_sums" | grep . || true) | sort -u)
+    docs_only=0; if dk_docs_only <<< "$drift"; then docs_only=1; fi   # 接成一行之前判：檔名可以有空白
+    drift=$(printf '%s' "$drift" | tr '\n' ' ')
     if [ -z "$drift" ]; then dk_process "review-covered $n"
+    elif [ "$docs_only" = 1 ]; then
+      echo "dk-wave-close: 審查之後只改了文件，不用重審：$drift"
+      dk_process "review-docs $n: $drift"
     else
       echo "dk-wave-close: 審查之後又改過、reviewer 沒看過最終版的檔：$drift（要補看就 dk-review-pack $n 再派複看；不補就寫進 report 的遺留）"
       dk_process "review-drift $n: $drift"
@@ -127,6 +133,10 @@ fi
 tests="skipped (no DK_TEST_CMD)"
 if [ "$legacy" = 0 ]; then   # gate c
   mkdir -p "$dir/waves"
+  if [ -n "${DK_TEST_LOCAL:-}" ]; then   # 留在 process：之後換一台或刪掉本機檔，dk-task-close --auto 照樣認得
+    echo "dk-wave-close: 測試用的是這台的 settings.local.env（$DK_TEST_LOCAL），不是專案那份；這個任務不會自動合併" >&2
+    dk_process "tests-local: $DK_TEST_LOCAL"
+  fi
   # 測試指令拿到的是一個不含任何 DK_* 與 HERDR_* 的環境。領導這一側的 DK_ROOT／DK_PROJECT_ROOT／DK_WORKTREE
   # 整包傳下去的話，測試裡任何 source lib/common.sh 的東西都會照 `${DK_X:-預設}` 吃到繼承值而打到
   # 真 repo —— 2026-09-19 領導在自己 session 跑 gate c，就這樣在源碼倉建了 7 個 worktree 與 8 個
@@ -216,7 +226,7 @@ else
   # 本波耗時。dk-resume 給的是「還在跑多久」，這一行留下「跑了多久」，dk-timeline 再從
   # process.md 的既有 token 把整張表算出來 —— 三支共用 lib/common.sh 的同一份換算。
   w_open=$(dk_ts_pick "$dir/process.md" wave-open "${n:-}")
-  w_dev=$(dk_ts_pick "$dir/process.md" dev-done wave "${n:-}")
+  w_dev=$(dk_dev_done_at "$dir/process.md" "${n:-}")
   r_spawn=$(dk_ts_pick "$dir/process.md" review "${n:-}" spawned)
   r_verdict=$(dk_ts_pick "$dir/process.md" review "${n:-}" verdict)
   r_skip=$(dk_ts_pick "$dir/process.md" review "${n:-}" "skipped:")

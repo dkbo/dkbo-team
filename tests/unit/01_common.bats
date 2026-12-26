@@ -20,6 +20,12 @@ teardown() { teardown_project; }
   dk_ver_ge 1.2.0-rc1 1.2.0     # a suffix is ignored, not treated as older
   dk_ver_ge 0.09.0 0.9.0        # a leading zero is decimal, not octal
 }
+@test "dk_release_ge: beta 比同號正式版舊、比上一版新，beta 之間照數字比" {
+  dk_release_ge 0.23.0 0.23.0-beta.1; refute dk_release_ge 0.23.0-beta.1 0.23.0
+  dk_release_ge 0.23.0-beta.1 0.22.9; refute dk_release_ge 0.22.9 0.23.0-beta.1
+  dk_release_ge 0.23.0-beta.10 0.23.0-beta.9; refute dk_release_ge 0.23.0-beta.9 0.23.0-beta.10
+  dk_release_ge 0.23.0-beta.2 0.23.0-beta.2; dk_release_ge 0.23.0 0.23.0; refute dk_release_ge 0 0.23.0-beta.1
+}
 @test "dk_require_herdr passes in silence on the verified herdr series" {
   run dk_require_herdr; [ "$status" -eq 0 ]; [ -z "$output" ]
 }

@@ -31,6 +31,11 @@ teardown() { teardown_project; }
   refute_grep '^pane close' "$HERDR_STUB_LOG"
 }
 
+@test "領導首段提示沒被確認而它閒著 → 自動補送一次" {
+  HERDR_STUB_FAIL_FIRST="agent prompt" run dk-leader pay "金流"; [ "$status" -eq 0 ]
+  [ "$(grep -c '^agent prompt leader-pay ' "$HERDR_STUB_LOG")" = 2 ]
+}
+
 # --- dk-leader <short> --run：實體化 + 交棒（0.10.0） ---------------------------
 # 單 repo 與多 repo（DK_REPOS）兩種模式。
 

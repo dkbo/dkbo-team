@@ -27,5 +27,8 @@
 ## 驗收標準（全文）
 {{ACCEPTANCE}}
 
+## 測試閘
+{{TEST_GATE}}
+
 ## 同波成員
 {{PEERS}}

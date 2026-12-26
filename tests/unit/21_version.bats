@@ -1,13 +1,16 @@
 load ../helpers
 setup() { setup_project; }
 teardown() { teardown_project; }
+# beta（x.y.z-beta.N）只升 .dkbo/VERSION：README 的安裝版本與 CHANGELOG 首節留在上一個正式版。
+top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.md" | awk '{print $2}'; }
 
 @test "VERSION is semver and dk-version prints it" {
-  v=$(cat "$DK_ROOT/VERSION"); [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  v=$(cat "$DK_ROOT/VERSION"); [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
   run dk-version; [ "$status" -eq 0 ]; [ "$output" = "dkbo $v" ]
 }
 @test "every dkbo version string in the READMEs matches .dkbo/VERSION" {
   v=$(tr -d '[:space:]' < "$REPO_ROOT/.dkbo/VERSION"); n=0
+  case "$v" in *-beta.*) v=$(top_release);; esac
   for f in README.md README.en.md .dkbo/README.md; do
     found=$(grep -vF herdr "$REPO_ROOT/$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)   # herdr 有自己的版號
     [ -n "$found" ] || { echo "no version string in $f"; false; }
@@ -38,15 +41,13 @@ teardown() { teardown_project; }
 }
 @test "the newest CHANGELOG section matches .dkbo/VERSION" {
   v=$(tr -d '[:space:]' < "$REPO_ROOT/.dkbo/VERSION")
-  top=$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.md" | awk '{print $2}')
+  top=$(top_release)
+  case "$v" in *-beta.*) . "$DK_ROOT/lib/common.sh"; refute dk_release_ge "$top" "$v"; return 0;; esac   # 正式版已出就不該還是 beta
   [ "$top" = "$v" ] || { echo "CHANGELOG top is '$top' but .dkbo/VERSION is '$v'"; false; }
 }
-@test "CHANGELOG 首節列出本版的每一條變更" {
+@test "CHANGELOG 首節有變更條目與實跑的測試條數" {
   sec=$(awk '/^## [0-9]/{n++} n==1' "$REPO_ROOT/CHANGELOG.md")
-  for w in 'feat(boss)' 'feat(ws)' 'feat(ship)' 'feat(queue)' 'feat(pending)' 'feat(rc)' 'feat(session)' \
-           'feat(metrics)' 'dk-boss' 'dk-ws' 'dk-ship' 'dk-queue' 'test:' '測試：' '升級：' '升級（BOSS）'; do
-    [[ "$sec" == *"$w"* ]] || { echo "CHANGELOG 首節缺 $w"; false; }
-  done
+  grep -qE '^- (feat|fix|docs|refactor|test|chore|perf)(\(|:)' <<< "$sec" || { echo "CHANGELOG 首節沒有任何變更條目"; false; }
   # 測試條數是實跑值，不留 N 佔位
   grep -qE '^- 測試：[0-9]+ bats（\+[0-9]+；' <<< "$sec" || { echo "CHANGELOG 首節測試條數仍是佔位"; false; }
 }

@@ -152,3 +152,13 @@ fake_git_repo() {
   [ "$(ls -A "$dest/.dkbo/.sessions")" = ".gitkeep" ]
   rm -rf "$dest"
 }
+
+@test "teardown_project 只殺夾具自己起的守望，不殺 PID 剛好同號的無關行程" {
+  local other own d="$DK_ROOT/tasks/2026-01-01-old"
+  sleep 60 3>&- & other=$!
+  printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' > "$DK_ROOT/bin/dk-fakewatch"; chmod +x "$DK_ROOT/bin/dk-fakewatch"
+  "$DK_ROOT/bin/dk-fakewatch" 3>&- >/dev/null 2>&1 & own=$!
+  mkdir -p "$d"; printf 'DK_WATCH_PID="%s"\nDK_EVENTS_PID="%s"\n' "$other" "$own" > "$d/.task.env"
+  sleep 0.3; teardown_project; wait "$own" 2>/dev/null || true   # 沒被殺的話這裡會卡住
+  kill -0 "$other"; kill "$other"
+}

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# tools/release <子指令> — 版號與發布，由 .github/workflows/ 呼叫；本機也能跑，只有 sync 會推送。
+#
+#   next [--hotfix]              下一個正式版號：上一版＋changes/ 小檔。有 `- feat` 升中間位，否則升最後一位；沒有小檔就什麼都不印。
+#                                --hotfix 一律升最後一位，小檔裡有 feat 就報錯。
+#   next-beta                    下一個 beta 版號（同一個 x.y.z 已有的 beta tag 最大號 +1）；沒有小檔就什麼都不印。
+#   beta --tests <N> --notes <檔>  做出 beta 的 commit 與 tag（不屬於任何分支），說明寫進檔，印版號。沒有小檔就什麼都不做。
+#   prepare --tests <N> [--hotfix] 開 release/<版本> 分支，升 VERSION 與 README、合成 CHANGELOG、commit，印版號。
+#   notes <版本>                 印 CHANGELOG 的那一節。
+#   sync [<remote>]              把 <remote>/master 合進 <remote>/beta 並推上去。印 none／pushed。
+#
+# beta 分支上的 .dkbo/VERSION 一直是上一個正式版：beta 版號只在 tag 指的那個 commit 裡。所以沒有人要在 PR 裡
+# 改版號，master 合回 beta 時 VERSION、README、CHANGELOG 也不會衝突。
+# 退出碼：0 成功；1 錯誤；3 sync 合不起來或推不上去（beta 沒有變）。
+set -euo pipefail
+die() { echo "release: $*" >&2; exit 1; }
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+g() { git -c core.quotePath=false "$@"; }
+
+tests=""; notes=""; hotfix=0; args=()
+[ $# -ge 1 ] || die "用法見檔頭"
+cmd="$1"; shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tests|--notes) [ $# -ge 2 ] || die "$1 要帶值"; if [ "$1" = --tests ]; then tests="$2"; else notes="$2"; fi; shift 2;;
+    --hotfix) hotfix=1; shift;;
+    -*) die "未知旗標 $1";;
+    *) args+=("$1"); shift;;
+  esac
+done
+
+entries() { find changes -maxdepth 1 -type f -name '*.md' ! -name README.md | LC_ALL=C sort; }
+has_feat() { entries | tr '\n' '\0' | xargs -0 grep -qE '^- feat(\(|:)'; }
+next() { # → 版號；沒有小檔印空
+  local v a b c
+  [ -n "$(entries)" ] || return 0
+  v=$(tr -d '[:space:]' < .dkbo/VERSION)
+  [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || die ".dkbo/VERSION 要是上一個正式版 x.y.z，現在是 '$v'"
+  a=${BASH_REMATCH[1]}; b=${BASH_REMATCH[2]}; c=${BASH_REMATCH[3]}
+  if has_feat; then
+    [ "$hotfix" = 0 ] || die "hotfix 不能帶新功能（changes/ 裡有 - feat）；新功能走 beta"
+    b=$((b + 1)); c=0
+  else c=$((c + 1)); fi
+  v="$a.$b.$c"
+  ! g rev-parse -q --verify "refs/tags/v$v" >/dev/null || die "v$v 已經發布過，這個分支還沒接上它；先把 master 合進來"
+  echo "$v"
+}
+next_beta() {
+  local v n
+  v=$(next); [ -n "$v" ] || return 0
+  n=$(g tag --list "v$v-beta.*" | sed -nE 's/^.*-beta\.([0-9]+)$/\1/p' | sort -n | tail -n 1)
+  echo "$v-beta.$((${n:-0} + 1))"
+}
+clean() { [ -z "$(g status --porcelain --untracked-files=no)" ] || die "工作樹有未 commit 的改動"; }
+
+case "$cmd" in
+  next) next;;
+  next-beta) next_beta;;
+  beta)
+    if [ -z "$tests" ] || [ -z "$notes" ]; then die "beta 要 --tests 與 --notes"; fi
+    clean; v=$(next_beta); [ -n "$v" ] || exit 0
+    g checkout -q --detach
+    echo "$v" > .dkbo/VERSION
+    tools/changelog-release "$v" --tests "$tests" > "$notes" || { g checkout -q -- .dkbo/VERSION; exit 1; }
+    g commit -q -m "release: $v" -- .dkbo/VERSION
+    g tag -a -m "dkbo $v" "v$v"; echo "$v";;
+  prepare)
+    [ -n "$tests" ] || die "prepare 要 --tests"
+    clean; v=$(next); [ -n "$v" ] || die "changes/ 沒有小檔，沒東西可發布"
+    old=$(tr -d '[:space:]' < .dkbo/VERSION)
+    g checkout -q -b "release/$v"
+    echo "$v" > .dkbo/VERSION
+    for f in README.md README.en.md .dkbo/README.md; do   # 提到 herdr 的行是 herdr 的版號
+      t=$(mktemp); sed "/herdr/!s/${old//./\\.}/$v/g" "$f" > "$t"; cat "$t" > "$f"; rm -f "$t"
+    done
+    tools/changelog-release "$v" --tests "$tests" >&2
+    g add -A -- .dkbo/VERSION README.md README.en.md .dkbo/README.md CHANGELOG.md changes
+    g commit -q -m "release: $v"; echo "$v";;
+  notes)
+    [ "${#args[@]}" -eq 1 ] || die "notes 要一個版號"
+    out=$(awk -v h="## ${args[0]} " '/^## /{ f = (index($0, h) == 1); next } f' CHANGELOG.md)
+    [ -n "$out" ] || die "CHANGELOG 沒有 ## ${args[0]} 節"
+    printf '%s\n' "$out" | sed '/./,$!d';;
+  sync)
+    r="${args[0]:-origin}"; clean
+    for _ in 1 2 3; do   # 合好到推上去之間 beta 可能又有新 commit：重抓再合，不強推
+      g fetch -q "$r" "+refs/heads/master:refs/remotes/$r/master" "+refs/heads/beta:refs/remotes/$r/beta"
+      if g merge-base --is-ancestor "$r/master" "$r/beta"; then echo none; exit 0; fi
+      g checkout -q --detach "$r/beta"
+      if ! g merge -q --no-ff -m "sync: master → beta" "$r/master" >&2; then
+        g merge --abort || true; echo "release: master 合不進 beta，有衝突" >&2; exit 3
+      fi
+      if g push -q "$r" HEAD:refs/heads/beta >&2; then echo pushed; exit 0; fi
+    done
+    echo "release: 推不上 beta（有分支保護，或一直有人在推）" >&2; exit 3;;
+  *) die "未知子指令 $cmd";;
+esac

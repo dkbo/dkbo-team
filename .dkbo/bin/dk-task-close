@@ -49,6 +49,8 @@ commit_memory() {
   dk_commit_memory "dkbo memory: task $DK_SHORT — $DK_DISPLAY" "$dir" "$DK_ROOT/tasks/INDEX.md" "$DK_ROOT/decisions.md" \
     || echo "dk-task-close: 任務記憶沒 commit 成功，請自己 git add \"$dir\" 並 commit" >&2
 }
+# 三個真的結案的出口用這支：任務不會再跑了，紀錄裡的家目錄路徑（帶使用者名稱）換成 ~ 再進版控。
+final_memory() { dk_scrub_home "$dir"; commit_memory; }
 index_set() {
   dk_index_set "$DK_DISPLAY" "$1" "$2" \
     || echo "dk-task-close: INDEX 沒有名稱為「$DK_DISPLAY」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
@@ -164,6 +166,10 @@ auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ �
   if [ "$multi" = 1 ]; then ms_check_cmds; fi
   # ⑥ 補（parallel AC4）：接主分支後紅過一次就等人，之後開修復波修好也一樣（與「紅過就退回」一致）
   if grep -qE '^[^ ]+ main-sync tests failed' "$p" 2>/dev/null; then decline "接主分支後測試紅過"; fi
+  # ⑥ 補：測試指令被某台主機的 settings.local.env 換過，綠燈不代表專案那份測試是綠的
+  if [ -n "${DK_TEST_LOCAL:-}" ] || grep -qE '^[^ ]+ tests-local: ' "$p" 2>/dev/null; then
+    decline "測試指令被本機設定換過，沒跑專案那份"
+  fi
   # ⑦ brief 的驗收標準段沒有帶【未達成】標記的 AC 行
   if awk '/^## /{s=($0 ~ /^## 驗收標準/); next} s && /^- \[[ x]\] AC/ && index($0, "【未達成】"){f=1} END{exit !f}' "$dir/brief.md" 2>/dev/null; then
     decline "有驗收項未達成"
@@ -641,7 +647,7 @@ if [ "$abandon" = 1 ]; then
   index_set abandoned "$reason"
   dk_process "task-close abandoned: $reason"
   dk_title_sync "$dir" || true   # 守望已經停掉，最後一次由這裡更新（下面兩處同理）
-  commit_memory
+  final_memory
   echo abandoned; finish_note; exit 0
 fi
 if [ "$legacy" = 0 ] && [ ! -f "$dir/.repos" ]; then
@@ -736,8 +742,8 @@ if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then   # --no-worktree task: work al
   dk_process "task-close in-tree $sha"
   dk_title_sync "$dir" || true
   fill_timeline; set_result_line "in-tree $sha"; set_summary_line in-tree "$sha"; set_decline_line ""
-  commit_memory
-  echo "closed $sha"; finish_note; exit 0
+  final_memory
+  echo "closed $sha"; dk_deliver_after_close; finish_note; exit 0
 fi
 
 # ── 兩階段合併（AC13）─────────────────────────────────────────────────────────
@@ -821,7 +827,8 @@ if [ "$auto" = 1 ]; then
     dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
   fi
 fi
-commit_memory
+final_memory
 echo "merged $sha"; [ -z "$merges_line" ] || echo "$merges_line"
+dk_deliver_after_close   # 要在 final_memory 之後：INDEX 的 done 列要在這次交付裡
 finish_note
 if [ "$tab_scheduled" = 1 ]; then auto_close_tab; else dk_title_sync "$dir" || true; fi

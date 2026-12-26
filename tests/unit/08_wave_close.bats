@@ -149,6 +149,16 @@ teardown() { teardown_project; }
   printf '# backend 報告\n## 測試\n### 紅\n$ npm test -- login\nFAIL not defined\n### 綠\n$ npm test -- login\n3 passed\n' > "$d/state/backend.report.md"
   run dk-wave-close; [ "$status" -eq 0 ]
 }
+@test "gate b: 證據寫成縮排程式碼區塊也算；清單續行的縮排不算" {
+  printf '# r\n## 測試\n### 紅\n\n    $ npm test\n    FAIL 1\n\n### 綠\n\n\t$ npm test\n\t3 passed\n' > "$d/state/backend.report.md"
+  run dk-wave-close; [ "$status" -eq 0 ]
+}
+@test "gate b: 只有一行縮排、或一行說明加續行，仍不放行" {
+  for body in '    $ npm test' '- 跑過了\n  會過'; do
+    printf "# r\n## 測試\n### 紅\n\$ npm test\nFAIL\n### 綠\n$body\n" > "$d/state/backend.report.md"
+    run dk-wave-close; [ "$status" -eq 1 ]; [[ "$output" == *"兩行以上"* ]]
+  done
+}
 @test "gate b: 不適用 是單行豁免" {
   printf '# backend 報告\n## 測試\n### 紅\n不適用: 純文件波\n### 綠\n不適用: 純文件波\n' > "$d/state/backend.report.md"
   run dk-wave-close; [ "$status" -eq 0 ]
@@ -212,6 +222,18 @@ P
   m=$(( 10#${BASH_REMATCH[1]} )); exp=$(( 10#$H * 60 + 10#$MM ))
   [ "$m" -ge "$exp" ] && [ "$m" -le "$((exp+1))" ]   # 跨分鐘時容一分
   grep -q ' wave 1 耗時 .*m（dev 19m、審查 7m）$' "$d/process.md"
+}
+@test "結波的 dev 時長算到第一次派審查前的交件，之後補件不算進來" {
+  T=$(date +%Y-%m-%d); base=$(git -C "$WORKTREE_PATH" rev-parse --short=7 HEAD)
+  cat > "$d/process.md" <<P
+${T}T00:00 wave-open 1 base $base members backend qa
+${T}T00:14 dev-done wave 1 (1: backend)
+${T}T00:14 review 1 spawned login-reviewer-a(claude)
+${T}T00:24 review 1 verdict a: ok
+${T}T00:25 dev-done wave 1 (1: backend)
+P
+  run dk-wave-close; [ "$status" -eq 0 ]
+  [[ "$output" == *"（dev 14m、審查 10m）"* ]]
 }
 @test "AC6: 缺 dev-done 該欄印 —，純文件波審查欄印 skip" {
   T=$(date +%Y-%m-%d); base=$(git -C "$WORKTREE_PATH" rev-parse --short=7 HEAD)
@@ -360,4 +382,9 @@ hold_panes_lock() {
   refute_grep -q '^pane close' "$HERDR_STUB_LOG"
   echo "$(date +%Y-%m-%dT%H:%M) review 1 verdict a: ok e: ok f: skipped (limit) note: 見 report" >> "$d/process.md"
   run dk-wave-close; [ "$status" -eq 0 ]
+}
+@test "hostlocal: 用本機的測試指令結波 → 跑它，process 記 tests-local" {
+  echo 'DK_TEST_CMD="false"' >> "$DK_ROOT/settings.env"; echo 'DK_TEST_CMD="true"' > "$DK_ROOT/settings.local.env"
+  run dk-wave-close; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *settings.local.env* ]]; grep -q '^[^ ]* tests-local: DK_TEST_CMD$' "$d/process.md"; grep -q ' tests ok (true) ' "$d/process.md"
 }
