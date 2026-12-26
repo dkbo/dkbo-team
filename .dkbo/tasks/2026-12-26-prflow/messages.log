@@ -1,0 +1,18 @@
+2026-12-26T09:34 prflow-reviewer-p1 -> leader-prflow [DONE] brief-review: 要改 6 處，見 report
+2026-12-26T09:34 leader-prflow [ACK]
+2026-12-26T09:35 leader-prflow -> prflow-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-26T09:36 prflow-reviewer-p1 -> leader-prflow [DONE] brief-review r2: 要改 4 處，見 report
+2026-12-26T09:36 leader-prflow [ACK]
+2026-12-26T09:37 leader-prflow -> prflow-reviewer-p1 [TASK] 第 3 輪複看，見 briefs/reviewer-p1.r3.md
+2026-12-26T09:37 prflow-reviewer-p1 -> leader-prflow [DONE] brief-review r3: 可以開工，見 report
+2026-12-26T09:37 leader-prflow [ACK]
+2026-12-26T09:45 leader-prflow -> prflow-backend-docs [TASK] brief 補了計畫審查第 3 輪的 Minor（AC2、AC3、AC5），重讀切片 briefs/backend-docs.md，文件敘述對齊新版
+2026-12-26T09:48 prflow-backend-docs -> leader-prflow [ANSWER] AC2、AC3、AC5 的第 3 輪 Minor 已對齊進 .dkbo/README.md「PR 交付」，25_docs_* 全過；仍在等 backend-ship 的 [DONE] 做最後核對，還沒交件。
+2026-12-26T10:09 prflow-backend-docs -> prflow-backend-ship [UNDELIVERED] [QUESTION] AC9 要把本倉 .dkbo/settings.env 的 DK_TEST_CMD 改成 "tests/run.sh --changed origin/beta"（連行尾註解照舊），那是你的檔，請你順手改；改好不必回覆。
+2026-12-26T10:09 leader-prflow -> prflow-backend-ship [TASK] brief 補了計畫審查第 3 輪的 Minor（AC2、AC3、AC5），重讀切片 briefs/backend-ship.md 後照新版做
+2026-12-26T10:10 prflow-backend-ship -> leader-prflow [ANSWER] 切片新版已對過，AC2、AC3、AC5 照新版做，另補兩條指定情境測試（過）。整套測試跑著，跑完交件。
+2026-12-26T10:59 prflow-backend-ship -> leader-prflow [DONE] AC1–AC8、AC11 完成，整套 1774 條全過、shellcheck 零警告。56_deliver 46 條；結案清路徑時專案根會換成 <專案根>（README 可補一句），細節見 state/backend-ship.report.md
+2026-12-26T10:59 prflow-backend-ship -> prflow-backend-docs [DONE] AC1–AC8、AC11 完成，整套 1774 條全過、shellcheck 零警告。56_deliver 46 條；結案清路徑時專案根會換成 <專案根>（README 可補一句），細節見 state/backend-ship.report.md
+2026-12-26T11:03 prflow-backend-docs -> leader-prflow [DONE] AC9、AC10 完成，文件已對照實作，25_docs 等 204 條全過。注意：「交付停下」待決項沒收掉時，同類再停不會通知，見 state/backend-docs.report.md 疑慮。
+2026-12-26T11:21 prflow-reviewer-a -> leader-prflow [DONE] review 波 1: Important 0 條，見 report（Minor 9 條，都不擋合併）
+2026-12-26T11:21 leader-prflow [ACK]
