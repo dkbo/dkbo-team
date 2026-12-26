@@ -95,6 +95,7 @@ Say "開 BOSS" (start the BOSS): one long-lived claude session sees every produc
 | `/dkbo-brain`, `/dkbo-plan`, `/dkbo-run` | One product: advice and chores / planning / execution |
 | `/dkbo-auto` | One product's auto queue |
 | `/dkbo-boss` | The cross-product manager: progress, dispatch, answer all pending items at once |
+| `/dkbo-verify` | Live check of dkbo itself: fresh install in a throwaway project, one small task with real AI workers (uses quota) |
 | `/dkbo-init`, `/dkbo-add-role` | Initialise a project, add a role |
 
 From zero to the first order (inside herdr, **run from the dkbo source repository** — the BOSS uses that copy, so updating it is how the BOSS gets new versions):
@@ -156,6 +157,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; `dk-ship pr <name> "<your words>"` opens a PR, `pr-watch` keeps waiting, `pr-findings` lists review comments, `dk-ship pr-merge <name> "<your words>"` merges (all need `gh`); with no argument it shows recent pushes and deliveries. With `DK_PR_BASE` set, `push` and `pr` are replaced by `dk-ship deliver ["<your own words>"] [--allow <short sha>]`, plus `dk-ship sync` and `auto-deliver [on "<your own words>"｜off]` |
 | `dk-ws` | Product folders `~/ws/<product>/<repo>`: `init` creates a product, `add <product> <source>` puts a repo in it, no argument lists them all, `check` reports problems, `upgrade "<your words>"` updates dkbo, `remote <product> "<your words>"` creates a private record repo (needs `gh`) |
 | `dk-boss` | BOSS layer: `start` / `stop` / `resume`, `status`, `pending`, `answer`, `grant`, `drop`, `order` + `add` + `go`, `next`, `remove`, `enroll` / `unenroll`, `run`, `upgrade` (see "BOSS layer") |
+| `dk-verify` | Live check of dkbo: `setup`, `start "<your words>"`, `wait`, `check`, `clean` (see `/dkbo-verify`) |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
 | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side; the task watcher also refreshes the tab title on each pass |
 | `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |
@@ -167,7 +169,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 .dkbo/
   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
-  skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+  skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), verify (live check), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
   settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE

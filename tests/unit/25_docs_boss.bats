@@ -97,7 +97,7 @@ in_section() { # TEXT WORD…
 
 @test "boss AC11: .dkbo/README.md 的安裝段算上 dkbo-boss" {
   f="$DK_ROOT/README.md"
-  has "$f" '`dkbo-boss` 七個 symlink' '# 十四個 symlink'
+  has "$f" '`dkbo-boss`、`dkbo-verify` 八個 symlink' '# 十六個 symlink'
 }
 
 @test "boss AC11: 本任務條目含升級提醒與尚未實跑" {
