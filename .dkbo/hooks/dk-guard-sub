@@ -3,33 +3,95 @@
 #
 # 子代理用的是領導那個行程的環境，沒有 DK_ROOT、DK_TASK_DIR、DK_AGENT，這支先補好再處理：
 #   Bash：交給 dk-guard，拒絕清單、專案自訂樣式與 guard.log 都是同一套（記的名字是 agent 種類，hook 分不出是哪一位）。
-#   Write／Edit：只有 dkbo-reviewer 會接到。專案、worktree 裡只准寫本任務的 state/，其他一律拒絕。
-# 任務從 .sessions/ 的綁定找（pane id 或輸入的 session_id）。找不到任務時 reviewer 寫專案內的檔一律拒絕。
+#   Write／Edit：只有 dkbo-reviewer 會接到。專案、worktree 裡只准寫「還在跑的子代理任務」的 state/，其他一律拒絕。
+# 屬於哪個任務從目標路徑（Bash 是指令裡提到的路徑）反推，不看 .sessions/ 的綁定：同一個 session 可以改綁
+# 別的任務，前一個任務的人還在跑。判不出來就擋；記不出是哪個任務的拒絕不寫 guard.log，不記到別人頭上。
 # 跟 dk-guard 一樣不是安全邊界：reviewer 仍可能用 Bash 寫檔，那要靠 dk-wave-close 的 diff 比對。
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; DK_ROOT="$(dirname "$here")"; export DK_ROOT
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat) || exit 0
 get() { printf '%s' "$input" | jq -r "$1 // empty | tostring" 2>/dev/null || true; }
-type=$(get .agent_type); sid=$(get .session_id); tool=$(get .tool_name)
-b=""; dir=""
-if [ -n "${HERDR_PANE_ID:-}" ]; then b="$HERDR_PANE_ID"; elif [[ "$sid" =~ ^[A-Za-z0-9_-]+$ ]]; then b="sid-$sid"; fi
-if [ -n "$b" ] && [ -f "$DK_ROOT/.sessions/$b" ]; then dir="$DK_ROOT/tasks/$(cat "$DK_ROOT/.sessions/$b")"; fi
+type=$(get .agent_type); tool=$(get .tool_name)
 
-case "$tool" in
-  Write|Edit|NotebookEdit) ;;
-  *) # 不用 exec：輸入已經讀走了，要再餵一次
-    printf '%s' "$input" | DK_TASK_DIR="$dir" DK_AGENT="${type:-subagent}" "$here/dk-guard"; exit $?;;
-esac
-[ "$type" = dkbo-reviewer ] || exit 0
-f=$(get '.tool_input.file_path // .tool_input.notebook_path')
-deny() { echo "dkbo guard: 已擋下寫入 ${f:-（沒有路徑）}。審查員只讀，只能寫自己在 ${dir:-<任務>}/state/ 的 state 與 report（用絕對路徑）。做不到就 dk-msg leader \"[ESCALATE] …\"，不要換寫法繞過。" >&2; exit 2; }
-case "$f" in ''|*/../*|*/..|*/./*) deny;; /*) ;; *) deny;; esac   # 相對路徑與繞路的寫法判不準，一律擋
-if [ -n "$dir" ]; then case "$f" in "$dir/state/"?*) exit 0;; esac; fi
-case "$f" in "$(dirname "$DK_ROOT")"/*) deny;; esac
-if [ -n "$dir" ] && [ -f "$dir/.repos" ]; then   # 多 repo：worktree 與別的 repo 可能在專案外
+env_val() { # TASK_DIR KEY → .task.env 最後一個該鍵的值，去掉引號
+  local v; v=$(sed -n "s/^$2=//p" "$1/.task.env" 2>/dev/null | tail -1); v="${v#\"}"; printf '%s' "${v%\"}"
+}
+running() { [ -f "$1/.panes" ] && [ "$(env_val "$1" DK_TASK_WORKERS)" = subagents ]; }   # 是還在跑的子代理任務
+trees() { # TASK_DIR → 任務會碰到的樹：worktree 一行 "w <路徑>"、repo 本體一行 "r <路徑>"
+  local rroot rwt
+  rwt=$(env_val "$1" DK_WORKTREE); [ -z "$rwt" ] || printf 'w %s\n' "$rwt"
+  [ -f "$1/.repos" ] || return 0
   while read -r _ rroot rwt _; do
-    for p in "$rroot" "$rwt"; do if [ -n "$p" ]; then case "$f" in "$p"/*) deny;; esac; fi; done
-  done < "$dir/.repos"
+    [ -z "$rwt" ] || printf 'w %s\n' "$rwt"
+    [ -z "$rroot" ] || printf 'r %s\n' "$rroot"
+  done < "$1/.repos"
+}
+real() { # 絕對路徑（可以還不存在）→ 實際路徑；走不下去（懸空的 symlink 等）回 1
+  local p="$1" rest="" d
+  while [ ! -d "$p" ]; do
+    if [ -L "$p" ] || [ "$p" = / ] || [ -z "$p" ]; then return 1; fi   # 目標檔本身是 symlink 也不跟
+    rest="/${p##*/}$rest"; p="${p%/*}"; [ -n "$p" ] || p=/
+  done
+  d=$(cd "$p" 2>/dev/null && pwd -P) || return 1
+  printf '%s' "${d%/}$rest"
+}
+
+if [ "$tool" != Write ] && [ "$tool" != Edit ] && [ "$tool" != NotebookEdit ]; then
+  cmd=$(get .tool_input.command); dir=""; n=0; one=""
+  for d in "$DK_ROOT"/tasks/*/; do
+    d="${d%/}"; running "$d" || continue
+    n=$((n + 1)); one="$d"; hit=0
+    case "$cmd" in *"/tasks/${d##*/}/"*) hit=1;; esac
+    while read -r k p; do
+      # 主樹是大家共用的，提到它看不出是誰
+      if [ "$k" = w ] && [ "$p" != "$(dirname "$DK_ROOT")" ]; then
+        case "$cmd " in *"$p"[/[:space:]\"\'\;\&]*) hit=1;; esac
+      fi
+    done <<< "$(trees "$d")"
+    [ "$hit" = 0 ] || { if [ -n "$dir" ]; then dir="?"; else dir="$d"; fi; }
+  done
+  [ -n "$dir" ] || [ "$n" != 1 ] || dir="$one"   # 只有一個任務在跑，不用猜
+  [ "$dir" != "?" ] || dir=""
+  # 不用 exec：輸入已經讀走了，要再餵一次
+  printf '%s' "$input" | DK_TASK_DIR="$dir" DK_AGENT="${type:-subagent}" "$here/dk-guard"; exit $?
 fi
+
+[ "$type" = dkbo-reviewer ] || exit 0
+f=$(get '.tool_input.file_path // .tool_input.notebook_path'); owner=""
+deny() {
+  if [ -n "$owner" ]; then { printf '%s %s 寫檔\n' "$(date +%Y-%m-%dT%H:%M)" "$type" >> "$owner/guard.log"; } 2>/dev/null || true; fi
+  echo "dkbo guard: 已擋下寫入 ${f:-（沒有路徑）}。審查員只讀，只能寫派工檔指定的 state 與 report（在 ${owner:-<任務>}/state/，用絕對路徑）。做不到就 dk-msg leader \"[ESCALATE] …\"，不要換寫法繞過。" >&2
+  exit 2
+}
+case "$f" in ''|*/../*|*/..|*/./*|*//*) deny;; /*) ;; *) deny;; esac   # 相對路徑與繞路的寫法判不準，一律擋
+root=$(cd "$DK_ROOT" && pwd -P) || deny
+r=$(real "$f") || r=""
+inside() { # TREE → 目標（寫的那個路徑或實際路徑）在這棵樹裡
+  local t; t=$(cd "$1" 2>/dev/null && pwd -P) || t="$1"
+  case "$f" in "$1"/*|"$t"/*) return 0;; esac
+  case "$r" in "$t"/*) return 0;; esac
+  return 1
+}
+in_state=0
+for p in "$r" "$f"; do   # 目標屬於哪個任務：先看實際路徑
+  case "$p" in "$root"/tasks/*/*) t="${p#"$root"/tasks/}";; "$DK_ROOT"/tasks/*/*) t="${p#"$DK_ROOT"/tasks/}";; *) continue;; esac
+  if running "$root/tasks/${t%%/*}"; then
+    owner="$root/tasks/${t%%/*}"
+    # 放行只認實際路徑：state/ 裡的 symlink 指到別處，實際路徑就不在這裡
+    case "$r" in "$owner/state/"?*) in_state=1;; esac
+  fi
+  break
+done
+if [ "$in_state" = 1 ]; then exit 0; fi
+[ -n "$r" ] || deny
+hit=0; ! inside "$(dirname "$DK_ROOT")" || hit=1
+for d in "$DK_ROOT"/tasks/*/; do   # 任務的 worktree（多 repo 時還有別的 repo）可能在專案外
+  d="${d%/}"; running "$d" || continue
+  while read -r k p; do
+    [ -n "$p" ] && inside "$p" || continue
+    hit=1; if [ "$k" = w ] && [ "$p" != "$(dirname "$DK_ROOT")" ]; then owner="$d"; fi
+  done <<< "$(trees "$d")"
+done
+[ "$hit" = 0 ] || deny
 exit 0

@@ -381,3 +381,102 @@ hook() { # JSON
   command -v shellcheck >/dev/null || skip "沒有 shellcheck"
   run shellcheck "$DK_ROOT/hooks/dk-guard-sub"; [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
+
+# ── 審查退回後補的 ───────────────────────────────────────────────────────────
+@test "重複派同一位：沒帶 --resume／--handoff 就停，派工檔、快照、名單、process 都不動" {
+  d=$(sub_task); dk-spawn backend >/dev/null
+  snap() { cat "$d/.panes" "$d/process.md" "$d/.blocked/login-backend.spawn" "$d/.blocked/sub/"*; }
+  echo 'status: doing' > "$d/state/backend.md"; before=$(snap)
+  run dk-spawn backend --tier L; [ "$status" -ne 0 ]
+  for w in login-backend --resume --handoff 'dk-wave-close --agent login-backend' dk-msg; do grep -qF -- "$w" <<< "$output" || { echo "缺 $w"; false; }; done
+  [ "$(snap)" = "$before" ]
+  run dk-spawn backend two; [ "$status" -eq 0 ]   # 同角色不同別名不受影響
+}
+@test "--resume／--handoff 接手：印先 TaskStop 舊的；沒有舊的（結波後、--agent 收掉後）重派照常、不印" {
+  d=$(sub_task); dk-spawn backend >/dev/null
+  run dk-spawn backend --resume; [ "$status" -eq 0 ]; [ "${lines[0]}" = "login-backend sub:login-backend" ]; grep -q '先.*TaskStop' <<< "$output"
+  run dk-spawn backend --handoff "修不好"; [ "$status" -eq 0 ]; grep -q '先.*TaskStop' <<< "$output"
+  dk-wave-close --agent login-backend >/dev/null
+  run dk-spawn backend; [ "$status" -eq 0 ]; refute grep -q TaskStop <<< "$output"
+  finish_dev "$d" backend; echo "2026-01-01T00:00 review 1 skipped: x" >> "$d/process.md"
+  dk-wave-close >/dev/null
+  grep '^| 1 |.*backend' "$d/brief.md" | sed 's/^| 1 /| 2 /' > "$d/w2"; cat "$d/w2" >> "$d/brief.md"; rm "$d/w2"
+  dk-wave-open 2 >/dev/null
+  run dk-spawn backend; [ "$status" -eq 0 ]; no_herdr
+}
+wjson() { jq -nc --arg f "$1" --arg s "${2:-sess-1}" '{session_id:$s,agent_type:"dkbo-reviewer",tool_name:"Write",tool_input:{file_path:$f}}'; }
+second_task() { # → 另一個還在跑的子代理任務，這個 session 改綁到它
+  local e="$DK_ROOT/tasks/2026-01-02-other"; mkdir -p "$e/state"; : > "$e/.panes"
+  printf 'DK_SHORT="other"\nDK_TASK_WORKERS="subagents"\n' > "$e/.task.env"
+  echo 2026-01-02-other > "$DK_ROOT/.sessions/sid-sess-1"; echo "$e"
+}
+@test "dk-guard-sub：session 改綁別的任務後，前一任務的審查員仍寫得了自己的 state；guard.log 記到目標那個任務" {
+  d=$(sub_task); e=$(second_task)
+  run hook "$(wjson "$d/state/reviewer-a.md")"; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  run hook "$(wjson "$d/state/reviewer-a.md" 沒綁過)"; [ "$status" -eq 0 ]
+  run hook "$(wjson "$d/brief.md")"; [ "$status" -eq 2 ]
+  run hook "$(wjson "$WORKTREE_PATH/x.ts")"; [ "$status" -eq 2 ]
+  [ "$(grep -c ' dkbo-reviewer 寫檔$' "$d/guard.log")" = 2 ]; [ ! -e "$e/guard.log" ]
+  b() { jq -nc --arg c "$1" '{session_id:"sess-1",agent_type:"dkbo-worker",tool_name:"Bash",tool_input:{command:$c}}'; }
+  run hook "$(b "cd $WORKTREE_PATH && git push origin main")"; [ "$status" -eq 2 ]
+  grep -q ' dkbo-worker git push$' "$d/guard.log"; [ ! -e "$e/guard.log" ]
+  run hook "$(b "git push origin main")"; [ "$status" -eq 2 ]   # 兩個都在跑又看不出是誰：照擋，不亂記
+  [ "$(grep -c 'git push' "$d/guard.log")" = 1 ]; [ ! -e "$e/guard.log" ]
+}
+@test "dk-guard-sub：目標任務不是子代理任務、已結案、不存在，或 .task.env 看不懂 → state 也不放行" {
+  d=$(sub_task)
+  mv "$d/.panes" "$d/p"; run hook "$(wjson "$d/state/a.md")"; [ "$status" -eq 2 ]; mv "$d/p" "$d/.panes"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="sub"/' "$d/.task.env"; run hook "$(wjson "$d/state/a.md")"; [ "$status" -eq 2 ]
+  sed -i '/^DK_TASK_WORKERS=/d' "$d/.task.env"; run hook "$(wjson "$d/state/a.md")"; [ "$status" -eq 2 ]
+  run hook "$(wjson "$DK_ROOT/tasks/2026-01-09-none/state/a.md")"; [ "$status" -eq 2 ]
+}
+@test "dk-guard-sub：symlink 逃逸擋下（檔、資料夾、state 本身）；經 symlink 走到同一個 state 放行" {
+  d=$(sub_task); out="$PROJECT.out"; mkdir -p "$out"
+  ln -s "$d/brief.md" "$d/state/l1.md"; ln -s "$WORKTREE_PATH" "$d/state/l2"; ln -s "$out" "$d/state/l3"; ln -s "$PROJECT/none" "$d/state/l4"
+  for f in "$d/state/l1.md" "$d/state/l2/a.ts" "$d/state/l3/a" "$d/state/l4" "$d/state/l4/a" "$d/state/l3/../x" "/$d/state/a.md"; do
+    run hook "$(wjson "$f")"; [ "$status" -eq 2 ] || { echo "沒擋 $f"; false; }; done
+  ln -s "$PROJECT" "$out/proj"
+  run hook "$(wjson "$out/proj/src/x")"; [ "$status" -eq 2 ]
+  run hook "$(wjson "$out/proj/${d#"$PROJECT"/}/state/reviewer-a.md")"; [ "$status" -eq 0 ]
+  run hook "$(wjson "$out/new/deep/x")"; [ "$status" -eq 0 ]
+  mv "$d/state" "$d/state.real"; ln -s "$out" "$d/state"; run hook "$(wjson "$d/state/a.md")"; [ "$status" -eq 2 ]
+  rm -rf "$out"
+}
+@test "多窗格：缺 settings.env 的警告只印一次；settings.env 語法壞掉照樣停" {
+  herdr_env; rm "$DK_ROOT/settings.env"
+  run dk-task-new login "登入"; [ "$status" -eq 0 ]; [ "$(grep -c 'missing; using defaults' <<< "$output")" = 1 ]
+  echo 'DK_X="' > "$DK_ROOT/settings.env"
+  run dk-task-new two "乙"; [ "$status" -ne 0 ]; grep -q 'settings.env' <<< "$output"
+}
+@test "子代理任務沒有 CLAUDE_CODE_SESSION_ID：不綁到 none，dk-task-new、dk-resume、dk-leader --run 都停下說明" {
+  sub_path
+  for v in "" "a/../b"; do
+    CLAUDE_CODE_SESSION_ID="$v" run dk-task-new login "登入" --workers subagents
+    [ "$status" -ne 0 ]; grep -q '在 Claude Code 裡' <<< "$output"
+  done
+  [ -z "$(ls -d "$DK_ROOT"/tasks/*-login 2>/dev/null)" ]
+  d=$(dk-task-new login "登入" --workers subagents 2>/dev/null); echo "2026-01-01T00:00 gate1 approved" >> "$d/process.md"
+  unset CLAUDE_CODE_SESSION_ID
+  run dk-resume login; [ "$status" -ne 0 ]; grep -q '在 Claude Code 裡' <<< "$output"
+  run dk-leader login --run; [ "$status" -ne 0 ]; [ ! -f "$d/.repos" ]
+  [ ! -e "$DK_ROOT/.sessions/none" ]; no_herdr
+}
+@test "角色 kind 不是 claude：dk-brief-check 與 dk-spawn 給同一個走得通的改法，照做就都過" {
+  d=$(sub_task); cp "$DK_ROOT/roles/backend.md" "$PROJECT/ok.md"; sed -i 's/^kind:.*/kind: codex/' "$DK_ROOT/roles/backend.md"
+  fix='把 roles/backend.md 的 kind 與 tiers 改成 claude 的'
+  run dk-brief-check "$d/brief.md"; grep -qF "$fix" <<< "$output"
+  run dk-spawn backend; [ "$status" -ne 0 ]; grep -qF "$fix" <<< "$output"; refute grep -q -- '--kind claude' <<< "$output"
+  cp "$PROJECT/ok.md" "$DK_ROOT/roles/backend.md"
+  run dk-brief-check "$d/brief.md"; refute grep -q '只支援 claude' <<< "$output"
+  run dk-spawn backend; [ "$status" -eq 0 ]
+}
+@test "agent teams 開著：警告會變成 teammate 並記 process；0 與沒設不警告" {
+  d=$(sub_task)
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 run dk-spawn backend; [ "$status" -eq 0 ]
+  grep -q 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' <<< "$output"; grep -q 'workers-override login-backend: CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' "$d/process.md"
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=0 run dk-spawn qa; refute grep -q AGENT_TEAMS <<< "$output"
+}
+@test "SUBAGENTS.md 寫明：重派先 TaskStop、.claude/agents 要自己 commit、agent teams 變數" {
+  for w in '先用 TaskStop' '.claude/agents/' 'git add .claude/agents' 'dk-ws' 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' 'https://code.claude.com/docs/en/agent-teams'; do
+    grep -qF -- "$w" "$DK_ROOT/SUBAGENTS.md" || { echo "$w"; false; }; done
+}

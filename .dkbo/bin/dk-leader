@@ -117,7 +117,8 @@ if [ "$run" = 1 ]; then
 
   if dk_sub; then
     [ "$nflags" = 0 ] || dk_die "子代理模式不另外起領導（就是你現在這個 session），--kind／--model／--effort 不適用"
-    mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$(dk_bind_key)"   # 換過 session 再跑也綁得回來
+    bind=$(dk_sub_bind_key) || exit 1
+    mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$bind"   # 換過 session 再跑也綁得回來
     if [ -f "$dir/.repos" ]; then echo "dk-leader: 任務 $short 已經切好 worktree，你就是執行領導：dk-resume 看現況，接著跑波"; exit 0; fi
   fi
 

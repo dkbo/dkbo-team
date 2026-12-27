@@ -8,7 +8,8 @@ if [ -n "${1:-}" ]; then
   # 已結案（dk-task-close 的每條結案路徑都刪 .panes）只看不寫：綁定、守望、任何檔都不動
   if [ ! -f "$DK_ROOT/tasks/$t/.panes" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"
   elif [ "$(dk_workers_of "$DK_ROOT/tasks/$t")" = subagents ]; then
-    mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/$(dk_bind_key)"
+    bind=$(dk_sub_bind_key) || exit 1
+    mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/$bind"
   else mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"; fi
 fi
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings

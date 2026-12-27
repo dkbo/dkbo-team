@@ -22,8 +22,10 @@
 
 用到 claude 以外的 AI 會直接停下，不會跳過或改派：角色檔的 `kind`、`--kind`、`DK_REVIEW_KINDS`、`DK_LEADER_KIND`、brief 審查欄的 `kinds:`、`--kinds`。訊息會說要改哪裡。
 
+選了子代理的專案，`.claude/agents/` 會多兩個 symlink（`dkbo-worker.md`、`dkbo-reviewer.md`，第一次開任務、派工或安裝時接上）。它們要自己進版控：`git add .claude/agents && git commit`。`dk-ws` 建立與更新產品時不管這兩個檔，不替你 commit、也不忽略，沒 commit 就會一直以未追蹤的檔出現在 `git status`。
+
 ## 領導怎麼做（跟多窗格不同的地方）
-1. **派工**：`dk-spawn`、`dk-review`、`dk-brief-review` 照跑。它登記名單、寫派工檔，然後印出 Agent 工具的參數。**馬上逐項照抄呼叫 Agent**，`name` 不可省（之後靠它送訊息）；沒呼叫就等於沒派。
+1. **派工**：`dk-spawn`、`dk-review`、`dk-brief-review` 照跑。它登記名單、寫派工檔，然後印出 Agent 工具的參數。**馬上逐項照抄呼叫 Agent**，`name` 不可省（之後靠它送訊息）；沒呼叫就等於沒派。名單上已經有同一位時 `dk-spawn` 會停下、什麼都不改。接不回或要換人（`--resume`、`--handoff`）**先用 TaskStop 停掉舊的**再派，不然兩個人會寫同一個 state 與 worktree。
 2. **等人**：子代理在背景跑，派完就結束 turn。它的最後回覆會叫醒你；醒來先讀 `messages.log` 未 ack 的訊息（或 `dk-resume`），以檔案為準，不要只信回覆。
 3. **送訊息**：`dk-msg <員工> "[TASK] …"` 之後，照它印的 `to`、`message` 呼叫 SendMessage。名字找不到就用派出時拿到的 agentId。
 4. **轉達**：員工之間的 `dk-msg` 也只落紀錄（在 `dk-resume` 的「未處理訊息」）。你要自己轉：把原文當 `dk-msg` 的內文送給對方，再 SendMessage。qa 送的 `[BUG]` 已算進返工，轉達時用 `[TASK] 見 messages.log 的 [BUG]`。
@@ -36,10 +38,11 @@
 ## 限制
 - **沒有自己的身分**：子代理跟領導共用環境變數，所以 `dk-spawn` 替每人產生一支身分指令（`.blocked/sub/<員工>.sh`），派工檔會叫他用。忘了用就會被認成領導；寄給 leader 的訊息會被擋下並說明，但直接跑其他 `dk-*` 指令擋不住。
 - **工作目錄是領導的**：每個 Bash 指令都從領導的資料夾開始。派工檔要求每次 `cd` 到 worktree 並用絕對路徑；沒照做而改到主樹的檔，不在 worktree 的 diff 裡，結波與整枝評議前看一眼主樹的 `git status`。
-- **審查員唯讀不是完全保證**：Write 與 Edit 只准寫 `tasks/<任務>/state/`；用 Bash 改檔擋不住，靠 `dk-wave-close` 拿真實 diff 比對所有權補足。
-- **guard 要信任資料夾才有效**：hook 寫在 agent 定義檔裡，Claude Code 只在你信任這個資料夾後才載入；`claude -p` 會略過。`guard.log` 只記得到員工種類，記不到是哪一位。
+- **審查員唯讀不是完全保證**：Write 與 Edit 在專案與 worktree 裡只准寫還在跑的子代理任務的 `state/`（從目標路徑判斷是哪個任務，symlink 指到別處也擋；分不出是哪一位審查員的檔）；用 Bash 改檔擋不住，靠 `dk-wave-close` 拿真實 diff 比對所有權補足。
+- **guard 要信任資料夾才有效**：hook 寫在 agent 定義檔裡，Claude Code 只在你信任這個資料夾後才載入；`claude -p` 會略過。`guard.log` 只記得到員工種類，記不到是哪一位；幾個任務同時在跑、指令裡又看不出屬於哪個時，照擋但不記。
 - **權限詢問**出現在你的 session，要你自己按；權限模式跟著主對話。
 - **model／effort 會被蓋掉**：環境有 `CLAUDE_CODE_EFFORT_LEVEL` 或 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` 時，實際跑的跟派工寫的可能不同。`dk-spawn` 會警告並在 process 記 `workers-override`。
+- **agent teams 要關掉**：`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` 開著時，互動 session 裡有 `name` 的子代理會變成 teammate。`dk-spawn` 會警告並記 `workers-override`；設成 `0` 再重開 claude。
 - **計時**：`dk-timeline`、`dk-metrics` 照算，但起點是跑 `dk-spawn` 的時間；卡審批、額度的次數沒有守望就不會有。
 - 佇列（含 BOSS 派的）靠 herdr 判斷領導還在不在，雜務不屬於任務，兩者都沒有子代理版。設定檔選了 `subagents` 的專案，佇列的規劃領導開任務時會被擋下，要加 `--workers panes`。
 
@@ -58,5 +61,5 @@ Claude Code 2.1.358，2026-12-27。「實測」用 `claude -p`；其餘是官方
 | 沒有 herdr 跑完整個任務（計畫審查到自動合併） | 跑得完；一波、一位 dev、審查員都是 claude | 實測（`claude -p`） |
 | `/clear` 之後續用舊子代理 | 沒驗到，所以一律重派 | — |
 | 主對話的權限模式優先 | 文件說法，沒驗到 | [permission-modes](https://code.claude.com/docs/en/permission-modes) |
-| agent teams 開啟時的行為 | 沒驗到；文件說帶 `name` 會變成 teammate，建議關掉 | sub-agents |
+| agent teams 開啟時的行為 | 沒驗到；文件說帶 `name` 會變成 teammate，建議關掉 | [agent-teams](https://code.claude.com/docs/en/agent-teams)、sub-agents |
 | macOS、互動模式跑完整任務 | 沒驗到 | — |

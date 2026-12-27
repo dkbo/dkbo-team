@@ -10,8 +10,10 @@ dk_workers_valid() { # VALUE 來源 → 不是兩個值之一就死；打錯字�
   dk_die "$2 是 '$1'：只能是 panes（多窗格）或 subagents（子代理）"
 }
 dk_workers_default() { # → settings.env 的 DK_WORKERS；在子殼讀，不動呼叫端的設定
+  # 這裡只偷看一個鍵：警告留給呼叫端之後的 dk_settings 印，才不會印兩次。語法壞掉則當場停
+  [ ! -f "$DK_ROOT/settings.env" ] || bash -n "$DK_ROOT/settings.env" || exit 1
   # shellcheck disable=SC2030  # 刻意只在子殼生效
-  ( dk_settings; dk_workers_valid "$DK_WORKERS" "$DK_ROOT/settings.env 的 DK_WORKERS"; printf '%s' "$DK_WORKERS" )
+  ( dk_settings 2>/dev/null; dk_workers_valid "$DK_WORKERS" "$DK_ROOT/settings.env 的 DK_WORKERS"; printf '%s' "$DK_WORKERS" )
 }
 dk_workers_of() { # TASK_DIR → 這個任務用哪一種；沒有鍵（舊任務、多窗格任務）＝panes
   local v
@@ -27,6 +29,11 @@ dk_bind_key() { # → .sessions/ 底下「這個 session 綁哪個任務」的�
   if [ -n "${HERDR_PANE_ID:-}" ]; then printf '%s' "$HERDR_PANE_ID"
   elif [[ "$s" =~ ^[A-Za-z0-9_-]+$ ]]; then printf 'sid-%s' "$s"
   else printf none; fi
+}
+dk_sub_bind_key() { # → 子代理任務要寫綁定時用這支：認不出 session 就死，不寫進大家共用的 none
+  local k; k=$(dk_bind_key)
+  [ "$k" != none ] || dk_die "認不出目前的 session（沒有 CLAUDE_CODE_SESSION_ID）：子代理模式的領導就是 Claude Code，這個指令要在 Claude Code 裡跑"
+  printf '%s' "$k"
 }
 dk_bound_dir() { # → 目前綁定的任務資料夾；沒綁就空（不死，給挑後端用）
   local f
@@ -50,6 +57,7 @@ dk_sub() { [ "${DK_TASK_WORKERS:-}" = subagents ]; }   # 要先 dk_task_env
 dk_sub_kind() { # KIND 誰 怎麼改 — 子代理就是 Claude Code 自己，別的 CLI 派不出來
   [ "$1" = claude ] || dk_die "子代理模式只支援 claude，$2 是 $1：$3；一定要用 $1 就改用多窗格（dk-task-new … --workers panes，已開的任務不能中途換）"
 }
+dk_sub_role_fix() { printf '%s' "把 roles/$1.md 的 kind 與 tiers 改成 claude 的"; }   # brief 檢查與派工說同一句
 dk_sub_kinds() { # KINDS 從哪裡來 — 整份名單有一個不是 claude 就停，不濾掉、不改派
   local k
   for k in $1; do dk_sub_kind "$k" "$2" "把它改成只有 claude"; done
@@ -103,12 +111,20 @@ dk_sub_prompt() { # IDENTITY CWD GROUP TEXT ISOLATED → 首段提示全文。TE
   printf '%s\n' \
     "- 不要留背景行程等結果；做完、卡住或在等人就結束。**最後回覆**就是領導收到的通知，五行以內：狀態（done／blocked／等答覆）、report 路徑、有沒有要領導轉給誰的訊息。細節寫檔案，不要貼在回覆裡。"
 }
-dk_sub_warn() { # AGENT — 這兩個環境變數會蓋掉派工指定的 model／effort，紀錄上的檔位就不準了
+dk_sub_warn() { # AGENT — 前兩個環境變數會蓋掉派工指定的 model／effort，紀錄上的檔位就不準；agent teams 會換掉整個跑法
   local v bad=""
   for v in CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE; do [ -z "${!v:-}" ] || bad="$bad $v"; done
+  [ -z "$bad" ] || echo "dk-spawn: 環境變數${bad} 會蓋掉這次指定的 model／effort，實際跑的可能不是下面寫的" >&2
+  v="${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:-0}"
+  if [ "$v" != 0 ]; then
+    bad="$bad CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
+    echo "dk-spawn: agent teams 開著（CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=$v）：互動 session 裡有名字的子代理會變成 teammate，不照子代理的規則跑。設成 0 再重開 claude" >&2
+  fi
   [ -n "$bad" ] || return 0
-  echo "dk-spawn: 環境變數${bad} 會蓋掉這次指定的 model／effort，實際跑的可能不是下面寫的" >&2
   dk_process "workers-override $1:$bad"
+}
+dk_sub_dup() { # AGENT 角色加別名 — 名單上已經有他：再派一位會兩個人用同一份派工檔、寫同一個 state
+  dk_die "$1 已經派過、還在名單上，什麼都沒動。要他繼續做：dk-msg $1 \"[TASK] …\"，再照印出的 SendMessage 送。接不回或要換人：先用 TaskStop 停掉舊的，再 dk-spawn $2 --resume（換人用 --handoff \"<原因>\"）。不要他了：dk-wave-close --agent $1"
 }
 dk_sub_params() { # AGENT TYPE MODEL EFFORT PROMPT_FILE → 給領導照抄的 Agent 工具參數
   printf '%s\n' "現在用 Agent 工具派出（逐項照抄；沒呼叫就等於沒派）：" \

@@ -255,6 +255,7 @@ if [ "$workers" = subagents ]; then   # 做不到的在建任何東西之前就�
     || dk_die "佇列任務（含 BOSS 派的）只支援多窗格：佇列靠 herdr 看領導還在不在。佇列的規劃領導請加 --workers panes 重跑這一行"
   dk_sub_kind "$DK_LEADER_KIND" "settings.env 的 DK_LEADER_KIND" "改成 claude；領導就是你現在這個 Claude Code session"
   dk_sub_kinds "$DK_REVIEW_KINDS" "settings.env 的 DK_REVIEW_KINDS"
+  dk_sub_bind_key >/dev/null || exit 1
   dk_sub_wire check
 fi
 

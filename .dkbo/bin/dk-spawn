@@ -31,7 +31,7 @@ case "$alias" in "$role"-?*)
   echo "dk-spawn: 別名是角色的後綴，'$alias' 改成 '${alias#"$role"-}'（state 名 $role-${alias#"$role"-}）" >&2
   alias="${alias#"$role"-}";; esac
 [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
-! dk_sub || dk_sub_kind "$kind" "$([ "$kind_explicit" = 1 ] && echo "這次的 --kind" || echo "角色 $role（roles/$role.md 的 kind）")" "加 --kind claude 派這一次，或把 roles/$role.md 的 kind 與 tiers 改成 claude 的"
+! dk_sub || dk_sub_kind "$kind" "$([ "$kind_explicit" = 1 ] && echo "這次的 --kind" || echo "角色 $role（roles/$role.md 的 kind）")" "$([ "$kind_explicit" = 1 ] && echo "拿掉 --kind，或改成 claude" || dk_sub_role_fix "$role")"
 spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
 if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
 # --model／--effort 各換 spec 的一半，沒給的那半照檔位（--tier S --model sonnet → sonnet/<S 的 effort>）。
@@ -65,6 +65,7 @@ args=$(dk_kind_args "$kind" "$spec")
 group=$(dk_fm "$rf" group); group="${group:-dev}"
 agent=$(dk_agent_name "$role" "$alias"); sname=$(dk_state_name "$role" "$alias"); state="$dir/state/$sname.md"
 [[ "$agent" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || dk_die "agent name '$agent' must match [a-z][a-z0-9_-]{0,31} (shorten the alias)"
+if dk_sub && [ "$resume" = 0 ] && awk -v a="$agent" '$1==a{f=1} END{exit !f}' "$dir/.panes"; then dk_sub_dup "$agent" "$role${alias:+ $alias}"; fi
 # 切片要是這一波的。開波失敗（上一位 reviewer 的 pane 還沒關）時，同一行接著的 dk-spawn 照跑，
 # 員工拿上一波留下的切片開工（下游專案 B 的 tankart 波 4，兩人一分鐘內關掉重派）。
 # 只管波次表裡的成員：reviewer、計畫審查、雜務員工不吃波次切片。
@@ -110,6 +111,7 @@ if dk_sub; then
   dk_sub_wire
   [ -z "$split_override" ] || echo "dk-spawn: 子代理沒有 pane，--split 不算數" >&2
 fi
+old=""
 if [ "$resume" = 1 ]; then
   old=$(awk -v a="$agent" '$1==a{print $2}' "$dir/.panes" | tail -1 || true)
   if [ -n "$old" ]; then
@@ -207,6 +209,7 @@ if dk_sub; then   # 首段提示寫成檔案，Agent 工具的參數印給領導
   dk_sub_warn "$agent"
   atype=dkbo-worker; [ "$role" != reviewer ] || atype=dkbo-reviewer
   echo "$agent $pane"
+  [ -z "$old" ] || echo "舊的 $agent 若還在跑，先用 TaskStop 停掉，再派新的（兩個人會寫同一個 state 與 worktree）"
   dk_sub_params "$agent" "$atype" "${spec%%/*}" "${spec##*/}" "$pf"
   exit 0
 fi
