@@ -13,6 +13,14 @@ dk_review_tier() { # TIER_FLAG → M|L；空字串表示沒給 --tier，改取 s
   printf '%s' "$tier"
 }
 
+dk_review_claude_only() { # KINDS 來源 怎麼改 — 子代理模式只支援 claude：要派的有別的 kind 就死，不自動換（多窗格不看）
+  local k bad
+  dk_subagents || return 0
+  for k in $1; do
+    if bad=$(dk_subagent_kind_bad "$k" "$2" "$3"); then dk_die "$bad"; fi
+  done
+}
+
 dk_review_kinds() { # WANT CMD LABEL → 可用的 kind（≤3，濾掉本任務已熔斷與專案層已熔斷的）；全滅回非零
   local want="$1" cmd="$2" label="$3" k use="" notice
   for k in $want; do
@@ -81,6 +89,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
       echo "$cmd: could not spawn reviewer $al ($k)" >&2; failed="$failed $k"
     fi
   done
+  if [ -z "$spawned" ] && dk_subagents; then dk_die "一位 reviewer 都沒派出（$failed；原因見上面），修好再跑 $cmd，或記 dk-process \"$label skipped: <理由>\""; fi
   [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); check herdr, then retry $cmd or record: dk-process \"$label skipped: <理由>\""
   spawned="$(dk_review_prev "$label")$spawned"   # 補派：新行＝舊名單＋這次派的（AC4）
   dk_process "$label spawned$spawned"

@@ -17,6 +17,9 @@ if [ "$overcap" = 1 ]; then
   [ "$recheck" = 1 ] || dk_die "--over-cap 只能跟 --recheck 一起用（到上限時人要再審一輪）"
   dk_brief_overcap_check "$overcap_text"
 fi
+# 子代理模式只支援 claude。放在機械閘前面：訊息才點得出是哪個來源
+if [ -n "$kinds" ]; then dk_review_claude_only "$kinds" "--kinds" "改成 --kinds claude"
+elif [ "$recheck" = 0 ]; then dk_review_claude_only "$DK_REVIEW_KINDS" "設定檔的 DK_REVIEW_KINDS" "把 settings.env（或 settings.local.env）的 DK_REVIEW_KINDS 改成 claude，或這次帶 --kinds claude"; fi
 
 req="$dir/request.md"
 [ -s "$req" ] || dk_die "缺需求原文 $req —— 先把人的原話逐字抄進去。reviewer 少了它只能在 brief 的自我一致性裡打轉，看不出 brief 漏掉了什麼。"
@@ -169,6 +172,13 @@ else
   [ "$overcap" = 0 ] || dk_die "只有 $nvalid 個有效輪，未到上限，不用 --over-cap，直接 --recheck"
 fi
 m=$((n + 1))
+if dk_subagents; then   # 續看靠 SendMessage：有人沒綁 id 就先擋，免得這一輪只送出一半
+  for a in $members; do
+    agent="$DK_SHORT-reviewer-$a"
+    grep -q "^$agent " "$dir/.panes" 2>/dev/null || continue
+    [ -n "$(dk_worker_id "$dir" "$agent")" ] || dk_die "$agent 沒綁 agent id，叫不回來：先 dk-spawn --bind $agent <agent id> 再 --recheck；id 找不到就 dk-wave-close --agent $agent（會派替補）"
+  done
+fi
 [ "$overcap" = 0 ] || dk_process "brief-review over-cap: $overcap_text"   # 送派全失敗也保留：人的決定已經做了
 
 snapshot "$m"

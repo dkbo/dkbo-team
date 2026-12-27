@@ -30,6 +30,10 @@ if [ -z "$kinds" ]; then
     *)       kinds="$DK_REVIEW_KINDS"; from_settings=1;;
   esac
 fi
+if [ -n "$kinds_arg" ]; then ksrc="--kinds"; kfix="改成 --kinds claude"
+elif [ "$from_settings" = 1 ]; then ksrc="設定檔的 DK_REVIEW_KINDS"; kfix="把 settings.env（或 settings.local.env）的 DK_REVIEW_KINDS 改成 claude，或這次帶 --kinds claude"
+else ksrc="brief 波次表波 $n 的審查欄"; kfix="把那一欄改成 kinds: claude 或 預設"; fi
+dk_review_claude_only "$kinds" "$ksrc" "$kfix"
 use=$(dk_review_kinds "$kinds" dk-review "review $n") || exit 1
 # 等級。判不出來一律當 heavy
 if [ "$task" = 1 ]; then targ=--task; else targ="$n"; fi

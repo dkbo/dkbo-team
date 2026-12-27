@@ -112,12 +112,14 @@ dk_task_dir() {
   # 那個狀態」，不是函式最後一個指令的狀態。dk_env_set 的第一行是 `d=$(dk_task_dir) || return 1`，
   # 所以掛了 rollback 型 trap EXIT 的失敗路徑上，每一次 dk_env_set 都在第一行靜默退出。
   if [ -n "${DK_TASK_DIR:-}" ]; then echo "$DK_TASK_DIR"; return 0; fi
-  local f="$DK_ROOT/.sessions/${HERDR_PANE_ID:-none}"
+  local k f; k=$(dk_session_key) || dk_die "$DK_NO_KEY_MSG"
+  f="$DK_ROOT/.sessions/$k"
   [ -f "$f" ] || dk_die "no task bound to this pane; run dk-task-new or dk-resume <task>"
   echo "$DK_ROOT/tasks/$(cat "$f")"
 }
 dk_task_env() {
   local d; d=$(dk_task_dir) || return 1
+  unset DK_TASK_WORKERS   # 只認這個任務自己的值：舊任務沒有這個鍵時不能吃到繼承來的
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
 }
@@ -149,7 +151,7 @@ dk_index_set() { # NAME STATUS NOTE  — rewrite the row whose name column match
 # settings.local.env：這一台主機專用、不進版控，蓋在 settings.env 上面。只當資料讀，不執行；一行一條
 # KEY="值"（後面可接 # 註解），值照字面，不展開、不得含雙引號。只認下面這些鍵：審查人數、審查檔位、
 # 員工 guard、關卡①、repo 清單是專案的規矩，某一台主機不得放寬。
-DK_LOCAL_KEYS=" DK_RC DK_LAYOUT DK_TAB1_SLOTS DK_LEADER_KIND DK_REVIEW_KINDS DK_REVIEW_TIMEOUT_MIN DK_WAVE_TIMEOUT_MIN DK_CTX_WARN DK_TEST_CMD DK_SETUP_CMD DK_GH DK_PUSH_MAIN DK_PRIVATE_WORDS "
+DK_LOCAL_KEYS=" DK_RC DK_WORKERS DK_LAYOUT DK_TAB1_SLOTS DK_LEADER_KIND DK_REVIEW_KINDS DK_REVIEW_TIMEOUT_MIN DK_WAVE_TIMEOUT_MIN DK_CTX_WARN DK_TEST_CMD DK_SETUP_CMD DK_GH DK_PUSH_MAIN DK_PRIVATE_WORDS "
 dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同的鍵記進 DK_TEST_LOCAL
   local f="$DK_ROOT/settings.local.env" l k v bad=""
   local re='^([A-Za-z_][A-Za-z0-9_]*)="([^"]*)"[[:space:]]*(#.*)?$' dyn='^DK_(TEST|SETUP)_CMD_[a-z][a-z0-9_]{0,15}$'
@@ -174,7 +176,7 @@ dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同
 }
 dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
-  DK_LAYOUT="grid"
+  DK_LAYOUT="grid"; DK_WORKERS="panes"
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
@@ -194,7 +196,7 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
     DK_PRIVATE_WORDS=""
   fi
   dk__settings_local "${1:-}"
-  export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
+  export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_WORKERS DK_SETTINGS_WARNED
   export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL DK_PR_BASE DK_PRIVATE_WORDS
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
@@ -278,3 +280,6 @@ dk_queue_set() { # SHORT KEY VALUE — 不在佇列裡就什麼都不做（不�
   [ -d "$d" ] || return 0
   printf '%s\n' "$3" > "$d/$2.tmp.$$" && mv "$d/$2.tmp.$$" "$d/$2"
 }
+# 用自己的位置找，不用 $DK_ROOT：繼承來的 DK_ROOT 可能指到還沒有這個檔的舊版
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]}")/workers.sh"

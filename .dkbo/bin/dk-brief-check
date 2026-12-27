@@ -167,6 +167,26 @@ for w in $(printf '%s\n' "$waves" | cut -d'|' -f1 | grep -E '^[0-9]+$' | sort -u
   done
 done
 
+# ── 子代理模式只支援 claude：會派到的每個來源都在計畫階段就擋，不自動換 kind
+if [ "$(dk_task_workers "$tdir")" = subagents ]; then
+  while read -r m; do
+    [ -n "$m" ] || continue
+    ra=$(dk_member_role "$m" 2>/dev/null) || continue   # 沒有角色檔的上面已經 FAIL
+    if why=$(dk_subagent_kind_bad "$(dk_fm "$DK_ROOT/roles/${ra%% *}.md" kind)" "roles/${ra%% *}.md 的 kind" "把角色檔的 kind 與三檔改成 claude 的"); then fail "子代理模式 $m" "$why"; fi
+  done <<< "$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF && !s[c[3]]++ {print c[3]}')"
+  read -ra ks <<< "$DK_REVIEW_KINDS"
+  for k in ${ks[@]+"${ks[@]}"}; do
+    if why=$(dk_subagent_kind_bad "$k" "設定的 DK_REVIEW_KINDS" "從清單拿掉 $k"); then fail "子代理模式 DK_REVIEW_KINDS" "$why"; fi
+  done
+  while IFS=$'\t' read -r w review; do
+    case "$review" in kinds:*) ;; *) continue;; esac
+    read -ra ks <<< "${review#kinds:}"
+    for k in ${ks[@]+"${ks[@]}"}; do
+      if why=$(dk_subagent_kind_bad "$k" "brief 波次表的審查欄 kinds:" "改成 kinds: claude 或 預設"); then fail "子代理模式 波次表 $w" "$why"; fi
+    done
+  done <<< "$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[1] "\t" c[7]}')"
+fi
+
 # ── 同一波 dev 的負載（只 WARN）：一波的長度由最重的那位決定，其他人早交就空等。
 # 量法是粗的：難度欄的檔位，加上「做什麼」與「完成條件」兩欄提到的 AC 編號（AC4–AC8 算 5 條、重複不計）。
 # 同波有 L 也有 S，或檔位不同且 AC 數差 1.5 倍以上，就提醒考慮拆人或分波（下游專案的六個任務裡，

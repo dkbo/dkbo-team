@@ -2,23 +2,34 @@
 # dk-wave-close [--force] [-m "<commit msg>"] | dk-wave-close --agent <agent>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/prompt.sh"
+dk_require_backend
+sub=0; if dk_subagents; then sub=1; fi
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
   a="${2:-}"; [ -n "$a" ] || dk_die "usage: dk-wave-close --agent <agent>"
   line=$(awk -v a="$a" '$1==a' "$dir/.panes" | tail -1); [ -n "$line" ] || dk_die "no live pane for $a"
   read -r _ pane _ _ tab _ <<< "$line"
-  herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+  if [ "$sub" = 1 ]; then dk_sub_stop "$dir" "$a" dk-wave-close; else   # 不看 state：留著上一輪 done 的人可能正在跑
+    herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true; fi
   mkdir -p "$dir/.blocked"   # 與 dk-msg redispatch、dk-spawn 同一把鎖：背景送達的 redispatch 可能同時改寫 .panes
   ( flock -w 5 9 || true
     grep -v "^$a " "$dir/.panes" > "$dir/.panes.tmp" || true; mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
+  if [ "$sub" = 1 ] && [ -s "$dir/.workers/relay" ]; then   # 給他的待轉訊息沒人收了：印給領導看再清，別人的不動
+    ( flock -w 5 9 || true
+      q="$dir/.workers/relay"
+      lost=$(awk -F'\t' -v a="$a" '$1 == a { sub(/^[^\t]*\t/, ""); print "  " $0 }' "$q")
+      [ -n "$lost" ] || exit 0
+      echo "dk-wave-close: $a 有 $(grep -c . <<< "$lost") 則待轉訊息沒送到，已清掉；還要處理的話，重派之後自己 dk-msg 給他："
+      printf '%s\n' "$lost"
+      awk -F'\t' -v a="$a" '$1 != a' "$q" > "$q.tmp" && mv "$q.tmp" "$q" ) 9>"$dir/.workers/relay.lock"
+  fi
   # 聚合標記要重置：這位多半是撞額度被關掉、等著換 kind 重派的。標記若停在 delivered，
   # 補上的那位做完也不會再有人通知領導，整波就這樣啞掉。
   # latch 也要收：這位的交付隨著 pane 一起作廢，否則補上的那位什麼都還沒寫，聚合就先喊全員完成
   rm -f "$dir/.blocked/wave-${DK_WAVE:-0}.devdone" "$dir/.blocked/wave-${DK_WAVE:-0}.${a#"$DK_SHORT"-}.done"
   dk_process "pane-close $a"
-  if [ "${tab:-0}" -ge 1 ] 2>/dev/null; then dk_layout_even "$tab" || true; fi
+  if [ "$sub" = 0 ] && [ "${tab:-0}" -ge 1 ] 2>/dev/null; then dk_layout_even "$tab" || true; fi
   echo "closed $a"; exit 0
 fi
 force=0; cmsg=""
@@ -107,6 +118,13 @@ if [ "$legacy" = 0 ]; then
     done <<< "$changed"
   fi
 fi
+if [ "$sub" = 1 ] && [ -s "$dir/.workers/relay" ]; then   # 收件人還沒看到的 bug 與問答，不能跟著結波消失
+  while IFS=$'\t' read -r to msg; do
+    case "$msg" in "[BUG]"*|"[FIXED]"*|"[QUESTION]"*|"[ANSWER]"*)
+      problems="$problems\n  undelivered: ${msg%%]*}] 給 $to 的訊息還沒轉送（dk-msg --relay 印出來照送，等對方處理完再結波）";;
+    esac
+  done < "$dir/.workers/relay"
+fi
 if [ -n "$problems" ] && [ "$force" = 0 ]; then printf 'dk-wave-close: refused (use --force to close anyway):%b\n' "$problems"; exit 1; fi
 # reviewer 看的是 dk-review-pack 那一刻的快照，qa 與 dev 的修正可能在那之後才落地。比對最後一份
 # 差異包（N.diff.sums）與現在的 diff：一樣就記 review-covered，不一樣就把審後才改的檔列出來記
@@ -191,7 +209,17 @@ if [ "$legacy" = 0 ]; then   # gate c
     tests="${parts# }"
   fi
 fi
-closed=0; tabs=""
+if [ "$sub" = 1 ] && [ -s "$dir/.workers/main.sums" ]; then   # AC13：只警告、不擋
+  if mt=$(dk_main_changed "$dir/.workers/main.sums"); then
+    if [ -n "$mt" ]; then
+      echo "dk-wave-close: 警告：主樹在這一波期間變了（可能是員工忘了 cd 改錯地方，也可能是你或別的任務改的），自己看一下："
+      while IFS= read -r p; do echo "  $p"; done <<< "$mt"
+      cnt=$(grep -c . <<< "$mt"); more=""; [ "$cnt" -le 20 ] || more=" 等 $cnt 個"
+      dk_process "main-tree-changed ${n:-?}: $(head -20 <<< "$mt" | tr '\n' ' ' | sed 's/ $//')$more"
+    fi
+  else echo "dk-wave-close: 讀不到主樹的 git 狀態，沒比主樹有沒有被改到" >&2; fi
+fi
+closed=0; tabs=""; running=0
 while read -r agent pane _epoch _group tab _; do
   sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"
   if [ -f "$sf" ]; then   # ownership is checked against the real diff above (gate d), not this file
@@ -201,10 +229,21 @@ while read -r agent pane _epoch _group tab _; do
     [ "$(awk '/^touched:/{t=1; n++; next} t && /^  - /{next} {t=0; n++} END{print n+0}' "$sf")" -le 20 ] \
       || echo "dk-wave-close: state too long: $sf"
   fi
+  if [ "$sub" = 1 ]; then
+    # 只有 --force 走得到沒 done 的人；做完的已經停了，不必叫領導停
+    if ! grep -q '^status: done' "$sf" 2>/dev/null; then running=$((running+1)); dk_sub_stop "$dir" "$agent" dk-wave-close; fi
+    closed=$((closed+1)); continue
+  fi
   herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1))
   if [ -n "${tab:-}" ] && [[ " $tabs " != *" $tab "* ]]; then tabs="$tabs $tab"; fi
 done < "$dir/.panes"
 mkdir -p "$dir/.blocked"; ( flock -w 5 9 || true; : > "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
+[ "$running" = 0 ] || echo "dk-wave-close: 還有 $running 位沒做完，這支腳本停不了他們：現在就先停人，再做別的。寫到一半的檔會進接下來的 commit，停下之前又寫的會留在 worktree，停完看一次 git status"
+if [ "$sub" = 1 ] && [ -s "$dir/.workers/relay" ]; then   # 人都收工了，沒轉的不再有收件人
+  ( flock -w 5 9 || true   # 與 dk-msg 排隊同一把鎖
+    echo "dk-wave-close: 還有 $(grep -c . "$dir/.workers/relay") 則待轉訊息沒送，清掉；內容在 $dir/messages.log"
+    : > "$dir/.workers/relay" ) 9>"$dir/.workers/relay.lock"
+fi
 # pane 關了，員工用 nohup／& 起的 listen 行程（qa 的 vite preview、dev server）還活著，會一直
 # 佔著埠到下一個任務（lib/procs.sh）。只收綁在本任務 worktree 上的；--no-worktree 的任務 worktree
 # 就是主樹，領導的東西也在那裡，不收。

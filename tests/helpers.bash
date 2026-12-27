@@ -10,6 +10,7 @@ setup_project() {
   # 逐一列舉會隨新變數再度過時，所以整片清 —— 回歸測試在 tests/unit/30_isolation.bats。
   local v
   for v in ${!DK_@}; do unset "$v"; done
+  unset CLAUDE_CODE_SESSION_ID   # 子代理模式的綁定鍵：測試結果不能取決於是誰在跑
   PROJECT="$(mktemp -d)"
   fixture_copy_dkbo "$REPO_ROOT" "$PROJECT/.dkbo"
   chmod +x "$PROJECT"/.dkbo/bin/* 2>/dev/null || true
@@ -133,6 +134,23 @@ setup_multirepo() {
   export REPO_API REPO_SHARED MULTIREPO
 }
 stub_calls() { cat "$HERDR_STUB_LOG"; }
+# 變成「一般終端機裡的 Claude Code」：沒有任何 HERDR_*、PATH 找不到 herdr，只有 CLAUDE_CODE_SESSION_ID。
+# 含 herdr 的 PATH 目錄換成一份去掉 herdr 的連結目錄（那個目錄裡可能還有 jq、git）。
+no_herdr() { # [SESSION_ID]
+  local v d f n=0 out=""
+  for v in ${!HERDR_@}; do unset "$v"; done
+  export CLAUDE_CODE_SESSION_ID="${1:-sess-1}"
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    if [ -e "$d/herdr" ]; then
+      n=$((n + 1)); mkdir -p "$PROJECT/.nohb/$n"
+      for f in "$d"/*; do [ "${f##*/}" = herdr ] || [ ! -f "$f" ] || ln -sfn "$f" "$PROJECT/.nohb/$n/${f##*/}"; done
+      d="$PROJECT/.nohb/$n"
+    fi
+    out="$out${out:+:}$d"
+  done <<< "$(printf '%s' "$PATH" | tr ':' '\n')"
+  export PATH="$out"; hash -r
+}
 # 把一個 repo 弄成「已追蹤檔有未 commit 的改動」。dk_repos_check 的乾淨檢查只看已追蹤檔
 # （領導 2026-09-20T09:41 ruling：.dkbo/ 不進版控的專案不該每次 --run 都被自己擋下），
 # 所以要測「不乾淨」就不能只丟一個未追蹤檔進去。
@@ -164,7 +182,7 @@ fixture_task() { # $1=short $2=display —— setup_multirepo 跑過的話，照
   ( . "$DK_ROOT/lib/common.sh"
     dk_render "$DK_ROOT/templates/task.env" "SHORT=$1" "DISPLAY=$2" "BRANCH=dk/$1" \
       "WORKTREE=$WORKTREE_PATH" "WORKSPACE=wB" "TASK_TAB=" "ROOT_PANE=wB:p1" "LEADER_PANE=" \
-      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" ) > "$d/.task.env" || return 1
+      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" "TASK_WORKERS=panes" ) > "$d/.task.env" || return 1
   fixture_env_check "$DK_ROOT/templates/task.env" "$d/.task.env" || return 1
   # .repos 在真實流程裡是 dk-leader --run 寫的；fixture 直接落一份，單 repo 模式也有（一列，
   # 名字固定 main），這樣每個讀 .repos 的呼叫端只有一條路。

@@ -145,6 +145,16 @@ export HERDR_WORKSPACE_ID=<workspace id>
 - `dk-leader <短名> --run` 會另開一個 tab 起執行領導。（已驗證）
 - 領導與員工的訊息送不進雲端 session 本身，要自己看任務目錄的 `process.md` 與 `messages.log`。
 
+### 4. 不裝 herdr：子代理模式
+
+只跑單一任務時可以不用 herdr。在那台的 `.dkbo/settings.local.env` 寫一行（要在跑 `install.sh` 之前，不然它找不到 herdr 會停）：
+
+```
+DK_WORKERS="subagents"
+```
+
+`DK_REVIEW_KINDS` 與角色檔的 kind 也都要是 claude。這樣第 2、3 步都不用做，雲端 session 自己就是領導，用 Claude Code 子代理派員工。雜務、佇列與 BOSS 仍要 herdr。差別與限制見 [README.md](README.md) 的「派員工的方式：多窗格或子代理」。在雲端 session 用這個模式跑完一個任務：未驗證。
+
 ## 交代範本
 
 複製下面整段，換掉 `<…>` 的部分，交給新的執行 session。

@@ -4,9 +4,17 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
-dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
 target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
 cd "$target"
+# catch an unusable herdr now, not on the first task; installing from a plain shell is fine.
+# 這台設成子代理模式就只提醒、不擋：單一任務用不到 herdr（雜務、佇列、BOSS 仍要，用到時會自己擋）。
+w=$(export DK_ROOT="$PWD/.dkbo"; dk_settings >/dev/null 2>&1; printf '%s' "$DK_WORKERS") || w=panes
+if [ "$w" = subagents ]; then
+  ( dk_herdr_check ) >/dev/null 2>&1 \
+    || echo "install.sh: 沒有可用的 herdr（要 $DK_HERDR_MIN 以上）；DK_WORKERS=subagents，單一任務照樣能跑，雜務、佇列與 BOSS 不能用" >&2
+elif ! command -v herdr >/dev/null 2>&1; then
+  dk_die "install.sh: 找不到 herdr，要先裝 herdr $DK_HERDR_MIN 以上。只用子代理模式的話，先在 .dkbo/settings.local.env 寫一行 DK_WORKERS=\"subagents\" 再重跑"
+else dk_herdr_check; fi
 append_line() { # FILE LINE — append LINE, first making sure FILE ends with a newline
   [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ] || echo >> "$1"
   echo "$2" >> "$1"
@@ -21,12 +29,21 @@ for s in init add-role brain plan run auto boss verify; do
     fi
   done
 done
+# 子代理模式的員工定義。有記號的是 dkbo 寫的，跟著範本更新；沒有記號（或是 symlink）就是別人的，不動。
+wdef=.claude/agents/dkbo-worker.md
+if [ -L "$wdef" ] || { [ -e "$wdef" ] && ! grep -q '^<!-- dkbo:agent-worker' "$wdef" 2>/dev/null; }; then
+  echo "install.sh: $wdef 不是 dkbo 產生的，沒有動它；子代理模式要用 dkbo 的員工定義，請改名或移走後重跑" >&2
+elif [ -f "$here/templates/agent-worker.md" ] && ! cmp -s "$here/templates/agent-worker.md" "$wdef"; then
+  mkdir -p .claude/agents; cp "$here/templates/agent-worker.md" "$wdef"
+fi
 if ! grep -qs '.dkbo/.sessions' .gitignore; then
   append_line .gitignore '.dkbo/.sessions/*'
   append_line .gitignore '!.dkbo/.sessions/.gitkeep'
 fi
 # 差異包與測試 log：程式碼改動 git 本來就有，log 又大又帶本機路徑；需要時用 dk-review-pack 重做
 grep -qsxF '.dkbo/tasks/*/waves/' .gitignore || append_line .gitignore '.dkbo/tasks/*/waves/'
+# 子代理模式的執行檔（首段提示、agent id、待轉訊息）
+grep -qsxF '.dkbo/tasks/*/.workers/' .gitignore || append_line .gitignore '.dkbo/tasks/*/.workers/'
 grep -qsx '.worktrees/' .gitignore || append_line .gitignore '.worktrees/'
 grep -qsx '.dkbo/settings.local.env' .gitignore || append_line .gitignore '.dkbo/settings.local.env'
 # 專案自己的記憶與設定：發佈的 .dkbo/ 不帶這些（源碼倉的是 dkbo 自己的開發紀錄），缺的才從
@@ -48,6 +65,10 @@ layout=unknown
 if bash -n .dkbo/settings.env 2>/dev/null; then
   repos=$(unset DK_REPOS; set +eu; . .dkbo/settings.env >/dev/null 2>&1 </dev/null; printf '%s' "${DK_REPOS:-}")
   if [ -z "${repos//[[:space:]]/}" ]; then layout=single; else layout=multi; fi
+fi
+# 員工定義是產生檔：產物不進版控的地方（多 repo 產品，或本來就忽略 .claude/skills/）它也不進
+if [ "$layout" = multi ] || grep -qsx '.claude/skills/' .gitignore; then
+  grep -qsE '^\.claude/agents/(dkbo-worker\.md)?$' .gitignore || append_line .gitignore '.claude/agents/dkbo-worker.md'
 fi
 # AGENTS.md 指向 CLAUDE.md：內容其實在 CLAUDE.md，附加入口行會改到它（斷掉的連結則會生出它）、刪掉它會弄丟規則。
 # 逐段解 symlink，不比連結字串：./、絕對路徑、多段都算。
