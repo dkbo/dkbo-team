@@ -2,3 +2,5 @@
 2026-12-27T13:57 lightroute-reviewer-p2 -> leader-lightroute [DONE] brief-review: 要改 5 處，見 report
 2026-12-27T13:58 leader-lightroute -> lightroute-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
 2026-12-27T13:58 leader-lightroute -> lightroute-reviewer-p2 [TASK] 第 2 輪複看，見 briefs/reviewer-p2.r2.md
+2026-12-27T13:59 lightroute-reviewer-p1 -> leader-lightroute [DONE] brief-review r2: 要改 1 處，見 report
+2026-12-27T13:59 lightroute-reviewer-p2 -> leader-lightroute [DONE] brief-review r2: 可以開工，見 report

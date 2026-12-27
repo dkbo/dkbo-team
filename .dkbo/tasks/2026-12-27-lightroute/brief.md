@@ -11,7 +11,7 @@
 ## 全域約束
 - bash 3.2＋，awk／sed／date／mktemp 用 GNU 與 BSD 都吃的寫法（`tests/unit/24_portability.bats`）；shellcheck 乾淨（`37_shellcheck.bats`）。
 - 不改：`.github/**`、`.dkbo/settings.env`（含 `DK_WORKERS`、`DK_RISK_PATHS`）、`.dkbo/hooks/dk-guard`、`.dkbo/lib/tier.sh`、`.dkbo/kinds/claude.sh`、BOSS（`dk-boss`、`lib/boss-seat.sh`、`skills/boss`）與佇列（`dk-queue`、`skills/auto`）的行為。
-- 既有測試不刪、不 skip、不放寬；只准把寫死的舊值換成新值。沒帶新旗標時，既有指令的輸出與行為一字不變（例外：AC10 的超時提醒走 stderr）。
+- 既有測試不刪、不 skip、不放寬；只准把寫死的舊值換成新值。沒帶新旗標時，既有指令的輸出與行為一字不變（例外：AC10 的超時提醒走 stderr、AC11 不再叫人先停、AC13 的切片預設文字）。
 - 訊息與文件用繁體中文、白話、短句；不放 email、session 連結、環境編號、家目錄路徑。
 - 員工只跑跟自己改動有關的測試檔（`tests/run.sh tests/unit/<檔>`），不跑整套、不跑 `--changed`。worktree 要用的 bats-core 領導已先放好，不要自己下載。
 - 三位共用一個 worktree，不 commit、不 stash；commit 由領導在結波之前分項做（跨項的文件自成一個 commit）。
@@ -28,8 +28,8 @@
 - [ ] AC4 `dk-chore --fix <agent> "<一句>"` 把必改或測試失敗退回同一位做的人，之後要有新的 `[DONE]` 才能再審；換人只有 `--handoff "<原因>"`（檢查：`61_light.bats` 沒有新 DONE 時 `--review` 被擋）
 - [ ] AC5 輕量雜務的 `dk-chore-close` 只有全部成立才合併：這一輪審查的人在派審之後回了 `[DONE]`；報告結論是「必改 0」而且跟必改清單條數一致；要合併的 commit 就是審過的那個（腳本自己乾淨接進主分支的合併 commit 除外）；測試真的跑過而且綠。任一不成立都 exit 非 0，不合併、不關人、不刪 worktree（檢查：`61_light.bats` 逐條：沒審過、報告沒寫完、還有必改、結論與清單不符、審後又 commit、沿用上一輪的報告、同名的上一件雜務留下的報告與 DONE、測試紅、測試指令空的、`--skip-tests`、分支沒有 commit、記錄檔不見）
 - [ ] AC6 `DK_RISK_PATHS`：開頭 `--files` 命中就 exit 1、不開 worktree：glob 先對該 repo 已追蹤的檔展開，任一檔命中就算；原字串也直接比；危險樣式與 glob 可能重疊而判不出來時當命中（如 `.dkbo/bin/*`、`.dkbo/**` 要被擋）。邏輯寫在 `lib/light.sh`，不動 `lib/tier.sh`。實際改到 `--files` 以外的檔只提醒並記進紀錄。`--review` 與收尾都用真實差異再判一次，命中就擋，並說改走完整流程（`/dkbo-plan`）。輕量雜務的專案指定路徑帶 `--allow-risk` 也不放行；其他危險類別照現有程式雜務的規矩（檢查：`61_light.bats` 三個時點各一條、寬 glob 一條，加「開頭沒報、做到一半才碰」與「`--allow-risk` 也擋」）
-- [ ] AC7 員工（帶 `DK_AGENT` 或 `DK_CHORE_FILE`）不能跑 `--light`、`--review`、`--fix`，也不能收尾輕量雜務（檢查：`61_light.bats`）
-- [ ] AC7b 子代理模式不在人還在跑時動他的工作目錄：`dk-chore-close`（含 `--abandon`）與 `--review`／`--fix` 的 `--handoff`，對要收掉的人（收尾是做的人與審的人）各問一次 `dk_sub_stopped`；沒有正面證據就印要先 `TaskStop` 的 id、exit 1、什麼都不動，領導停掉後帶 `--stopped` 重跑（檢查：`61_light.bats` 有標記、沒標記、帶 `--stopped` 各一條）
+- [ ] AC7 員工（帶 `DK_AGENT` 或 `DK_CHORE_FILE`）不能跑 `--light`、`--review`、`--fix`、`--agent-id`、`--stopped`，也不能收尾輕量雜務（檢查：`61_light.bats`）
+- [ ] AC7b 子代理模式不在人還在跑時動他的工作目錄：`dk-chore-close`（含 `--abandon`）與 `--review`／`--fix` 的 `--handoff`，對要收掉的人（收尾是做的人與審的人）兩項都成立才算停了：`dk_sub_stopped` 回 0，而且他在最後一次指派（派出、`--review`、`--fix`）之後回過 `[DONE]`；缺一項就印要先 `TaskStop` 的 id、exit 1、什麼都不動，領導停掉後帶 `--stopped` 重跑（檢查：`61_light.bats` 有標記、沒標記、帶 `--stopped` 各一條，加「有舊標記、`--fix` 之後還沒回 `[DONE]`，`--abandon` 與 `--handoff` 都被擋」）
 - [ ] AC8 收尾與 `--abandon` 都在雜務檔留一段機器寫的紀錄：誰做、誰審、各自的 kind 與模型/effort、有沒有換人、每輪必改數、測試結果、最後結果；INDEX 備註有「輕量」與必改數（檢查：`61_light.bats` 比對內容）。不帶新旗標的雜務（程式與非程式）行為與輸出不變（檢查：既有 `11_chore.bats` 一條不改全綠）
 子代理缺口（第 4 項）
 - [ ] AC9 `dk-review` 與 `dk-brief-review` 都收 `--model M`、`--effort E`，兩種模式都傳到實際派工，process 的 `model` 行是指定值；對名單裡每個 kind 都要合法，有一個不合法就一位都不派；`dk-brief-review --recheck` 續看同一位時不能換模型，印警告、只用在替補（檢查：`20_review.bats`、`28_brief_review.bats` 新增）
@@ -69,9 +69,9 @@
 ## 波次表
 | 波 | 型態 | 成員 | 做什麼 | 難度 | 完成條件 | 審查 |
 |---|---|---|---|---|---|---|
-| 1 | 實作 | backend-light | 第 1 項：AC1–AC8 與 AC10 的輕量那半、LEADER 與 brain 篇的輕量路線 | L | 61、11、06、09、37、24、04、25_docs_subworker、25_docs_clearchore、25_docs_lanes、25_docs_wsrepo 綠 | kinds: claude claude |
+| 1 | 實作 | backend-light | 第 1 項：AC1–AC8、AC17a 與 AC10 的輕量那半、LEADER 與 brain 篇的輕量路線 | L | 61、11、06、09、37、24、04、25_docs_subworker、25_docs_clearchore、25_docs_lanes、25_docs_wsrepo 綠 | kinds: claude claude |
 | 1 | 實作 | backend-subs | 第 4 項：AC9–AC11、SUBAGENTS.md | L | 62、20、28、08、59、14、37、24、25_docs_subworker 綠 | |
 | 1 | 實作 | backend-misc | 第 2、3、5、6 項與共用文件：AC12–AC17 | L | 54、12、25_docs 全部、04、07、10、15、18、41、42 綠；light、subs 都交件後由領導續傳訊再核對一次文件的指令名與旗標 | |
 
 ## 測試閘
-員工跑單檔：`tests/run.sh tests/unit/<自己動到或「完成條件」列出的檔>`。結波實際跑的是 `DK_TEST_CMD`，因為動到 `tests/run.sh` 會等於整套，由領導分 4 份同時跑，這就是收尾那一次。
+員工跑單檔：`tests/run.sh tests/unit/<自己動到或「完成條件」列出的檔>`。結波實際跑的是 `DK_TEST_CMD`，因為動到 `tests/run.sh` 會等於整套，由領導在 `settings.local.env`（不進版控）換成帶 `--parallel 4` 的同一條，這一次就是收尾那次整套。

@@ -14,3 +14,12 @@
 2026-12-27T13:58 brief-review verdict p1: 要改 4 處 / p2: 要改 5 處
 2026-12-27T13:58 ruling: 計畫審查 p1、p2 的必改全數採納 — 都查證屬實；子代理還在跑時收尾用 --stopped 由領導確認 — 若錯：多一個旗標
 2026-12-27T13:58 brief-review round 2 p1 p2
+2026-12-27T14:00 brief-review verdict p1: 要改 1 處 / p2: 可以開工
+2026-12-27T14:00 brief-review settled 2: p1#1: 採納，AC7b 加「最後一次指派之後回過 DONE」這項條件與測試
+2026-12-27T14:00 ruling: 不帶 --light 的 --code 只留給一兩行的雜事或人指定不用審 — 需求只說「多一條」、沒說舊路留給誰；沒審查的路越窄越保守，PR 會寫明 — 若錯：改兩句文件
+2026-12-27T14:00 ruling: 關卡① 依使用者在總管說的原話「可以，開一台雲端做，CI 全綠就合併」通過 — 已讀總管對話核對，前一則問的就是這 6 項 — 若錯：PR 未合併前都可收回
+2026-12-27T14:00 pane-close lightroute-reviewer-p1
+2026-12-27T14:00 pane-close lightroute-reviewer-p2
+2026-12-27T14:00 level 大
+2026-12-27T14:00 gate1 approved
+2026-12-27T14:00 finish wait
