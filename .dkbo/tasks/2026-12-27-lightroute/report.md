@@ -19,6 +19,19 @@
 - 輕量路線漏洞：審查員 b 找到「執行記錄不見時沒審過也能合併」，已補。領導另在拋棄式專案試了 10 種繞法（危險檔改名或刪除、審後改寫 commit、合併時夾帶、報告寫 0 條卻列必改、分支自己清空危險路徑、測試中換 commit 等），全部擋下。
 - 已結束的判斷：真的 Agent 工具在雲端實測，跑著沒有標記、停下有、續傳後第一次用工具就清掉。
 - 審查：計畫 2 位 2 輪，必改 10；程式 2 位，第 1 輪必改 4，之後必改 0。
+## 已知的紅測試
+這不是測試全過：下面這些測試在任務開工前就是紅的，登記後照樣放行，沒有修好。
+- 起點：d918d5612434161bb34ce1a02672cc09f5c816c9
+- 登記用的指令：tests/run.sh tests/unit/09_watch.bats tests/unit/12_task_close.bats tests/unit/26_watch_events.bats tests/unit/39_procs.bats tests/unit/45_ship.bats
+- 登記時的環境：missing 1: 乾淨 worktree 少了 1 個被忽略的檔或資料夾；DK_SETUP_CMD 是空的
+- 放行過：波 1（6 條）
+- 登記的測試（6 條）：
+  - tests/unit/12_task_close.bats: queue AC3: 沒有 flock → stderr 警告、記 merge-lock unavailable、照舊合併
+  - tests/unit/26_watch_events.bats: dk-task-close 兩條都收，訂閱器不會變成沒人管的常駐行程
+  - tests/unit/39_procs.bats: dk-wave-close 收掉綁在本任務 worktree 上的 listen 行程並記 reap；主樹的不動
+  - tests/unit/39_procs.bats: dk-wave-open 收掉綁在本專案已刪除 worktree 上的孤兒（明文路徑與 scratchpad 編碼兩種），現存 worktree 的不動
+  - tests/unit/39_procs.bats: dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
+  - tests/unit/45_ship.bats: AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
 ## 自主裁定（待你複核）
 - 不帶 `--light` 的 `--code` 只留給一兩行的雜事或人指定不用審。若錯：改兩句文件。
 - `CLOUD.md` 的交代範本多一句：Agent 工具找不到 `dkbo-worker` 就停下來說，不默默改用沒有防護的子代理。若錯：刪半句。
@@ -31,3 +44,10 @@
 - 雲端環境要在 session 啟動前跑過 `install.sh`，並裝好 shellcheck，不然要到 CI 才看得到警告。
 - `dk-review` 不帶參數就會真的派人，想看用法要讀檔頭。
 ## 時間
+任務 2026-12-27-lightroute
+| 階段 | 開始 | 結束 | 時長 | dev | 審查 |
+|---|---|---|---|---|---|
+| 任務 | 2026-12-27T13:50 | 2026-12-27T16:43 | 173m（進行中） | — | — |
+| 計畫 | 2026-12-27T13:50 | 2026-12-27T14:00 | 10m | — | — |
+| 波 1 | 2026-12-27T14:01 | 2026-12-27T16:43 | 162m | 88m | — |
+| 結案 | 2026-12-27T16:43 | — | — | — | — |
