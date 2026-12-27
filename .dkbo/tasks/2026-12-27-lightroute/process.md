@@ -72,3 +72,7 @@
 2026-12-27T15:58 ruling: 收回「不帶 --light 的雜務也清 DK_TEST_CMD_*」— 複看發現會讓原本有跑本機測試的多 repo 雜務變成不測就合併，違反交代「舊雜務行為不變」；只有輕量路線嚴格，舊的那個洞列進遺留 — 若錯：舊洞照舊，跟今天一樣
 2026-12-27T15:58 ruling: 採納 r2 的 b Minor 1（拿不到鎖時收乾淨）；b Minor 2 只在 SUBAGENTS.md 補一句 — 空窗很窄、只少一句提醒 — 若錯：關掉一位還沒停的子代理
 2026-12-27T15:58 rework 1 backend-light minor
+2026-12-27T16:10 review-covered 1
+2026-12-27T16:10 tests-local: DK_TEST_CMD
+2026-12-27T16:11 review task skipped: 單波，波 1 審查即整枝評議
+2026-12-27T16:11 review 1 r3: a ok（必改 0）
