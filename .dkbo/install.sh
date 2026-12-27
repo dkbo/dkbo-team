@@ -124,6 +124,6 @@ fi
 mkdir -p .dkbo/tasks/_chores .dkbo/.sessions
 touch .dkbo/tasks/_chores/.gitkeep .dkbo/.sessions/.gitkeep
 chmod +x .dkbo/bin/* .dkbo/install.sh
-for h in dk-guard dk-session; do [ ! -f ".dkbo/hooks/$h" ] || chmod +x ".dkbo/hooks/$h"; done
+for h in dk-guard dk-session dk-subagent-mark; do [ ! -f ".dkbo/hooks/$h" ] || chmod +x ".dkbo/hooks/$h"; done
 ver=unknown; [ -f .dkbo/VERSION ] && ver=$(tr -d '[:space:]' < .dkbo/VERSION)
 echo "dkbo $ver installed into $target"

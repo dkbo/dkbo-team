@@ -541,3 +541,24 @@ sub_plan() { sub_mode; echo '登入要擋空密碼' > "$d/request.md"; }
   sub_plan; sed -i 's/^  L: .*/  L: bogus\/medium/' "$DK_ROOT/roles/reviewer.md"
   run dk-brief-review --kinds claude; [ "$status" -eq 1 ]; [[ "$output" == *"no reviewer spawned"* ]]; [[ "$output" != *"check herdr"* ]]
 }
+
+# ── lightroute AC9：指定審查的 model／effort ──────────────────────────────────
+@test "lightroute AC9: --model／--effort 傳到派工，model 行是指定值；兩種模式都一樣" {
+  have_request; run dk-brief-review --kinds claude --model sonnet --effort low; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep '^agent start login-reviewer-p1 ' "$HERDR_STUB_LOG" | grep -q -- '--model sonnet --effort low'; grep -Eq ' model - login-reviewer-p1 review claude L sonnet/low$' "$d/process.md"
+  : > "$d/.panes"; sub_mode; run dk-brief-review --kinds claude --model opus --effort low; [ "$status" -eq 0 ]
+  [[ "$output" == *$'model: opus\neffort: low'* ]]; grep -Eq ' model - login-reviewer-p2 review claude L opus/low$' "$d/process.md"
+}
+@test "lightroute AC9: 名單裡有一個 kind 不收就一位都不派，也不留輪的紀錄" {
+  have_request; run dk-brief-review --kinds "claude codex" --model opus; [ "$status" -eq 1 ]; [[ "$output" == *"一位都沒派"* ]]
+  refute_grep '^agent start' "$HERDR_STUB_LOG"; refute_grep 'brief-review' "$d/process.md"; [ ! -e "$d/briefs/brief.r1.md" ]
+}
+@test "lightroute AC9: --recheck 續看的人不換、印警告，替補用指定值；不合法就誰都不送" {
+  sub_plan; dk-brief-review --kinds "claude claude" >/dev/null 2>&1; dk-process "agent-id login-reviewer-p1 a1"
+  printf '## 結論\n要改 1 處\n' | tee "$d/state/reviewer-p1.report.md" > "$d/state/reviewer-p2.report.md"
+  dk-process "brief-review verdict p1: 要改 1 處 / p2: 要改 1 處"; dk-wave-close --agent login-reviewer-p2 2>/dev/null
+  run dk-brief-review --recheck --model nope; [ "$status" -eq 1 ]; refute_grep 'round 2' "$d/process.md"; refute_grep TASK "$d/messages.log"
+  run dk-brief-review --recheck --model sonnet --effort low; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"續看同一位時不能換模型"* ]]; [[ "$output" == *"to: a1"* ]]
+  grep -Eq ' model - login-reviewer-p3 review claude L sonnet/low$' "$d/process.md"; [ "$(grep -c ' model - login-reviewer-p1 ' "$d/process.md")" -eq 1 ]
+}

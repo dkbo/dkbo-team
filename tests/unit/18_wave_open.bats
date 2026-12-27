@@ -190,7 +190,7 @@ set_local() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.local.env"; }
   set_setting DK_TEST_CMD 'run-project-tests --all'
   run dk-wave-open 1; [ "$status" -eq 0 ]
   gate_of "$d/briefs/backend.md" | grep -qxF '    run-project-tests --all'
-  gate_of "$d/briefs/backend.md" | grep -qF 'DK_TEST_CMD'
+  gate_of "$d/briefs/backend.md" | grep -F 'DK_TEST_CMD' | grep -F '只跑跟改動相關的測試檔、不跑整套' | grep -qF '由結波跑，你不用跑'
   refute_grep -F 'settings.local.env' "$d/briefs/backend.md"
 }
 
@@ -216,6 +216,7 @@ set_local() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.local.env"; }
   set_local DK_TEST_CMD_api local-api-tests
   run dk-wave-open 1; [ "$status" -eq 0 ]
   g=$(gate_of "$d/briefs/backend.md")
+  head -1 <<<"$g" | grep -F '只跑跟改動相關的測試檔、不跑整套' | grep -qF '由結波跑，你不用跑'
   grep -qxF -- '- main（DK_TEST_CMD）：main-tests' <<<"$g"
   grep -qxF -- '- api（DK_TEST_CMD_api，來自這台的 settings.local.env）：local-api-tests' <<<"$g"
   grep -qxF -- '- shared（DK_TEST_CMD_shared）：沒有測試指令，結波不跑它的測試；改到它就自己跑相關測試，寫進 report 的「## 測試」' <<<"$g"

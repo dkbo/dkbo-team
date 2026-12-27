@@ -59,14 +59,28 @@ dk_review_aliases() { # ALL_ALIASES KINDS [LABEL] → 前 N 個別名（N = kind
   printf '%s' "$out"
 }
 
+dk_review_spec_check() { # KINDS TIER MODEL EFFORT CMD — 指定的 model／effort 對每個 kind 都要合法；有一個不合法就說明並回 1
+  # 沒給的那一半照 dk-spawn 的規矩取檔位值。dk-spawn 自己也會驗，但那時前面幾位已經派出去了
+  local k spec err rf="$DK_ROOT/roles/reviewer.md" bad=0
+  for k in $1; do
+    if ! err=$( { dk_kind_load "$k"
+      if [ "$k" = "$(dk_fm "$rf" kind)" ]; then spec=$(dk_fm_tier "$rf" "$2")
+      else spec=$(printf '%s\n' "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$2" '$1==t{print $2}'); fi
+      dk_kind_args "$k" "${3:-${spec%%/*}}/${4:-${spec##*/}}" >/dev/null; } 2>&1 ); then
+      echo "$5: ${err#dk: }" >&2; bad=1
+    fi
+  done
+  [ "$bad" = 0 ] || { echo "$5: 指定的 --model／--effort 不是名單裡每個 kind 都能用，一位都沒派。改值，或用 --kinds 只留能用的" >&2; return 1; }
+}
+
 # 兩支審查腳本的差別只在「審什麼」：切片用哪份範本、別名怎麼取、訊息裡叫什麼名字。
 # 派工本身（逐位 spawn、rc 與空輸出的三種下場、spawned 累積、全滅才死）完全一樣。
 # 切法是兩段：呼叫端自己跑 render 迴圈把切片產齊，這一支只管派 —— 它假設
 # briefs/reviewer-<別名>.md 已經在那裡。沒有回呼、沒有 eval，bash 3.2 相容。
-dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 與 KINDS 一一對應（見 dk_review_aliases）；
-  # 切片須已產在 briefs/reviewer-<別名>.md。EFFORT 非空就照傳 dk-spawn --effort（檔位照實記）。
+dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] [MODEL] — ALIASES 與 KINDS 一一對應（見 dk_review_aliases）；
+  # 切片須已產在 briefs/reviewer-<別名>.md。EFFORT 非空就照傳 dk-spawn --effort（檔位照實記），MODEL 同理傳 --model。
   # ROUND 非空（計畫審查第 2 輪起）就把該輪的報告路徑傳給 dk-spawn --report，首段提示才與切片一致
-  local kinds="$1" tier="$3" cmd="$4" label="$5" effort="${6:-}" round="${7:-}"
+  local kinds="$1" tier="$3" cmd="$4" label="$5" effort="${6:-}" round="${7:-}" model="${8:-}"
   local k al out rc rpt spawned="" failed=""
   # 用位置參數走訪別名：函式的 $@ 在上面五個值存進 local 之後就沒人要了，而 bash 3.2
   # 沒有好用的「取陣列第 n 個」寫法。
@@ -75,7 +89,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
   for k in $kinds; do
     al="$1"; shift
     rpt=""; [ -z "$round" ] || rpt=$(dk_brief_report "$DK_TASK_DIR" "$round" "$al")
-    if out=$("$DK_ROOT/bin/dk-spawn" reviewer "$al" --isolated --kind "$k" --tier "$tier" ${effort:+--effort "$effort"} ${rpt:+--report "$rpt"}); then rc=0; else rc=$?; fi
+    if out=$("$DK_ROOT/bin/dk-spawn" reviewer "$al" --isolated --kind "$k" --tier "$tier" ${model:+--model "$model"} ${effort:+--effort "$effort"} ${rpt:+--report "$rpt"}); then rc=0; else rc=$?; fi
     if [ -n "$out" ] && [ "$rc" = 0 ]; then
       spawned="$spawned ${out%% *}($k)"
     elif [ -n "$out" ]; then

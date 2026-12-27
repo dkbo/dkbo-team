@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# dk-subagent-mark — 子代理員工（agents/dkbo-worker.md）的 hook：停下時留標記，之後再用任何工具就清掉。
+#
+# 用途：腳本看不到子代理還在不在跑。標記＝「他停著」的正面證據，lib/workers.sh 的 dk_sub_stopped 讀它。
+# 標記檔：本專案 .dkbo/.sessions/subagents/<agent_id>，內容一行 `stopped <agent_id> <epoch>`。
+# 介面：stdin 讀 hook 的 JSON。定義檔 frontmatter 的 Stop 會被 Claude Code 轉成 SubagentStop。
+# 一律 exit 0、不輸出：這支只記事，不擋工具，也不擋他停下。任何一步失敗就是沒有標記，領導照舊先停人。
+#
+# SubagentStop 的 background_tasks、session_crons 是整個 session 的，不是這位子代理自己的，分不出是誰開的：
+# 除了 type 是 subagent 的（兄弟子代理，或他自己），有任何一項、或清單讀不到，就不留標記。
+exec 2>/dev/null
+command -v jq >/dev/null || exit 0
+input=$(cat) || exit 0
+id=$(printf '%s' "$input" | jq -r '.agent_id | strings') || exit 0
+[[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 0
+dir="$root/.sessions/subagents"
+# 先清再判：不是「確定停下」的事件一律當他還在跑。刪不掉就清空，空的不算數
+if [ -f "$dir/$id" ]; then rm -f "${dir:?}/${id:?}" || : > "$dir/$id"; fi
+printf '%s' "$input" | jq -e '.hook_event_name == "SubagentStop"
+  and (.background_tasks | type) == "array" and all(.background_tasks[]; .type == "subagent")
+  and (.session_crons | type) == "array" and (.session_crons | length) == 0' >/dev/null || exit 0
+mkdir -p "$dir" || exit 0
+# 先寫暫存檔再換名：讀的人不會看到寫一半的
+if printf 'stopped %s %s\n' "$id" "$(date +%s)" > "$dir/.$id.tmp"; then mv "$dir/.$id.tmp" "$dir/$id"; fi
+exit 0

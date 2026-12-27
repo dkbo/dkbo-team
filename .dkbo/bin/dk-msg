@@ -3,7 +3,12 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 # 子代理任務不需要 herdr；雜務固定用多窗格，照舊要
-if [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_host; fi
+# 例外是輕量雜務的子代理模式（執行記錄寫 workers=subagents）：訊息只記進 log
+lrec="$DK_ROOT/.sessions/chores/${DK_AGENT:-}"; lrec="${lrec%-rv}"; clight=0; csub=0
+if [ -n "${DK_CHORE_FILE:-}" ] && grep -qx 'light=1' "$lrec" 2>/dev/null; then
+  clight=1; ! grep -qx 'workers=subagents' "$lrec" || csub=1
+fi
+if [ "$csub" = 1 ]; then :; elif [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_host; fi
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -100,6 +105,16 @@ if [ "$chore" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: chore workers may only message leader" >&2; exit 2; fi
 if [ "${DK_ISOLATED:-0}" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: you are isolated; only leader may be messaged" >&2; exit 2; fi
+
+if [ "$clight" = 1 ]; then
+  case "$body" in *$'\n'*|*$'\r'*) echo "dk-msg: 內文只能一行，細節寫進你的筆記或報告" >&2; exit 2;; esac
+  # 審查報告是收尾時腳本要讀的，格式不對當場退回，不要等領導收尾才發現
+  case "$sender:$type" in *-rv:DONE)
+    . "$DK_ROOT/lib/light.sh"; la="${sender%-rv}"
+    err=$(dk_light_must "$(dk_light_dir "$la")/r$(dk_light_get "$la" round).report.md") || { echo "dk-msg: 審查報告不能用：$err。改好再送 [DONE]" >&2; exit 2; };;
+  esac
+fi
+if [ "$csub" = 1 ]; then echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; exit 0; fi   # 他結束那一刻領導自然會醒
 
 # 子代理模式：腳本送不進子代理，只有領導的 SendMessage 送得到。員工之間因此一律經領導轉；
 # 子代理與領導共用環境，忘了帶派工檔那段環境變數就會被當成領導，訊息會記在領導名下，所以擋。

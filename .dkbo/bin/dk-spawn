@@ -121,7 +121,10 @@ fi
 if [ "$sub" = 1 ] && [ "$resume" = 0 ] && grep -q "^$agent " "$dir/.panes" 2>/dev/null; then
   dk_die "$agent 已經在名單上：要重派加 --resume（或 --handoff \"<原因>\"），要傳話用 dk-msg"
 fi
+ended=0
 if [ "$resume" = 1 ]; then
+  # 先判：下面會改名單與快照、記新的 spawn 行，之後就看不出上一位結束了沒
+  if [ "$sub" = 1 ] && dk_worker_ended "$agent"; then ended=1; fi
   old=$(awk -v a="$agent" '$1==a{print $2}' "$dir/.panes" | tail -1 || true)
   if [ -n "$old" ]; then
     [ "$sub" = 1 ] || herdr pane close "$old" >/dev/null 2>&1 </dev/null || true
@@ -197,6 +200,8 @@ fi
 # 語義不同。員工的 state 由員工自己寫，dkbo 不碰它 —— 快照落在任務目錄，不是 state 裡。
 mkdir -p "$dir/.blocked"
 if [ -f "$state" ]; then cksum < "$state"; else printf ''; fi > "$dir/.blocked/$agent.spawn"
+# 這一任從 messages.log 的哪一行開始算（dk_worker_ended 用）：前一位的來往不算在他頭上
+if [ "$sub" = 1 ]; then awk 'END { print NR }' "$dir/messages.log" 2>/dev/null > "$dir/.blocked/$agent.since" || true; fi
 
 # 換腦袋這一步一定有 ruling，是結構保證不是事後驗:理由由呼叫端給，格式由腳本補完。
 # 落在 pane 與 agent 真的起來之後：早落盤的話，這裡上面任何一步 dk_die 都會留下
@@ -217,7 +222,7 @@ if [ "$sub" = 1 ]; then
   dk_process "spawn $agent ($kind $tier)$notes"
   dk_process "$model_line"
   dk_model_override_note
-  [ "$resume" = 0 ] || dk_stop_old_note "$agent" dk-spawn
+  [ "$resume" = 0 ] || dk_stop_old_note "$agent" dk-spawn "$ended"
   dk_agent_call "$agent" "${spec%%/*}" "${spec##*/}" "$dir/briefs/$sname.dispatch.md" >&2
   echo "$agent $pane"
 elif dk_prompt_start "$agent" "$(dk_first_prompt "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt")"; then

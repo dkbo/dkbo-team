@@ -35,7 +35,8 @@ fill_timeline() {
   fi
   cat "$err" >&2; rm -f "$err"
   if grep -q '^## 時間$' "$f"; then   # 範本已有這一段：整段換成算出來的表，指引行不留
-    awk -v tl="$tl" '/^## 時間$/{print; print tl; s=1; next} s && /^## /{s=0} s{next} {print}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+    # 值走 ENVIRON：awk -v 會解讀反斜線，macOS 的 awk 還不收多行的值（本檔寫自由文字的都一樣）
+    DK_AWK_V="$tl" awk '/^## 時間$/{print; print ENVIRON["DK_AWK_V"]; s=1; next} s && /^## /{s=0} s{next} {print}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   else printf '## 時間\n%s\n' "$tl" >> "$f"; fi
 }
 # AC11：結案後 report 的「結果：」值是最終值。只換這一行冒號後到三個連續空白（或行尾）
@@ -43,12 +44,12 @@ fill_timeline() {
 set_result_line() { # VALUE
   local f="$dir/report.md" v="$1"
   [ -f "$f" ] && grep -q '^結果：' "$f" || return 0
-  awk -v v="$v" '
+  DK_AWK_V="$v" awk '
     !done && /^結果：/ {
       rest = $0; sub(/^結果：/, "", rest)
       idx = index(rest, "   ")
       trailing = (idx > 0) ? substr(rest, idx) : ""
-      print "結果：" v trailing; done = 1; next
+      print "結果：" ENVIRON["DK_AWK_V"] trailing; done = 1; next
     }
     { print }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
@@ -87,20 +88,21 @@ set_summary_line() { # merged|in-tree SHA
   k=$(dk_kr_count "$(dk_kr_passed "$dir")")
   if [ "${k:-0}" != 0 ]; then line="$line・已知紅 $k 條"
   elif dk_kr_ever "$dir"; then line="$line・已知紅（條數查不出來）"; fi
-  awk -v l="$line" '/^摘要：/{next} {print} !done && /^結果：/{print l; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  DK_AWK_V="$line" awk '/^摘要：/{next} {print} !done && /^結果：/{print ENVIRON["DK_AWK_V"]; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 # wsrepo AC3：多 repo 結案在「摘要：」行下一行列出每個 repo 的合併 sha。沒有「結果：」行就沒有摘要行，也不寫。
 set_merges_line() { # TEXT
   local f="$dir/report.md"
   [ -f "$f" ] || return 0
-  awk -v l="$1" '{print} !done && /^摘要：/{print l; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  DK_AWK_V="$1" awk '{print} !done && /^摘要：/{print ENVIRON["DK_AWK_V"]; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 # autofinish AC4：退回時在標題行下一行寫「⚠ 未自動合併：<原因>」；VALUE 空字串＝只拿掉那一行
 # （不帶 --auto 重跑合併成功時）。已有這一行就取代，不重複插入。
 set_decline_line() { # REASONS（空＝拿掉）
   local f="$dir/report.md"
   [ -f "$f" ] || return 0
-  awk -v l="${1:+⚠ 未自動合併：$1}" '
+  DK_AWK_V="${1:+⚠ 未自動合併：$1}" awk '
+    BEGIN { l = ENVIRON["DK_AWK_V"] }
     /^⚠ 未自動合併：/{next}
     {print}
     !done && /^# /{ if (l != "") print l; done=1 }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
