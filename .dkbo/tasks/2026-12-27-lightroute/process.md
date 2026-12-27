@@ -8,3 +8,9 @@
 2026-12-27T13:52 model - lightroute-reviewer-p2 review claude L opus/medium
 2026-12-27T13:52 brief-review spawned lightroute-reviewer-p1(claude) lightroute-reviewer-p2(claude)
 2026-12-27T13:52 brief-review round 1 p1 p2
+2026-12-27T13:55 ruling: 這個 session 的 Agent 工具找不到 dkbo-worker（定義檔是 session 啟動之後才由 install.sh 產生，重做連結、換輪都沒撿到）→ 改用背景 claude -p --agent dkbo-worker，帶員工 guard 與 auto 權限；不改用沒有 guard 的通用子代理 — 派工檔、名單、紀錄、關卡照子代理模式不變，續傳訊改 --resume — 若錯：Agent 工具那一段沒在這次驗證到，報告與 CLOUD.md 要照實寫
+2026-12-27T13:55 agent-id lightroute-reviewer-p1 f7b94aa4-a937-4a85-98d5-f1982150100a
+2026-12-27T13:55 agent-id lightroute-reviewer-p2 9c9cbc29-a617-4ef3-891e-dd82d85e2d21
+2026-12-27T13:58 brief-review verdict p1: 要改 4 處 / p2: 要改 5 處
+2026-12-27T13:58 ruling: 計畫審查 p1、p2 的必改全數採納 — 都查證屬實；子代理還在跑時收尾用 --stopped 由領導確認 — 若錯：多一個旗標
+2026-12-27T13:58 brief-review round 2 p1 p2
