@@ -11,7 +11,8 @@ refresh=0
 if [ -n "$flag" ]; then [ "$flag" = --refresh ] || dk_die "usage: dk-wave-open <N> [--refresh]"; refresh=1; fi
 # 計畫階段的任務還沒有 worktree（dk-task-new 只建資料夾）。擋在這裡而不是讓 git -C "" 自己
 # 炸掉：領導看到的必須是下一步該跑什麼，不是一行 git 的 fatal。
-[ -n "${DK_WORKTREE:-}" ] || dk_die "任務尚未實體化（.task.env 的 DK_WORKTREE 還是空的）：先 dk-leader $DK_SHORT --run 切 worktree、開 tab 並交棒"
+run_note="、開 tab 並交棒"; ! dk_staff_sub || run_note=""
+[ -n "${DK_WORKTREE:-}" ] || dk_die "任務尚未實體化（.task.env 的 DK_WORKTREE 還是空的）：先 dk-leader $DK_SHORT --run 切 worktree$run_note"
 if [ "$refresh" = 1 ]; then
   # --refresh 只是重產切片、重設逾時：wave N 不是正開著就沒有「重新起算」這回事。
   [ "${DK_WAVE:-}" = "$n" ] || dk_die "wave $n is not open (DK_WAVE=${DK_WAVE:-（無）})；--refresh 只能在它開著時用"
@@ -22,8 +23,13 @@ else
     # 全部都是計畫審查 pane 時，「dk-wave-close first」跟 gate1 的「no wave open」互指、指不出真正的出路
     if ! grep -vqE -- '-reviewer-p[0-9]+$' <<< "$names"; then   # here-string：printf | grep -q 在 pipefail 下會偶發 SIGPIPE（見 lib/repos.sh）
       agents=$(printf '%s' "$names" | tr '\n' ' ' | sed 's/ *$//')
-      dk_die "計畫審查的 pane 還開著（$agents）：先逐個 dk-wave-close --agent <agent> 關掉，再 dk-task-new $DK_SHORT --gate1 過關卡①（見 .dkbo/skills/plan/SKILL.md 第 6 步）"
+      who="計畫審查的 pane"; ! dk_staff_sub || who="計畫審查員"
+      dk_die "$who 還開著（$agents）：先逐個 dk-wave-close --agent <agent> 關掉，再 dk-task-new $DK_SHORT --gate1 過關卡①（見 .dkbo/skills/plan/SKILL.md 第 6 步）"
     fi
+    if dk_staff_sub && [ -z "${DK_WAVE:-}" ]; then   # 沒有開著的波，dk-wave-close 結不了，只能逐位收
+      dk_die "還有 $live 位員工沒收，逐位收掉再開波：$(awk 'NF>=6 && $5==0 {next} NF>0 {printf "%sdk-wave-close --agent %s", s, $1; s="；"}' "$dir/.panes")"
+    fi
+    ! dk_staff_sub || dk_die "還有 $live 位員工沒收工（$(tr '\n' ' ' <<< "$names" | sed 's/ *$//')）：先 dk-wave-close"
     dk_die "live panes remain ($live); run dk-wave-close first"
   fi
   [ -z "${DK_WAVE:-}" ] || dk_die "wave $DK_WAVE is open; run dk-wave-close first"
@@ -94,5 +100,5 @@ while read -r rname _rroot rwt _rbase; do
   dk_process "wave-open $n repo $rname base $(git -C "$rwt" rev-parse --short=7 HEAD)"
 done <<< "$repo_rows"
 dk_process "wave-open $n base ${base:0:7} members $peers"
-"$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
+dk_staff_sub || "$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
 echo "wave $n open (base ${base:0:7}); slices in $dir/briefs/"

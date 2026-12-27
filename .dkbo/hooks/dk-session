@@ -133,7 +133,7 @@ session_start() { # SOURCE SID
   t=$(bound_task) || return 0
   dir="$DK_ROOT/tasks/$t"
   # 已交棒＝執行領導。只認整行的固定欄位，裁定裡提到同樣字樣不算
-  if grep -Eq '^[^ ]+ handoff run-leader pane ' "$dir/process.md"; then role=執行; doc=run; else role=規劃; doc=plan; fi
+  if grep -Eq '^[^ ]+ handoff run-leader (pane |subagent$)' "$dir/process.md"; then role=執行; doc=run; else role=規劃; doc=plan; fi
   head="你是任務 $t 的${role}領導（leader-${t:11}）。對話剛清空、壓縮或接回，以下是目前的進度。
 先讀這兩份規範：$DK_ROOT/LEADER.md、$DK_ROOT/skills/$doc/SKILL.md"
   if board "$DK_ROOT/bin/dk-resume"; then

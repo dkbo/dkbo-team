@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # dk-resume [<task-folder|short>] — print a ≤150-line recovery pack for the leader.
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/brief.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/prompt.sh"
 if [ -n "${1:-}" ]; then
   t="$1"; [ -d "$DK_ROOT/tasks/$t" ] || t=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true); t="${t##*/}"
   [ -n "$t" ] && [ -d "$DK_ROOT/tasks/$t" ] || dk_die "no task '$1'"
   # 已結案（dk-task-close 的每條結案路徑都刪 .panes）只看不寫：綁定、守望、任何檔都不動
   if [ ! -f "$DK_ROOT/tasks/$t/.panes" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"
+  elif [ "$(dk_task_staff "$DK_ROOT/tasks/$t")" = subagent ]; then dk_require_host subagent; dk_seat_bind "$t"
   else mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"; fi
 fi
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 # once, before render: render may run up to four times to fit the 150-line budget
-if [ -f "$dir/.panes" ]; then watch=$("$DK_ROOT/bin/dk-watch" --ensure 2>/dev/null || echo "watch: unknown")
+if [ -f "$dir/.panes" ] && dk_staff_sub; then watch="watch: 子代理模式沒有守望，員工卡住或逾時要自己看"
+elif [ -f "$dir/.panes" ]; then watch=$("$DK_ROOT/bin/dk-watch" --ensure 2>/dev/null || echo "watch: unknown")
 else watch="watch: 已結案"; fi
 # 時間也只算一次：render 重跑四次的話，每次重算會讓同一份輸出裡的兩段數字對不起來。
 now_min=$(dk_ts_minutes "$(dk_now)"); now_s=$(date +%s); task_min=""; wave_min=""
@@ -52,7 +54,25 @@ stale_panes() {
     printf '⚠ %s：pane 沒有 DK_AGENT 環境變數（多半是 herdr 重啟後還原的），dk-msg 與 guard 都不會動 —— %s\n' "$agent" "$(respawn_hint "$agent")"
   done < "$dir/.panes"
 }
-stale=$(stale_panes || true)
+sub_delivered() { # AGENT — 這一輪交了嗎：state 是 done，內容跟派工、重新指派當下的快照不同，也沒有還沒回的訊息
+  local sf="$dir/state/${1#"$DK_SHORT"-}.md" s
+  grep -q '^status: done' "$sf" 2>/dev/null || return 1
+  for s in spawn redispatch; do
+    if [ -f "$dir/.blocked/$1.$s" ] && [ "$(cksum < "$sf")" = "$(cat "$dir/.blocked/$1.$s")" ]; then return 1; fi
+  done
+  [ -z "$(dk_staff_pending "$dir" "$1")" ]
+}
+sub_hint() { # 子代理只能在開它的那個 session 續傳
+  local agent
+  [ -s "$dir/.panes" ] || return 0
+  echo "換過 session（/clear 或開新的）就接不回上面這些子代理，要重派："
+  while read -r agent _; do
+    [ -n "$agent" ] || continue
+    if sub_delivered "$agent"; then printf '  %s：已交件，不用重派\n' "$agent"
+    else printf '  %s：%s\n' "$agent" "$(respawn_hint "$agent")"; fi
+  done < "$dir/.panes"
+}
+if dk_staff_sub; then stale=$(sub_hint || true); else stale=$(stale_panes || true); fi
 # 要人決定的事跨任務集中在一份清單（dk-pending）；這裡只報件數。一項一行「N. [任務] 題目」，題目不含換行。
 pending=$("$DK_ROOT/bin/dk-pending" list 2>/dev/null | grep -c '^[0-9][0-9]*\. \[' || true)
 render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
@@ -67,7 +87,8 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
   if [ -f "$dir/.repos" ]; then
     if dk_repos_multi; then dk_repos_rows "$dir" | awk '{printf "%s → %s\n", $1, $3}'
     else dk_repos_rows "$dir" | awk 'NR==1{print $3}'; fi
-    echo "tab: ${DK_TASK_TAB:-}"
+    if dk_staff_sub; then echo "員工：子代理（Agent 工具）"; else echo "tab: ${DK_TASK_TAB:-}"; fi
+  elif dk_staff_sub; then echo "尚未切 worktree（/dkbo-run 會跑 dk-leader $DK_SHORT --run；子代理模式不開 tab，由你接著跑）"
   else
     echo "尚未交棒（/dkbo-run 會跑 dk-leader $DK_SHORT --run：切 worktree、開 tab、把領導搬進去）"
   fi
@@ -106,7 +127,12 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
   echo "## state 摘要（每檔前 $2 行）"
   for f in "$dir"/state/*.md; do [ -f "$f" ] || continue; case "$f" in *.report.md) continue;; esac; n=$(basename "$f" .md); head -n "$2" "$f" | sed "s/^/$n: /"; done
   echo "## 在線員工（每 tab 一行）"
-  list=$(herdr agent list 2>/dev/null | jq -r '(.result.agents // [])[] | select(.name != null) | "\(.name) \(.agent_status)"' 2>/dev/null || true)
+  if dk_staff_sub; then   # 沒有 herdr 可問，看 state 檔的 status
+    list=$([ -s "$dir/.panes" ] || exit 0
+      while read -r a _; do
+        [ -z "$a" ] || echo "$a $(sed -n 's/^status: *\([a-z]*\).*/\1/p' "$dir/state/${a#"$DK_SHORT"-}.md" 2>/dev/null | head -1)"
+      done < "$dir/.panes")
+  else list=$(herdr agent list 2>/dev/null | jq -r '(.result.agents // [])[] | select(.name != null) | "\(.name) \(.agent_status)"' 2>/dev/null || true); fi
   if [ -s "$dir/.panes" ]; then
     awk -v L="$list" -v now="$now_s" 'BEGIN{n=split(L, a, "\n"); for(i=1;i<=n;i++){split(a[i], kv, " "); st[kv[1]]=kv[2]}}
       {t=(NF>=6)?$5:"?"; w=($3 ~ /^[0-9]+$/) ? sprintf(" 等了 %d min", (now-$3)/60) : ""

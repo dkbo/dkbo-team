@@ -43,6 +43,19 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
 
 **Layout.** The leader owns the left column of tab 1; workers fill a 2×2 or 3×2 grid on the right. From the fifth worker a new tab is opened automatically, and closed panes trigger a re-balance. Set `DK_LAYOUT="tabs"` in `settings.env` to skip splitting altogether: every worker (pm, chores and the planning leader included) gets its own tab, which closes with its pane.
 
+## How workers are dispatched (pick one)
+
+| | Panes: `herdr` (default) | Subagents: `subagent` |
+|---|---|---|
+| Where workers run | one herdr pane each; you can watch and step in | Claude Code subagents, no panes |
+| AI CLIs | claude, codex, agy | claude only; anything else is refused |
+| Needs herdr | yes | not to run a task; the auto queue, BOSS and chores still do |
+| Watcher and guard | automatic | no watcher or guard; check for stuck or timed-out workers yourself |
+| After the leader's `/clear` | workers are still there | workers must be dispatched again; they continue from their state files |
+| Good for | several vendors' models, unattended runs, parallel tasks | places without herdr, Claude only, one task at a time |
+
+The project default is `DK_STAFF` in `settings.env`; override it for one task with `dk-task-new … --staff herdr|subagent`. The choice is fixed when the task is opened and cannot change midway; `DK_STAFF` is not accepted in `settings.local.env`. Both follow the same process, gates and records. For the limits and what subagents can do, see 「員工怎麼派」 in [.dkbo/README.md](.dkbo/README.md) (Traditional Chinese).
+
 ## Quick start
 
 Prerequisites: herdr ≥ 0.9.0 and a shell inside one of its panes (`echo $HERDR_ENV` prints `1`; the version is enforced by every dk-* command and by `install.sh` — older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test), git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo.
@@ -57,6 +70,13 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
   && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 .dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
 .dkbo/bin/dk-whoami   # expected: leader
+```
+
+Without herdr, using subagent mode only (see "How workers are dispatched"): skip the herdr check on the first line, copy `.dkbo/` as above, then set the mode before running `install.sh`:
+
+```bash
+sed 's/^DK_STAFF="herdr"/DK_STAFF="subagent"/' .dkbo/templates/seed/settings.seed.env > .dkbo/settings.env
+.dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
 ```
 
 Then run `/dkbo-init`. It detects installed AI CLIs, lets you pick the leader kind (`DK_LEADER_KIND`) and the workers' primary model plus second/third-opinion kinds, writes `settings.env`, wires the entry files, pre-fills `PROJECT.md`, and scans your existing CLAUDE.md / AGENTS.md for rules that conflict with dkbo's. Manual install and upgrade steps are in [.dkbo/README.md](.dkbo/README.md).
@@ -140,7 +160,7 @@ Optional, Claude Code cloud sessions only for now: one cloud session coordinates
 
 ## Commands
 
-All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
+They live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
 
 | Command | What it does |
 |---|---|
@@ -149,7 +169,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-brief-review` | Before work starts, dispatch 1 to 3 reviewers to review the brief and the raw request (an AI gate, the second one before gate 1); `--recheck` asks the same batch to look again |
 | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
-| `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log |
+| `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log (in subagent mode it only logs; the leader delivers with SendMessage) |
 | `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers, count and tier chosen by `dk-tier` |
 | `dk-tier [N]` | Grade a diff small / medium / heavy from its code lines and risk categories; `--raise heavy "<reason>"` moves it up |
 | `dk-wave-close` | Four gates, then close panes and commit the wave inside the worktree |
@@ -179,7 +199,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), verify (live check), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_STAFF, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
   settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from

@@ -11,7 +11,7 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指�
 - 是進行中任務的一部分 → 調波次表（記 process.md），不改 brief 的需求與驗收。
 - 獨立、不改程式（翻譯、畫圖、整理） → `dk-chore <角色> "<交代>"`。對雜務員工回話要先等它閒：`herdr agent wait <agent> --until idle --timeout 300000 && herdr agent prompt <agent> "..."`（忙的時候直接 prompt 可能被吃掉；領導不用 dk-msg，員工用 `dk-msg leader`）；收到它的 `[DONE] from chore-…` 後看結果，再 `dk-chore-close <agent>`（`--code` 的會先跑完整測試才合併回 main，見「程式雜務的測試關卡」）。懷疑漏收就看 `tasks/_chores/messages.log` 的 `[DONE]`；雜務檔一天一夾（`_chores/<日期>/`），堆多了在沒有雜務在跑時跑 `dk-chore-tidy` 歸檔。還活著的雜務是 `.dkbo/.sessions/chores/` 裡剩下的那些；雜務檔的 `status:` 不是完成訊號。
 - 獨立、改程式 → 看涉及檔案、是否落在在線成員所有權內、嚴重度，照 LEADER.md「流程級別」判級。
-  - 判成小、沒撞在線成員的檔：講一句級別與原因就直接派雜務（`dk-chore <角色> --code`，多 repo 專案再加 `--repo <名>`；交代裡叫員工把進度寫進雜務檔，換人時能接手），不列選項等人選。
+  - 判成小、沒撞在線成員的檔：講一句級別與原因就直接派雜務（`dk-chore <角色> --code`，多 repo 專案再加 `--repo <名>`；交代裡叫員工把進度寫進雜務檔，換人時能接手），不列選項等人選。不在 herdr 裡派不了雜務（`dk-chore` 要 herdr）：請人叫 `/dkbo-plan` 開子代理任務，級別填 `中`。
   - 小但撞到在線成員的檔：問人併入當前任務還是延後進 `tasks/BACKLOG.md`。
   - 中、大：建議開新任務，問人；告訴人「叫 `/dkbo-plan`（`.dkbo/skills/plan/SKILL.md`）」，不要自己開。
 - 角色檔不存在 → 先讀 `.dkbo/skills/add-role/SKILL.md` 並照做建立（Claude Code 可用 `/dkbo-add-role`），再派工。不用通用員工矇混。

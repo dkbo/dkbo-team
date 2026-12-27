@@ -214,3 +214,41 @@ one_line() { [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ] |
   PATH="$t/bin:$PATH" run .dkbo/install.sh --target "$t/link"; [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ -f "$t/outer/sub/CLAUDE.md" ] || { echo "$output"; false; }; one_line; [[ "$output" == *"git 查不到"* ]]
 }
+
+no_herdr() { # 用一個只有必要工具、沒有 herdr 的 PATH 跑指令
+  local c d="$PROJECT/.nobin"; mkdir -p "$d"
+  for c in bash env awk sed grep git cat cp ln rm mkdir touch chmod tail head tr dirname basename readlink date; do ln -sf "$(command -v "$c")" "$d/$c"; done
+  PATH="$d" "$@"
+}
+@test "staff: 沒有 herdr 而 DK_STAFF 是 subagent 就照裝，說明哪些不能用" {
+  sed -i 's/^DK_STAFF=.*/DK_STAFF="subagent"/' .dkbo/settings.env
+  no_herdr .dkbo/install.sh > out.txt 2> err.txt || { cat out.txt err.txt; false; }
+  grep -qF '沒有 herdr：只能跑子代理任務，佇列／BOSS／雜務不能用' err.txt
+  [ "$(wc -l < err.txt)" -eq 1 ]
+  [ -L .claude/skills/dkbo-run ]; grep -q '^讀 .dkbo/ENTRY.md' AGENTS.md
+}
+@test "staff: 沒有 herdr 而 DK_STAFF 是 herdr、沒設、沒有 settings.env 或檔案壞掉都照舊擋，講怎麼改" {
+  export DK_STAFF=subagent   # 繼承來的環境變數不算
+  for c in 'DK_STAFF="herdr"' '# 沒設' 'DK_STAFF="subagent' none; do
+    if [ "$c" = none ]; then rm -f .dkbo/settings.env; else echo "$c" > .dkbo/settings.env; fi
+    run no_herdr .dkbo/install.sh
+    [ "$status" -eq 1 ] || { echo "放行了：$c"; false; }
+    [[ "$output" == *"herdr --version"* && "$output" == *'DK_STAFF="subagent"'* ]] || { echo "$c → $output"; false; }
+    [ ! -e .claude/skills/dkbo-init ]
+  done
+}
+@test "staff: herdr 在但太舊，DK_STAFF 是 subagent 也照舊擋" {
+  sed -i 's/^DK_STAFF=.*/DK_STAFF="subagent"/' .dkbo/settings.env
+  HERDR_STUB_VERSION=0.8.0 run .dkbo/install.sh
+  [ "$status" -ne 0 ]; [[ "$output" == *"older than"* ]]; [ ! -e .claude/skills/dkbo-init ]
+}
+@test "staff: --target 看目標專案的 settings.env；文件的第一次安裝步驟在沒有 herdr 時跑得完" {
+  step="$(grep -h '^sed .*settings.seed.env' "$REPO_ROOT/README.md")"; [ -n "$step" ]
+  mkdir -p other/.dkbo; cp -r .dkbo/. other/.dkbo/
+  rm -f other/.dkbo/settings.env
+  ( cd other; git init -q; unset DK_ROOT DK_PROJECT_ROOT
+    eval "$step"; [ "$(grep -c '^DK_STAFF="subagent"' .dkbo/settings.env)" -eq 1 ] )
+  no_herdr .dkbo/install.sh --target "$PROJECT/other"
+  [ -L other/.claude/skills/dkbo-run ]; [ ! -e .claude/skills/dkbo-run ]
+  for f in README.en.md .dkbo/README.md; do grep -qxF -- "$step" "$REPO_ROOT/$f" || { echo "$f 沒有：$step"; false; }; done
+}

@@ -2,14 +2,17 @@
 # dk-wave-close [--force] [-m "<commit msg>"] | dk-wave-close --agent <agent>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/prompt.sh"
+dk_require_host "$(dk_task_staff)"
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
   a="${2:-}"; [ -n "$a" ] || dk_die "usage: dk-wave-close --agent <agent>"
   line=$(awk -v a="$a" '$1==a' "$dir/.panes" | tail -1); [ -n "$line" ] || dk_die "no live pane for $a"
   read -r _ pane _ _ tab _ <<< "$line"
-  herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+  if dk_staff_sub; then
+    dk_staff_actual "$dir" "$a" "${pane#sub:}" final
+    echo "dk-wave-close: $a（${pane#sub:}）還在跑的話用 TaskStop 停掉" >&2
+  else herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true; fi
   mkdir -p "$dir/.blocked"   # 與 dk-msg redispatch、dk-spawn 同一把鎖：背景送達的 redispatch 可能同時改寫 .panes
   ( flock -w 5 9 || true
     grep -v "^$a " "$dir/.panes" > "$dir/.panes.tmp" || true; mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
@@ -18,7 +21,7 @@ if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewe
   # latch 也要收：這位的交付隨著 pane 一起作廢，否則補上的那位什麼都還沒寫，聚合就先喊全員完成
   rm -f "$dir/.blocked/wave-${DK_WAVE:-0}.devdone" "$dir/.blocked/wave-${DK_WAVE:-0}.${a#"$DK_SHORT"-}.done"
   dk_process "pane-close $a"
-  if [ "${tab:-0}" -ge 1 ] 2>/dev/null; then dk_layout_even "$tab" || true; fi
+  if ! dk_staff_sub && [ "${tab:-0}" -ge 1 ] 2>/dev/null; then dk_layout_even "$tab" || true; fi
   echo "closed $a"; exit 0
 fi
 force=0; cmsg=""
@@ -39,9 +42,16 @@ repo_rows=$(dk_repos_rows "$dir" 2>/dev/null || true)
 mainrepo=$(printf '%s\n' "$repo_rows" | awk 'NR==1{print $1}')
 multi=0; dk_repos_multi && multi=1
 changed=""; dgate=0   # dgate=1 ⟺ gate d 真的比到了 diff（gate c 的「本波有變更」靠它）
-while read -r agent _pane _; do   # gate 0: everyone done
+while read -r agent _pane _epoch group _; do   # gate 0: everyone done
   sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"
-  if [ ! -f "$sf" ] || ! grep -q '^status: done' "$sf"; then problems="$problems\n  not done: $agent"; fi
+  if [ ! -f "$sf" ] || ! grep -q '^status: done' "$sf"; then problems="$problems\n  not done: $agent"
+  elif dk_staff_sub && dk_staff_unanswered "$dir" "$agent" "$sf"; then
+    problems="$problems\n  not done: $agent（派工或退回之後 state 沒動過，也沒回 [DONE]；沒有要改的也要他送一則 [DONE]）"
+  fi
+  # qa 送 dev 的 [BUG] 只落盤，領導漏轉的話 dev 根本不知道
+  if dk_staff_sub && [ "${group:-}" = dev ] && grep -q '^- \[BUG\]' <<< "$(dk_staff_pending "$dir" "$agent")"; then
+    problems="$problems\n  $agent 有還沒回的 [BUG]（內容看 messages.log）：用 dk-msg $sname \"[BUG] …\" 照原文轉給他並用 SendMessage 送出，等他回 [FIXED] 再結波"
+  fi
 done < "$dir/.panes"
 if [ "$legacy" = 0 ]; then
   if [ -z "$n" ]; then problems="$problems\n  no wave open (DK_WAVE empty); dk-wave-open N first"
@@ -201,6 +211,7 @@ while read -r agent pane _epoch _group tab _; do
     [ "$(awk '/^touched:/{t=1; n++; next} t && /^  - /{next} {t=0; n++} END{print n+0}' "$sf")" -le 20 ] \
       || echo "dk-wave-close: state too long: $sf"
   fi
+  if dk_staff_sub; then dk_staff_actual "$dir" "$agent" "${pane#sub:}" final; closed=$((closed+1)); continue; fi
   herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1))
   if [ -n "${tab:-}" ] && [[ " $tabs " != *" $tab "* ]]; then tabs="$tabs $tab"; fi
 done < "$dir/.panes"

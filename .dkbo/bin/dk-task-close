@@ -12,7 +12,7 @@
 #   預檢過才合；子 repo 先、主 repo 最後。exit 4 之後排除原因重跑會接著合，已合的不重合。見 ms_* 函式。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
+dk_require_host "$(dk_task_staff)"
 # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
 # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
 unset DK_FINISH
@@ -203,7 +203,7 @@ auto_decline() {
   dk_process "auto-declined: $declines"
   dk_title_sync "$dir" || true   # 當場更新：人馬上看得到「等你決定」，不等守望下一輪
   set_decline_line "$declines"
-  herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
+  dk_staff_sub || herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
   commit_memory
   echo "auto-declined: $declines"; exit 6
 }
@@ -626,6 +626,7 @@ cleanup() {
     done <<< "$(repo_rows)"
   fi
   for t in ${DK_TABS:-}; do herdr tab close "${t#*=}" >/dev/null 2>&1 </dev/null || true; done
+  if dk_staff_sub; then rm -rf "$dir/.panes" "$dir/.blocked"; dk_seat_drop "$(basename "$dir")"; return 0; fi
   rm -rf "$dir/.panes" "$dir/.blocked" "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
   herdr agent rename "$HERDR_PANE_ID" --clear >/dev/null 2>&1 || true
 }
@@ -822,7 +823,7 @@ dk_process "task-close merged $sha"
 fill_timeline; set_result_line "merged $sha"; set_summary_line merged "$sha"; set_decline_line ""
 [ -z "$merges_line" ] || set_merges_line "$merges_line"
 if [ "$auto" = 1 ]; then
-  herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
+  dk_staff_sub || herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
   if [ "${DK_FINISH:-}" = merge-close ] && [ -n "${DK_TASK_TAB:-}" ]; then
     dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
   fi

@@ -15,7 +15,7 @@
 | 角色 | 做什麼 |
 |---|---|
 | 總管 session | 跟你討論、查狀態、開雲端 session。自己不寫程式。 |
-| 執行 session | 一個任務一台。裡面照樣用 herdr 帶員工。 |
+| 執行 session | 一個任務一台。裡面用 herdr 帶員工，或用子代理。 |
 | GitHub | 放分支、PR、CI。 |
 
 ## 流程
@@ -132,6 +132,10 @@ herdr workspace create
 （這樣做成功過。）
 
 ### 3. 在雲端 session 跑 dkbo
+
+只用 Claude 的單一任務可以開成子代理模式：`dk-task-new <短名> "<名稱>" --staff subagent`。這樣不用做第 2 步，也**不要** export 下面三個變數（有沒有 `HERDR_PANE_ID` 會讓任務綁到不同的地方）。選法與限制見 [README.md](README.md) 的「員工怎麼派」。（在雲端容器裡用 `claude -p` 當領導，從開任務跑到本機合併：已驗證；在雲端 session 的對話裡跑：未驗證）
+
+以下是 herdr 模式的做法。
 
 雲端 session 本身不在 herdr pane 裡。`herdr workspace create` 的回應裡有 root pane id 與 workspace id，請執行 session 先 export 下面三個變數，`dk-task-new`、`dk-brief-review`、`dk-leader <短名> --run` 才跑得動：
 

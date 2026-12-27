@@ -18,6 +18,9 @@ if [ "$overcap" = 1 ]; then
   dk_brief_overcap_check "$overcap_text"
 fi
 
+# 續看的人都是子代理模式派的 claude，--recheck 只看明寫的 --kinds
+if [ "$recheck" = 1 ]; then dk_review_staff_check "$kinds"; else dk_review_staff_check "${kinds:-$DK_REVIEW_KINDS}"; fi
+
 req="$dir/request.md"
 [ -s "$req" ] || dk_die "缺需求原文 $req —— 先把人的原話逐字抄進去。reviewer 少了它只能在 brief 的自我一致性裡打轉，看不出 brief 漏掉了什麼。"
 # dk-task-new 沒給 --from 真檔時一定會 render 出這份空殼；[ -s ] 在這條最常見的路徑上恆真。
@@ -126,6 +129,7 @@ spawn_new() { # KINDS ALIASES ROUND → 派新人，印「這次真的派出的�
   printf '%s' "$new"
 }
 exec 3>&1
+look="check herdr"; ! dk_staff_sub || look="看上面 dk-spawn 的訊息"
 
 if [ "$recheck" = 0 ]; then
   # 第 1 輪，或最後一輪還沒裁定時的輪內補派（舊制任務沒有 round 行，照舊當第 1 輪補派）
@@ -147,7 +151,7 @@ if [ "$recheck" = 0 ]; then
   aliases=$(dk_review_aliases "$pool" "$use" brief-review)
   snapshot "$n"
   new=$(spawn_new "$use" "$aliases" "$n")
-  [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+  [ -n "$new" ] || dk_die "no reviewer spawned; $look, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
   dk_process "brief-review round $n${members}$new"
   exit 0
 fi
