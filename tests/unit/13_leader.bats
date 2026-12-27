@@ -400,3 +400,150 @@ S
   run dk-leader login --run; [ "$status" -eq 0 ]
   grep -q '^DK_FINISH="merge"$' "$d/.task.env"
 }
+
+# --- subworker AC8：子代理任務的 --run ------------------------------------------------
+mks() { # 沒有 herdr、session A 開題到關卡①
+  no_herdr; claude_host sess-a
+  d=$(dk-task-new login "使用者登入" --workers subagents)
+  dk-process "brief-review skipped: 單元測試"; dk-task-new login --gate1 >/dev/null
+}
+@test "subworker: --run 切 worktree、寫 .repos、跑鉤子，不開 tab、不起領導，綁到目前 session" {
+  mks; echo 'DK_SETUP_CMD="pwd > setup.ran"' >> "$DK_ROOT/settings.env"
+  base=$(git -C "$PROJECT" rev-parse HEAD)
+  export CLAUDE_CODE_SESSION_ID=sess-b
+  run dk-leader login --run; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"同一個 session 接著照 run 篇跑"* ]]
+  [ "$(cat "$WORKTREE_PATH/setup.ran")" = "$WORKTREE_PATH" ]; [ "$(git -C "$WORKTREE_PATH" rev-parse --abbrev-ref HEAD)" = dk/login ]
+  [ "$(cat "$d/.repos")" = "main $PROJECT $WORKTREE_PATH $base" ]
+  grep -qx "DK_WORKTREE=\"$WORKTREE_PATH\"" "$d/.task.env"; grep -qx "DK_BASE=\"$base\"" "$d/.task.env"; grep -qx 'DK_TASK_TAB=""' "$d/.task.env"
+  [ "$(cat "$DK_ROOT/.sessions/cc-sess-b")" = "$(basename "$d")" ]
+  grep -Eq '^[^ ]+ materialize repos main$' "$d/process.md"; grep -Eq '^[^ ]+ handoff run-leader subagents$' "$d/process.md"
+  refute_grep 'sess-' "$d/process.md"   # process.md 進版控，不記 session 編號
+  [ -z "$(stub_calls)" ]
+}
+@test "subworker: --run 重跑冪等；換了 session 再跑就改綁，不重切 worktree" {
+  mks; dk-leader login --run >/dev/null; sum=$(cksum < "$d/process.md")
+  run dk-leader login --run; [ "$status" -eq 0 ]; [[ "$output" == *"接著照 run 篇跑"* ]]; [ "$(cksum < "$d/process.md")" = "$sum" ]
+  CLAUDE_CODE_SESSION_ID=sess-c run dk-leader login --run; [ "$status" -eq 0 ]
+  [ "$(cat "$DK_ROOT/.sessions/cc-sess-c")" = "$(basename "$d")" ]; [ "$(cksum < "$d/process.md")" = "$sum" ]
+}
+@test "subworker: --run 失敗（分支已存在）就還原：沒有 .repos、.task.env 原封不動；沒過關卡①照擋" {
+  mks; git -C "$PROJECT" branch dk/login; sum=$(cksum < "$d/.task.env")
+  run dk-leader login --run; [ "$status" -eq 1 ]; [[ "$output" == *"dk/login"* ]]
+  [ ! -e "$d/.repos" ]; [ ! -e "$WORKTREE_PATH" ]; [ "$(cksum < "$d/.task.env")" = "$sum" ]
+  dk-task-new pay p --workers subagents >/dev/null
+  run dk-leader pay --run; [ "$status" -eq 1 ]; [[ "$output" == *"關卡①"* ]]
+}
+@test "subworker: A 開題到 gate1，B 跑 --run 之後 dk-wave-open 1 成功" {
+  mks; fixture_brief "$d"
+  export CLAUDE_CODE_SESSION_ID=sess-b
+  dk-leader login --run >/dev/null
+  run dk-wave-open 1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q '^DK_WAVE="1"' "$d/.task.env"
+}
+@test "subworker: 沒有 herdr 時開第二位領導、或多窗格任務的 --run 照舊擋下" {
+  dk-task-new pay p >/dev/null; mks
+  run dk-leader pay --run; [ "$status" -eq 1 ]; [[ "$output" == "dk: not running inside herdr"* ]]
+  run dk-leader pay "付款"; [ "$status" -eq 1 ]; [[ "$output" == "dk: not running inside herdr"* ]]
+}
+
+# --- subworker fix2：--run 中斷後重跑 ----------------------------------------------------
+cut_run() { # 依賴鉤子跑到一半，連同整個行程群組一起被砍（Bash 工具逾時就是這樣）
+  sed -i '/^DK_SETUP_CMD=/d' "$DK_ROOT/settings.env"; echo "DK_SETUP_CMD=\"${1:-touch $PROJECT/hook.on; sleep 30}\"" >> "$DK_ROOT/settings.env"
+  local i=0 p
+  setsid dk-leader login --run >/dev/null 2>&1 3>&- & p=$!
+  while [ ! -e "$PROJECT/hook.on" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  [ -e "$PROJECT/hook.on" ]; kill -KILL -- "-$p"; wait "$p" 2>/dev/null || true
+  [ -f "$d/.repos" ]; grep -qx 'DK_WORKTREE=""' "$d/.task.env"
+  sed -i '/^DK_SETUP_CMD=/d' "$DK_ROOT/settings.env"; echo 'DK_SETUP_CMD="pwd > ../ran"' >> "$DK_ROOT/settings.env"
+}
+@test "subworker fix2: 鉤子跑到一半被砍 → 重跑收掉重切、鉤子重跑 → dk-wave-open 1 成功" {
+  mks; fixture_brief "$d"; cut_run
+  run dk-leader login --run; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$PROJECT/.worktrees/ran")" = "$WORKTREE_PATH" ]; grep -qx "DK_WORKTREE=\"$WORKTREE_PATH\"" "$d/.task.env"
+  run dk-wave-open 1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+@test "subworker fix2: 多 repo 切到一半被砍 → 重跑把每個 repo 都切好" {
+  no_herdr; claude_host sess-a; setup_multirepo; echo "DK_SETUP_CMD_api=\"touch $PROJECT/hook.on; sleep 30\"" >> "$DK_ROOT/settings.env"
+  d=$(dk-task-new login x --workers subagents); dk-process "brief-review skipped: 測試"; dk-task-new login --gate1 >/dev/null
+  cut_run true; [ ! -d "$PROJECT/.worktrees/login/shared" ]; sed -i '/^DK_SETUP_CMD_api=/d' "$DK_ROOT/settings.env"
+  run dk-leader login --run; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  for r in main api shared; do [ -e "$PROJECT/.worktrees/login/$r/.git" ] || { echo "沒切 $r"; false; }; done
+}
+@test "subworker fix2: 半成品裡有未 commit 的變更 → 報錯寫怎麼處理，什麼都不刪" {
+  mks; cut_run; echo keep > "$WORKTREE_PATH/mine.txt"
+  run dk-leader login --run; [ "$status" -eq 1 ]; [[ "$output" == *"$WORKTREE_PATH"*"未 commit"* ]] || { echo "$output"; false; }; [[ "$output" == *"worktree remove"* ]]
+  [ "$(cat "$WORKTREE_PATH/mine.txt")" = keep ]; [ -f "$d/.repos" ]
+}
+@test "subworker fix2: worktree 不見了但分支上有 commit → 報錯，不刪分支；沒有新 commit 就重切" {
+  mks; dk-leader login --run >/dev/null; rm -r "$WORKTREE_PATH"
+  run dk-leader login --run; [ "$status" -eq 0 ] || { echo "$output"; false; }; [ -e "$WORKTREE_PATH/.git" ]
+  git -C "$WORKTREE_PATH" commit -q --allow-empty -m work; sha=$(git -C "$PROJECT" rev-parse dk/login); rm -r "$WORKTREE_PATH"
+  run dk-leader login --run; [ "$status" -eq 1 ]; [[ "$output" == *"dk/login"*"commit"* ]] || { echo "$output"; false; }
+  [ "$(git -C "$PROJECT" rev-parse dk/login)" = "$sha" ]
+}
+@test "subworker fix2: 前一次 --run 還在跑 → 重跑報錯，不動它切到一半的 worktree" {
+  mks; echo "DK_SETUP_CMD=\"touch $PROJECT/hook.on; sleep 3\"" >> "$DK_ROOT/settings.env"
+  dk-leader login --run >/dev/null 2>&1 3>&- & p=$!
+  i=0; while [ ! -e "$PROJECT/hook.on" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  run dk-leader login --run; [ "$status" -eq 1 ]; [[ "$output" == *"還在跑"* ]] || { echo "$output"; false; }
+  wait "$p"; run dk-leader login --run; [ "$status" -eq 0 ]; [ -e "$WORKTREE_PATH/.git" ]
+}
+@test "subworker fix2: 已結案的子代理任務再跑 --run → 報錯，不重切" {
+  mks; dk-leader login --run >/dev/null; dk-task-close --abandon x >/dev/null
+  run dk-leader login --run; [ "$status" -eq 1 ]; [[ "$output" == *"已結案"* ]]; [ ! -e "$WORKTREE_PATH" ]
+}
+@test "subworker fix2: 子代理任務的 --run 帶 --kind／--model／--effort → 印一行已忽略；沒帶不印" {
+  mks; run dk-leader login --run --model opus --effort high; [ "$status" -eq 0 ]
+  [ "$(grep -c '已忽略' <<< "$output")" -eq 1 ]; [[ "$output" == *"--model --effort"*"用不到，已忽略"* ]]
+  run dk-leader login --run; [[ "$output" != *"已忽略"* ]]
+}
+
+# --- subworker fix3：收半成品時不無聲弄丟東西 ----------------------------------------------
+@test "subworker fix3: 半成品裡有被 gitignore 的檔 → 改名留著並印在哪裡、重切；再來一次也不擋" {
+  echo .env > "$PROJECT/.gitignore"; git -C "$PROJECT" add .gitignore; git -C "$PROJECT" commit -q -m ignore
+  mks; fixture_brief "$d"
+  for i in 1 2; do
+    rm -f "$PROJECT/hook.on"; cut_run; echo "secret$i" > "$WORKTREE_PATH/.env"
+    run dk-leader login --run; [ "$status" -eq 0 ] || { echo "$output"; false; }
+    [[ "$output" == *"$WORKTREE_PATH.kept-$i"* ]] || { echo "$output"; false; }
+    [ "$(cat "$WORKTREE_PATH.kept-$i/.env")" = "secret$i" ]; [ ! -e "$WORKTREE_PATH.kept-$i/.git" ]
+    [ -e "$WORKTREE_PATH/.git" ]; [ ! -e "$WORKTREE_PATH/.env" ]
+    [ "$(git -C "$PROJECT" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+    if [ "$i" = 1 ]; then sed -i 's/^DK_WORKTREE=.*/DK_WORKTREE=""/' "$d/.task.env"; git -C "$PROJECT" worktree remove "$WORKTREE_PATH"; git -C "$PROJECT" branch -q -D dk/login; rm "$d/.repos"; fi
+  done
+  run dk-wave-open 1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+@test "subworker fix3: 那個路徑是別的分支的 worktree → 報錯，兩個 repo 都什麼都不動" {
+  no_herdr; claude_host sess-a; setup_multirepo; echo "DK_SETUP_CMD=\"touch $PROJECT/hook.on; sleep 30\"" >> "$DK_ROOT/settings.env"
+  d=$(dk-task-new login x --workers subagents); dk-process "brief-review skipped: 測試"; dk-task-new login --gate1 >/dev/null
+  cut_run; mine="$PROJECT/.worktrees/login/api"; git -C "$REPO_API" worktree add -q -b mine "$mine"
+  run dk-leader login --run; [ "$status" -eq 1 ]; [[ "$output" == *"$mine"*"dk/login"* ]] || { echo "$output"; false; }
+  [ "$(git -C "$mine" symbolic-ref HEAD)" = refs/heads/mine ]; [ -e "$PROJECT/.worktrees/login/main/.git" ]; [ -f "$d/.repos" ]
+}
+@test "subworker fix3: 鎖被佔時告訴人怎麼找是誰拿著" {
+  mks; cut_run; exec 7>"$DK_ROOT/.sessions/$(basename "$d").run.lock"; flock -n 7
+  run dk-leader login --run 7>&-; exec 7>&-
+  [ "$status" -eq 1 ]; [[ "$output" == *"fuser $DK_ROOT/.sessions/$(basename "$d").run.lock"* ]] || { echo "$output"; false; }
+  [ -e "$WORKTREE_PATH/.git" ]
+}
+
+# --- subworker fix4：專案路徑經過 symlink（git 的登記印的是真實路徑）---------------------------
+link_cut() { # 專案改從 symlink 進去、--run 被砍；另有一個人自己的 worktree，資料夾暫時不在
+  echo .env > "$PROJECT/.gitignore"; git -C "$PROJECT" add .gitignore; git -C "$PROJECT" commit -q -m ignore
+  L="$BATS_TEST_TMPDIR/link"; ln -s "$PROJECT" "$L"; export DK_ROOT="$L/.dkbo"; cd "$L"
+  mks; fixture_brief "$d"; cut_run; W="$L/.worktrees/login"; grep -q " $W " "$d/.repos"
+  git -C "$PROJECT" worktree add -q -b other "$BATS_TEST_TMPDIR/other"; mv "$BATS_TEST_TMPDIR/other" "$BATS_TEST_TMPDIR/away"
+}
+link_ok() {
+  run dk-leader login --run; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -e "$W/.git" ]; [ -d "$W.kept-1" ]
+  git -C "$PROJECT" worktree list --porcelain | grep -qx 'branch refs/heads/other'   # 人自己的登記還在
+  run dk-wave-open 1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+@test "subworker fix4: symlink 專案、被砍、有 ignored 檔 → 重跑改名留存、重切、開得了波" {
+  link_cut; echo secret > "$W/.env"; link_ok; [ "$(cat "$W.kept-1/.env")" = secret ]
+}
+@test "subworker fix4: symlink 專案、worktree 已不在但登記還在 → 重跑也會好" {
+  link_cut; mv "$W" "$W.kept-1"; rm "$W.kept-1/.git"; link_ok
+}

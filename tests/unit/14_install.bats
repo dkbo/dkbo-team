@@ -214,3 +214,30 @@ one_line() { [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ] |
   PATH="$t/bin:$PATH" run .dkbo/install.sh --target "$t/link"; [ "$status" -eq 0 ] || { echo "$output"; false; }
   [ -f "$t/outer/sub/CLAUDE.md" ] || { echo "$output"; false; }; one_line; [[ "$output" == *"git 查不到"* ]]
 }
+
+# --- subworker AC9 ---------------------------------------------------------------------
+@test "subworker: 員工定義檔連到 .claude/agents/，補進 .gitignore，重跑冪等" {
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; run .dkbo/install.sh; [ "$status" -eq 0 ]
+  [ "$(readlink .claude/agents/dkbo-worker.md)" = "../../.dkbo/agents/dkbo-worker.md" ]
+  grep -qx 'name: dkbo-worker' .claude/agents/dkbo-worker.md
+  [ "$(grep -cxF '.claude/agents/dkbo-worker.md' .gitignore)" -eq 1 ]
+}
+@test "subworker: .claude/agents/dkbo-worker.md 已經是一般檔 → 不動、提醒" {
+  mkdir -p .claude/agents; echo mine > .claude/agents/dkbo-worker.md
+  run .dkbo/install.sh; [ "$status" -eq 0 ]; [[ "$output" == *"dkbo-worker.md exists and is not a symlink"* ]]
+  [ "$(cat .claude/agents/dkbo-worker.md)" = mine ]
+}
+@test "subworker: 沒裝 herdr → 警告後照裝；有裝但太舊照舊擋" {
+  HERDR_STUB_VERSION=0.8.0 run .dkbo/install.sh; [ "$status" -ne 0 ]; [ ! -e .claude/agents ]
+  no_herdr; run .dkbo/install.sh; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  for w in herdr 多窗格 佇列 BOSS 雜務 子代理; do [[ "$output" == *"$w"* ]] || { echo "沒提到 $w"; false; }; done
+  [ -L .claude/skills/dkbo-run ]; [ -L .claude/agents/dkbo-worker.md ]; grep -q '^讀 .dkbo/ENTRY.md' AGENTS.md
+}
+@test "subworker AC10: 定義檔掛 guard、擋掉再開子代理與換 worktree 的工具" {
+  f=.dkbo/agents/dkbo-worker.md; fm=$(awk '/^---$/{n++; next} n==1' "$f")
+  for t in Agent Workflow SendMessage EnterWorktree ExitWorktree; do grep -Eq "^disallowedTools: (.*, )?$t(,|\$)" <<< "$fm" || { echo "沒擋 $t"; false; }; done
+  grep -q 'PreToolUse:' <<< "$fm"; grep -q 'matcher: Bash' <<< "$fm"
+  cmd=$(sed -n "s/^ *command: '\(.*\)'\$/\1/p" <<< "$fm"); [ -n "$cmd" ]
+  run env -u DK_ROOT CLAUDE_PROJECT_DIR="$PROJECT" sh -c "$cmd" <<< '{"tool_input":{"command":"git push"}}'
+  [ "$status" -eq 2 ]; [[ "$output" == "dkbo guard: 已擋下"* ]]
+}

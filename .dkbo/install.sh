@@ -4,7 +4,11 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
-dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+if command -v herdr >/dev/null 2>&1; then
+  dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+else
+  echo "install.sh: 沒有 herdr：多窗格、佇列、BOSS、雜務都用不了，只能用子代理模式（在 Claude Code 裡跑，settings.env 設 DK_WORKERS=\"subagents\"，或 dk-task-new --workers subagents）。照常安裝" >&2
+fi
 target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
 cd "$target"
 append_line() { # FILE LINE — append LINE, first making sure FILE ends with a newline
@@ -21,6 +25,15 @@ for s in init add-role brain plan run auto boss verify; do
     fi
   done
 done
+# 子代理模式的員工定義檔（dk-task-new 會查它在不在）
+wd=.claude/agents/dkbo-worker.md
+mkdir -p .claude/agents
+if [ -e "$wd" ] && [ ! -L "$wd" ]; then
+  echo "install.sh: $wd exists and is not a symlink; left untouched" >&2
+else
+  ln -sfn ../../.dkbo/agents/dkbo-worker.md "$wd"
+fi
+grep -qsxF "$wd" .gitignore || append_line .gitignore "$wd"
 if ! grep -qs '.dkbo/.sessions' .gitignore; then
   append_line .gitignore '.dkbo/.sessions/*'
   append_line .gitignore '!.dkbo/.sessions/.gitkeep'

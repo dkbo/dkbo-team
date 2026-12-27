@@ -223,3 +223,33 @@ P
   [ "$status" -eq 7 ]
   [ "${lines[0]}" = "explicit rc=0" ]; [ "${lines[1]}" = "bound rc=0" ]
 }
+
+# --- subworker：員工模式與 session 鍵 ----------------------------------------------------
+@test "subworker: dk_session_key — 有 HERDR_PANE_ID 用它，否則 cc-<session>，再否則 none" {
+  . "$DK_ROOT/lib/common.sh"
+  CLAUDE_CODE_SESSION_ID=abc-1; [ "$(dk_session_key)" = "wB:p1" ]
+  unset HERDR_PANE_ID; [ "$(dk_session_key)" = "cc-abc-1" ]
+  CLAUDE_CODE_SESSION_ID='../x'; [ "$(dk_session_key)" = none ]   # 會變成檔名，不收路徑
+  unset CLAUDE_CODE_SESSION_ID; [ "$(dk_session_key)" = none ]
+}
+@test "subworker: dk_task_env 不吃繼承的 DK_TASK_WORKERS；舊任務沒有這個鍵＝多窗格" {
+  d=$(fixture_task login x); sed -i '/^DK_TASK_WORKERS=/d' "$d/.task.env"
+  export DK_TASK_WORKERS=subagents
+  . "$DK_ROOT/lib/common.sh"
+  refute dk_subagents
+  dk_task_env; [ -z "${DK_TASK_WORKERS:-}" ]; refute dk_subagents
+  echo 'DK_TASK_WORKERS="subagents"' >> "$d/.task.env"
+  dk_subagents; dk_task_env; [ "$DK_TASK_WORKERS" = subagents ]
+}
+@test "subworker: dk_require_host — 子代理任務不查 herdr；多窗格與沒綁任務照 dk_require_herdr" {
+  FIXTURE_WORKERS=subagents; d=$(fixture_task login x); FIXTURE_WORKERS=""
+  p=$(fixture_task pay y)
+  . "$DK_ROOT/lib/common.sh"; no_herdr
+  ( DK_TASK_DIR="$d"; dk_require_host )
+  DK_TASK_DIR="$p" run dk_require_host; [ "$status" -eq 1 ]; [[ "$output" == "dk: not running inside herdr (HERDR_ENV!=1)" ]]
+  run dk_require_host; [ "$status" -eq 1 ]; [[ "$output" == "dk: not running inside herdr (HERDR_ENV!=1)" ]]
+}
+@test "subworker: DK_WORKERS 沒寫＝panes，不吃環境繼承值" {
+  sed -i '/^DK_WORKERS=/d' "$DK_ROOT/settings.env"; export DK_WORKERS=subagents
+  . "$DK_ROOT/lib/common.sh"; dk_settings; [ "$DK_WORKERS" = panes ]
+}

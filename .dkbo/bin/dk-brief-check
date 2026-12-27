@@ -137,6 +137,22 @@ while IFS='|' read -r w _type m _what tier _done review; do
     *) fail "波次表 $w" "審查欄須為 預設、skip: <理由> 或 kinds: <k1> [k2] [k3]，得到 '$(unesc "$review")'";;
   esac
 done <<< "$(printf '%s\n' "$waves" | sed "s/\\\\|/$esc/g")"
+# 子代理模式只支援 claude：這裡只提醒，真的派的時候 dk-spawn、dk-review 會擋。
+if DK_TASK_DIR="$tdir" dk_subagents; then
+  while IFS='|' read -r w m; do
+    [ -n "$m" ] || continue
+    r=$(dk_member_role "$m" 2>/dev/null) || continue
+    k=$(dk_fm "$DK_ROOT/roles/${r%% *}.md" kind)
+    [ "$k" = claude ] || warn "波次表 $w $m" "角色檔的 kind 是 $k，這個任務是子代理模式、只支援 claude：派工時明寫 --kind claude，或另開 --workers panes 的任務"
+  done <<< "$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[1] "|" c[3]}')"
+  while IFS='|' read -r w review; do
+    case "$review" in 預設) rk="$DK_REVIEW_KINDS";; kinds:*) rk="${review#kinds:}";; *) continue;; esac
+    bad=""
+    read -ra kl <<< "$rk"
+    for k in ${kl[@]+"${kl[@]}"}; do [ "$k" = claude ] || bad="$bad $k"; done
+    [ -z "$bad" ] || warn "波次表 $w" "審查欄的 reviewer 有$bad，這個任務是子代理模式、只支援 claude：派審查時用 --kinds claude，或把這一欄改成 kinds: claude"
+  done <<< "$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF && c[7] != "" {print c[1] "|" c[7]}')"
+fi
 # 欄數閘：波次表固定 7 欄（跳脫的 \| 不算分隔）。
 while IFS=$'\t' read -r nc w m; do
   [ -n "$nc" ] || continue

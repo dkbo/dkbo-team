@@ -1140,3 +1140,14 @@ late_msg='^agent prompt leader-login \[TIMEOUT\] from dk-watch: login-reviewer-b
   grep -q '^agent prompt leader-login \[TIMEOUT\] from dk-watch: login-reviewer-b 逾時$' "$HERDR_STUB_LOG"
   grep -q '^DK_KIND_DOWN="codex"$' "$d/.task.env"
 }
+
+@test "subworker AC7: 子代理任務的 dk-watch 一律印一句就走：不起行程、不叫 herdr、不寫紀錄" {
+  no_herdr; claude_host sess-a; d="$DK_ROOT/tasks/$(date +%F)-login"; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"; echo 'login-qa subagent 1 review 0 0' > "$d/.panes"
+  unset DK_NO_WATCH; before=$(cat "$d/process.md" "$d/.task.env"); local f
+  for f in "" --once --ensure --events "--events --ensure"; do
+    # shellcheck disable=SC2086
+    run timeout 20 dk-watch $f; [ "$status" -eq 0 ]; [[ "$output" == *"子代理模式不用守望"* ]]
+  done
+  [ "$(cat "$d/process.md" "$d/.task.env")" = "$before" ]; [ -z "$(stub_calls)" ]
+}

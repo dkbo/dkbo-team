@@ -97,6 +97,7 @@ lines($messages) as $ML
     branch: env("DK_BRANCH"),
     worktree: env("DK_WORKTREE"),
     task_tab: env("DK_TASK_TAB"),
+    workers: (if env("DK_TASK_WORKERS") == "subagents" then "subagents" else "panes" end),
     repo_names: ($R | map(.name)),
     current_wave: ($E.DK_WAVE | int_or_null),
     waves_planned: ([ $bwaves[].wave | select(. != null) ] | unique | length),

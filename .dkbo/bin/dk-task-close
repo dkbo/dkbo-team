@@ -12,12 +12,14 @@
 #   預檢過才合；子 repo 先、主 repo 最後。exit 4 之後排除原因重跑會接著合，已合的不重合。見 ms_* 函式。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
+dk_require_host   # 子代理任務不需要 herdr，下面每個 herdr 呼叫都先看 subs
 # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
 # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
 unset DK_FINISH
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 multi=0; if dk_repos_multi; then multi=1; fi
+subs=0; if dk_subagents; then subs=1; fi
+notify() { [ "$subs" = 1 ] || herdr notification show "$@" >/dev/null 2>&1 </dev/null || true; }
 pfx() { if [ "$multi" = 1 ]; then printf '%s: ' "$1"; fi; }   # 單 repo 模式不印 repo 前綴
 repo_rows() { dk_repos_rows "$dir" 2>/dev/null || true; }     # 沒有 .repos 就是空的
 # AC9：結案把時間表填進 report.md 的「## 時間」段。放在 dk_process "task-close …" 之後、
@@ -203,7 +205,7 @@ auto_decline() {
   dk_process "auto-declined: $declines"
   dk_title_sync "$dir" || true   # 當場更新：人馬上看得到「等你決定」，不等守望下一輪
   set_decline_line "$declines"
-  herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
+  notify "dkbo: $DK_DISPLAY 等你拍板" --body "$declines"
   commit_memory
   echo "auto-declined: $declines"; exit 6
 }
@@ -611,7 +613,7 @@ fi
 
 legacy=0; if dk_legacy_task; then legacy=1; echo "dk-task-close: legacy task (no DK_BASE); removing the worktree via herdr" >&2; fi
 cleanup() {
-  local rname rroot rwt t
+  local rname rroot rwt t f
   [ -n "${DK_WATCH_PID:-}" ] && kill "$DK_WATCH_PID" 2>/dev/null || true
   [ -n "${DK_EVENTS_PID:-}" ] && kill "$DK_EVENTS_PID" 2>/dev/null || true
   if [ "$legacy" = 1 ]; then
@@ -624,6 +626,15 @@ cleanup() {
       while read -r t _ _; do [ -n "$t" ] && dk_process "reap $t ($rwt)"; done <<< "$(dk_reap_tied "$rwt")"
       git -C "$rroot" worktree remove --force "$rwt" >/dev/null 2>&1 || true
     done <<< "$(repo_rows)"
+  fi
+  # 換過 session 的子代理任務會留下好幾個綁定；none 是拿不到 session 編號時共用的那一個
+  for f in "$DK_ROOT"/.sessions/cc-* "$DK_ROOT/.sessions/none"; do
+    [ -f "$f" ] || continue
+    if [ "$(cat "$f")" = "$(basename "$dir")" ]; then rm -f "$f"; fi
+  done
+  if [ "$subs" = 1 ]; then
+    rm -rf "$dir/.panes" "$dir/.blocked" "$DK_ROOT/.sessions/$(dk_session_key)"
+    return 0
   fi
   for t in ${DK_TABS:-}; do herdr tab close "${t#*=}" >/dev/null 2>&1 </dev/null || true; done
   rm -rf "$dir/.panes" "$dir/.blocked" "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
@@ -822,7 +833,7 @@ dk_process "task-close merged $sha"
 fill_timeline; set_result_line "merged $sha"; set_summary_line merged "$sha"; set_decline_line ""
 [ -z "$merges_line" ] || set_merges_line "$merges_line"
 if [ "$auto" = 1 ]; then
-  herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
+  notify "dkbo: $DK_DISPLAY 已自動合併 $sha"
   if [ "${DK_FINISH:-}" = merge-close ] && [ -n "${DK_TASK_TAB:-}" ]; then
     dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
   fi
