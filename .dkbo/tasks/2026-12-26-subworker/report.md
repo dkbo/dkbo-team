@@ -18,7 +18,7 @@
 - 互動 session 的權限詢問畫面沒測；雲端不裝 herdr 的用法文件標「未驗證」。
 
 **測試**
-- 兩波都是 `--force` 結波：這台雲端機器有六條測試在基底就紅（清單在「驗證」）。`26_watch_events` 與 `39_procs` 的根因沒查；它們若被本任務改得更壞，本機看不出來，要看 PR 的 CI。
+- 兩波都是 `--force` 結波：這台雲端機器有六條測試在基底就紅（清單在「驗證」）。`26_watch_events` 與 `39_procs` 的根因沒查；PR 的 CI 六條都過。
 
 **已知限制（文件有寫）**
 - 資料夾沒信任時 guard 不跑；子代理若又沒帶派工檔的環境變數，仍可能被當成領導。
@@ -46,6 +46,7 @@
   - `45_ship`「pushurl 是同一個倉」：git 代理擋外連。
   - `26_watch_events`「兩條都收」一條、`39_procs`「收掉綁在…」三條：根因沒查。
   - 六條都由領導在基底 c6764e3 重現過。
+- PR #20 的 CI：整套 2095 條全過，上面六條在 CI 也過，確認是這台機器的環境問題。第一輪 CI 紅過一次（shellcheck 0.11.0 誤判 `DK_CLAUDE_MIN` 未使用），補一行註記後全綠。
 - shellcheck（0.12.0）零警告。
 - 多窗格不變：guard 新舊版比對 188 次、另抽 420 條指令，`dk-resume` 比對 18 組，結果全部相同；首段提示逐字相同。
 - AC12 真跑（Claude Code 2.1.358、沒有 herdr、`auto` 權限）：`claude -p` 當領導，兩個不同 session 接力，一位計畫審查、一位 backend、一位波審查，`dk-task-close --auto` 合併；程式在主分支、檢查腳本通過；實際用的 model／effort（opus/medium、sonnet/high、opus/high）與指定的相同；`guard.log` 有員工名。人的決定事先寫在提示裡。派 codex 角色會被擋，是直接跑腳本驗的。

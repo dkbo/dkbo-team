@@ -167,3 +167,4 @@
 2026-12-27T00:13 note: auto-declined 的「有驗收項未達成」為誤判（AC12 條文提到該標記），AC1–AC12 皆達成；停在關卡③等人
 2026-12-27T00:16 note: 規劃領導：自動結案退回後改走 PR 驗證 — 先把 dk/subworker 併進 claude/subagent-workers 開 PR，CI 全綠才結案；CI 紅就停下來等人
 2026-12-27T00:47 ruling: 人同意推 shellcheck 註記、CI 全綠後結案並把 PR #20 合進 beta — 人的原話「Ok」（回答規劃領導列明這三步的提問） — 若錯代價：撤回合併
+2026-12-27T01:04 note: PR #20 CI 全綠（2095 條、shellcheck 零警告），照人的同意結案
