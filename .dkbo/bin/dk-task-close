@@ -84,7 +84,9 @@ set_summary_line() { # merged|in-tree SHA
   n=$(grep -cF ' ruling: [自主]' "$dir/process.md" 2>/dev/null || true)
   m=$(awk '/^## /{s=($0 ~ /^## 未完成 \/ 遺留/); next} s && /^- /{c++} END{print c+0}' "$f")
   line="摘要：$1 $2・自主裁定 ${n:-0} 條・遺留 $m 條"
-  k=$(dk_kr_count "$(dk_kr_passed "$dir")"); [ "$k" = 0 ] || line="$line・已知紅 $k 條"
+  k=$(dk_kr_count "$(dk_kr_passed "$dir")")
+  if [ "${k:-0}" != 0 ]; then line="$line・已知紅 $k 條"
+  elif dk_kr_ever "$dir"; then line="$line・已知紅（條數查不出來）"; fi
   awk -v l="$line" '/^摘要：/{next} {print} !done && /^結果：/{print l; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 # wsrepo AC3：多 repo 結案在「摘要：」行下一行列出每個 repo 的合併 sha。沒有「結果：」行就沒有摘要行，也不寫。

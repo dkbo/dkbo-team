@@ -297,12 +297,101 @@ close1() { # 結掉波 1（登記放行），備好 report
   printf '# r\n## 驗證\nv\n' > "$d/report.md"; dk-known-red report; dk-known-red report; [ "$(grep -c '^## 已知' "$d/report.md")" -eq 1 ]; [ "$(sed -n 3p "$d/report.md")" = v ]
   rm "$d/report.md"; run dk-known-red report; [ "$status" -eq 1 ]
 }
+# ── 工具失敗、環境假紅、收尾 ──────────────────────────────────────────────────────
+fake() { # 工具 內容 — PATH 最前面放一支假的；$REAL＝真的那支
+  mkdir -p "$BATS_TEST_TMPDIR/fake"; printf '#!/bin/bash\nREAL=%s\n%s\n' "$(command -v "$1")" "$2" > "$BATS_TEST_TMPDIR/fake/$1"; chmod +x "$BATS_TEST_TMPDIR/fake/$1"
+}
+at_base() { git add tests; git commit -q -m base; W merge -q main; sed -i "s/^DK_BASE=.*/DK_BASE=\"$(git rev-parse HEAD)\"/" "$d/.task.env"
+  sed -i "s/ wave-open 1 base [0-9a-f]*/ wave-open 1 base $(git rev-parse --short=7 HEAD)/" "$d/process.md"; }
+@test "比對的工具壞掉 → 照擋：沒登記的紅不放行" {
+  add; echo 'red 新的' > "$WORKTREE_PATH/tests/x.case"
+  fake grep 'case "$*" in -vxF*) exit 2;; esac; exec "$REAL" "$@"'
+  PATH="$BATS_TEST_TMPDIR/fake:$PATH" run dk-wave-close; [ "$status" -eq 1 ]; has "tests/x.bats: 新的"; refute_grep ' known-red pass ' "$d/process.md"
+}
+@test "比對的工具壞掉 → 主分支再確認也照擋" {
+  add; close1; main_change tests/b.case 'if:src/api/new.ts 也紅'
+  fake grep 'case "$*" in -vxF*) exit 2;; esac; exec "$REAL" "$@"'
+  PATH="$BATS_TEST_TMPDIR/fake:$PATH" run dk-task-close; [ "$status" -eq 7 ]; has "tests/b.bats: 也紅"; refute_grep ' pass main-sync' "$d/process.md"
+}
+@test "放行判定：任何一支工具失敗或沒輸出，沒登記的紅都不放行" {
+  add; echo 'red 新的' > "$WORKTREE_PATH/tests/x.case"; load_lib; DK_TASK_DIR="$d"; dk_task_env
+  local t rc old="$PATH"
+  for t in grep awk sed sort tr wc cksum git; do
+    for rc in 0 2 137; do
+      dk_kr_exec "$WORKTREE_PATH" "bash tests/t.sh" "$d/waves/x.log"
+      fake "$t" "exit $rc"; PATH="$BATS_TEST_TMPDIR/fake:$old"; hash -r
+      if dk_kr_allow "$d" "wave 1" "bash tests/t.sh" "$WORKTREE_PATH"; then PATH="$old"; echo "$t 退出 $rc 卻放行"; false; fi
+      PATH="$old"; hash -r; [ -z "$KR_PASS" ]
+    done
+    fake "$t" 'exec "$REAL" "$@"'
+  done
+  refute dk_kr_in "" "a"; refute dk_kr_in $'a\nb' $'xa\na\nbx'; [ "$KR_MISS" = b ]; refute dk_kr_in 'a*' ab; dk_kr_in $'a*\nb' $'b\na*'
+}
+@test "查不出有沒有放行過 → 當成有；查不出登記先後 → 不准重跑" {
+  add; load_lib; refute dk_kr_ever "$d"; dk_kr_ever "$d/沒有"
+  echo 'green x' | tee "$WORKTREE_PATH/tests/a.case" > "$WORKTREE_PATH/tests/b.case"; close1; refute dk_kr_ever "$d"
+  sed -i '/^DK_FINISH=/d' "$d/.task.env"; echo 'DK_FINISH="merge"' >> "$d/.task.env"; echo '2026-09-19T10:35 review task skipped: 單波' >> "$d/process.md"
+  fake grep 'case "$*" in *"tests known-red"*) exit 2;; esac; exec "$REAL" "$@"'
+  PATH="$BATS_TEST_TMPDIR/fake:$PATH" run dk-task-close --auto; [ "$status" -eq 6 ]; has 有起點就紅的測試
+  eval "$(sed -n '/^kr_since_red() {/,/^}/p' "$DK_ROOT/bin/dk-task-close")"; DK_TASK_DIR="$d"; dk_task_env; dir="$d"
+  echo '2026-09-19T11:00 main-sync tests failed (x)' >> "$d/process.md"; refute kr_since_red; add; kr_since_red
+  local rc; for rc in 0 2; do fake awk "exit $rc"; ( PATH="$BATS_TEST_TMPDIR/fake:$PATH"; hash -r; if kr_since_red; then exit 1; fi ); fake awk 'exec "$REAL" "$@"'; done
+}
+@test "自己刪 worktree 時不動檔案權限（硬連結在外面的那一份）" {
+  private_tmp; load_lib; KR_TMP="$TMPDIR/dkbo-known-red.x"; KR_PIDS=""; mkdir -p "$KR_TMP/wt/d/e"
+  echo x > "$BATS_TEST_TMPDIR/store"; chmod 444 "$BATS_TEST_TMPDIR/store"; ln "$BATS_TEST_TMPDIR/store" "$KR_TMP/wt/d/e/f"
+  mkdir "$BATS_TEST_TMPDIR/out"; chmod 555 "$BATS_TEST_TMPDIR/out"; ln -s "$BATS_TEST_TMPDIR/out" "$KR_TMP/wt/link"; chmod 500 "$KR_TMP/wt/d/e"; chmod 000 "$KR_TMP/wt/d"
+  local t="$KR_TMP"; ( dk_kr_cleanup ); [ ! -e "$t" ]
+  [ "$(ls -l "$BATS_TEST_TMPDIR/store" | cut -c1-10)" = -r--r--r-- ]; [ "$(ls -ld "$BATS_TEST_TMPDIR/out" | cut -c1-10)" = dr-xr-xr-x ]
+}
+@test "行程結束後就忘掉它的群組；還有背景行程的才留著" {
+  load_lib; KR_PIDS=""; KR_TMP=""; dk_kr_clean; dk_kr_bg "$PROJECT" true /dev/null /dev/null; [ -z "${KR_PIDS// /}" ]
+  dk_kr_bg "$PROJECT" "sleep 300 & echo \$! > '$BATS_TEST_TMPDIR/pid'; exit 3" /dev/null /dev/null; [ "$KR_RC" = 3 ]; local p="${KR_PIDS// /}"; [ -n "$p" ]
+  dk_kr_bg "$PROJECT" true /dev/null /dev/null; [ "${KR_PIDS// /}" = "$p" ]
+  ( dk_kr_cleanup ); gone "$(cat "$BATS_TEST_TMPDIR/pid")"
+}
+@test "乾淨 worktree 少了被忽略的檔：警告、記 process 與 report，不擋；沒少、查不出來也講清楚" {
+  add; [[ "$output" != *⚠* ]]; refute_grep ' known-red env ' "$d/process.md"
+  printf '.env\ndeps/\n*.tmp\n' >> .git/info/exclude; mkdir "$WORKTREE_PATH/deps"; touch "$WORKTREE_PATH/deps/m" "$WORKTREE_PATH/.env"
+  add; has ⚠ "missing 2" "    .env" "    deps/" "DK_SETUP_CMD 是空的" 確認原因
+  grep -Eq '^[^ ]+ known-red env missing 2: .*\.env、deps/.*DK_SETUP_CMD 是空的' "$d/process.md"
+  printf '# r\n' > "$d/report.md"; dk-known-red report; grep -q '^- 登記時的環境：missing 2: .*deps/' "$d/report.md"
+  touch "$WORKTREE_PATH"/{1,2,3,4,5}.tmp; echo 'DK_SETUP_CMD="touch .env"' >> "$DK_ROOT/settings.env"
+  add; has "missing 6" "等 6 個"; [[ "$output" != *"    .env"* && "$output" != *是空的* ]]; [ "$(grep -c '^    ' <<< "$output")" -eq 5 ]
+  fake git 'case "$*" in *"ls-files -o -i"*) exit 128;; esac; exec "$REAL" "$@"'
+  PATH="$BATS_TEST_TMPDIR/fake:$PATH" run dk-known-red add; ok; has ⚠ 查不出; grep -q ' known-red env unknown: ' "$d/process.md"
+  # 都補齊了就不警告；report 只看最後一次登記
+  echo 'DK_SETUP_CMD="mkdir deps; touch .env 1.tmp 2.tmp 3.tmp 4.tmp 5.tmp"' >> "$DK_ROOT/settings.env"
+  add; [[ "$output" != *⚠* ]]; dk-known-red report; refute_grep 登記時的環境 "$d/report.md"
+}
+@test "名稱帶時間（bats -T）→ 登記時就拒絕，說要拿掉 --timing" {
+  printf '1..2\nnot ok 1 x in 12ms\n# (in test file tests/a.bats, line 1)\nok 2 y in 3ms\n' > tests/tap; at_base
+  run dk-known-red add; [ "$status" -eq 1 ]; has --timing "x in 12ms"; [ ! -e "$d/known-red" ]
+  load_lib; parse $'1..1\nnot ok 1 x in 12ms 內\n# (in test file tests/a.bats, line 1)'
+}
+@test "真的 bats：bats:focus 只跑一部分 → 一定擋，紅的那種說是 tag" {
+  printf '@test "舊的紅" { false; }\n@test "綠" { true; }\n' > tests/r.bats
+  printf '#!/usr/bin/env bash\nfor v in ${!BATS_@}; do unset "$v"; done\nexec "%s" tests\n' "$REPO_ROOT/tests/lib/bats-core/bin/bats" > tests/run-real; at_base
+  echo 'DK_TEST_CMD="bash tests/run-real"' >> "$DK_ROOT/settings.env"; add
+  printf '# bats test_tags=bats:focus\n@test "舊的紅" { false; }\n@test "綠" { false; }\n' > "$WORKTREE_PATH/tests/r.bats"
+  run dk-wave-close; [ "$status" -eq 1 ]; has 照擋 "bats tag" bats:focus
+  printf '@test "舊的紅" { false; }\n# bats test_tags=bats:focus\n@test "綠" { true; }\n' > "$WORKTREE_PATH/tests/r.bats"
+  run dk-wave-close; [ "$status" -eq 1 ]; has 照擋; refute_grep ' known-red pass ' "$d/process.md"
+}
+@test "report：登記檔不見了，仍從 process 寫出放行過的" {
+  add; close1; rm "$d/known-red"; run dk-known-red list; ok; has 登記檔不見
+  run dk-known-red report; ok; has 已寫進; grep -qF -- '- 放行過：波 1（2 條）' "$d/report.md"; grep -qF 登記檔已經不在 "$d/report.md"
+  grep -qxF -- "- 起點：$(git rev-parse HEAD)" "$d/report.md"; grep -qxF -- '- 登記用的指令：bash tests/t.sh' "$d/report.md"
+  grep -qxF '  - tests/a.bats: 本來就紅' "$d/report.md"; run dk-task-close; ok
+  grep -Eq '^摘要：merged .*・已知紅 2 條$' "$d/report.md"; [ "$(grep -c '^## 已知的紅測試$' "$d/report.md")" -eq 1 ]
+}
 @test "文件：員工照常交件、領導登記、限制寫明；changes 小檔格式合規" {
   grep -F '起點就紅' "$DK_ROOT/PROTOCOL.md" | grep -F '不要回報 blocked' | grep -F 'status: done' | grep -qF '## 測試'
   grep -F 'dk-known-red add' "$DK_ROOT/skills/run/SKILL.md" | grep -qF 'wave-close 測試失敗'; grep -qF 'dk-known-red report' "$DK_ROOT/skills/run/SKILL.md"
+  grep -F 'dk-known-red add' "$DK_ROOT/skills/run/SKILL.md" | grep -F '不算員工返工' | grep -qF '乾淨 worktree 少了'
   grep -F 'dk-known-red add' "$DK_ROOT/SUBAGENTS.md" | grep -qF 'status: done'
   awk '/^## /{s = ($0 == "## 已知的紅測試")} s' "$DK_ROOT/README.md" > s.txt; local w f
-  for w in 'dk-known-red add' 'dk-known-red list' 'dk-known-red report' 'bats' '多 repo' 'npm test' '--auto' '換了紅的原因' 'dk-chore-close'; do grep -qF -- "$w" s.txt || { echo "缺 $w"; false; }; done
+  for w in 'dk-known-red add' 'dk-known-red list' 'dk-known-red report' 'bats' '多 repo' 'npm test' '--auto' '換了紅的原因' 'dk-chore-close' 'DK_SETUP_CMD' 'bats:focus' '--timing' 'cherry-pick'; do grep -qF -- "$w" s.txt || { echo "缺 $w"; false; }; done
   for f in README.md README.en.md; do grep -q '^| `dk-known-red add`' "$REPO_ROOT/$f"; done
   changes_text 2026-12-27-knownred 'dk-known-red' > c.txt; grep -q 'feat(known-red)' c.txt; [ ! -f "$REPO_ROOT/changes/2026-12-27-knownred.md" ] || refute_grep -vnE '^(- |  |$)' c.txt
 }
