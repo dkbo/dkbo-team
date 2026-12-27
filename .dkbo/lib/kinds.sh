@@ -24,7 +24,11 @@ dk_kind_args() { # KIND model/effort — validate against the kind's per-model t
 }
 dk_kinds_available() {
   local supported k
-  supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
+  if command -v herdr >/dev/null 2>&1; then
+    supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
+  else   # 沒裝 herdr（子代理模式）：候選就是 kinds/ 裡有的
+    supported=$(for k in "$DK_ROOT"/kinds/*.sh; do k=${k##*/}; echo "${k%.sh}"; done)
+  fi
   for k in $supported; do
     [ -f "$DK_ROOT/kinds/$k.sh" ] || continue
     command -v "$k" >/dev/null 2>&1 || continue

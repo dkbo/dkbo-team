@@ -161,3 +161,45 @@ B
   refute_grep 'sess-e2e\|main-tree-changed\|violation' "$d/process.md"
   refute_grep herdr "$MISSING_LOG"
 }
+
+@test "整枝 M2 多 repo 加子代理模式：從 dk-task-new 走到兩個 repo 都合併" {
+  setup_multirepo
+  printf 'DK_WORKERS="subagents"\nDK_REVIEW_KINDS="claude"\n' > .dkbo/settings.local.env
+  step 安裝 .dkbo/install.sh
+  : > "$MISSING_LOG"
+  git add .dkbo .claude .agents .gitignore AGENTS.md; git commit -q -m install
+
+  step 開任務 dk-task-new login "登入"
+  d="$DK_ROOT/tasks/$(date +%Y-%m-%d)-login"
+  brief
+  sed -i -e 's#^| backend | src/api/.*#| backend | main:src/**, api:src/** | — |#' \
+    -e 's#^| qa | tests/.*#| qa | main:tests/** | api:src/** |#' -e '/^| 1 | 驗收 | qa /d' "$d/brief.md"
+  step 機械閘 dk-brief-check
+  step 略過計畫審查 dk-process "brief-review skipped: 測試"
+  step 關卡① dk-task-new login --gate1
+  step 實體化 dk-leader login --run
+  wt="$PROJECT/.worktrees/login"; [ -d "$wt/main" ]; [ -d "$wt/api" ]
+
+  step 開波 dk-wave-open 1
+  step 派backend dk-spawn backend
+  grep -qF "$wt/api" "$d/briefs/backend.md"
+  step 綁定 dk-spawn --bind login-backend id-be
+  mkdir -p "$wt/main/src" "$wt/api/src"
+  echo main > "$wt/main/src/a.txt"; echo api > "$wt/api/src/b.txt"
+  printf '## 測試\n### 紅\n不適用: 測試扮演\n### 綠\n不適用: 測試扮演\n' > "$d/state/backend.report.md"
+  worker_done backend 1 main:src/a.txt
+  sed -i 's#^  - main:src/a.txt$#&\n  - api:src/b.txt#' "$d/state/backend.md"
+  step backend交件 as login-backend dk-msg leader "[DONE] 波 1 完成"
+  logged 'dev-done wave 1 '
+  step 略過審查 dk-process "review 1 skipped: 測試"
+  step 結波 dk-wave-close
+  logged 'commit [0-9a-f]+ wave 1 repo main$'; logged 'commit [0-9a-f]+ wave 1 repo api$'
+
+  step 略過整枝評議 dk-process "review task skipped: 測試"
+  printf '# 登入\n結果：待合併   分支：dk/login\n\n## 未完成 / 遺留\n' > "$d/report.md"
+  step 結案 dk-task-close
+  [ "$(git show main:src/a.txt)" = main ]; [ "$(git -C "$REPO_API" show main:src/b.txt)" = api ]
+  [ ! -e "$wt/main" ]; [ ! -e "$wt/api" ]; [ ! -e "$d/.workers" ]
+  refute_grep 'main-tree-changed\|violation' "$d/process.md"
+  refute_grep herdr "$MISSING_LOG"
+}

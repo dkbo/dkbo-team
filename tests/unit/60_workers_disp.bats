@@ -262,3 +262,13 @@ ready_close() { state_done backend; state_done qa; dk-process "review 1 skipped:
   state_done qa; dk-process "review 1 skipped: 測試"
   run dk-wave-close --agent login-qa; [[ "$output" == *3000* ]]; [ ! -s "$W/relay" ]
 }
+@test "整枝 I1：沒有 herdr 時 dk_kinds_available 從 kinds/*.sh 取候選，照樣只列裝了的" {
+  local log="$HERDR_STUB_LOG"; no_herdr; export HERDR_STUB_LOG="$log"   # teardown 要讀它
+  refute command -v herdr
+  local b="$BATS_TEST_TMPDIR/bin" c; mkdir -p "$b"
+  printf '#!/bin/sh\n' > "$b/claude"; chmod +x "$b/claude"
+  for c in bash dirname sed tr git jq; do ln -s "$(command -v "$c")" "$b/$c"; done
+  # init 篇叫人照跑的那條指令；PATH 只有 claude，codex 與 agy 有 kinds 檔但沒裝
+  PATH="$b" run bash -c '. .dkbo/lib/common.sh; . .dkbo/lib/kinds.sh; dk_kinds_available'
+  [ "$status" -eq 0 ]; [ "$output" = claude ]
+}

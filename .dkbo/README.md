@@ -240,7 +240,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 - **發訊身分**：員工要用提示檔給的包裝腳本發訊。直接跑 `dk-msg` 寄給同事會被當成領導發的，腳本分不出來。
 - **訊息靠領導轉**：員工之間的訊息要領導跑 `dk-msg --relay` 並照送。還有沒轉的 BUG、FIXED、問答時結波會被擋。用 `dk-wave-close --agent` 關掉某位時，給他的待轉訊息會印出來並清掉。
 - **結波**：BUG 剛退回、員工還沒改寫 state 時，舊的 `done` 仍在，結波不會擋。`dk-wave-close --force` 停不了還在跑的員工，要先停人。
-- **員工可能改到主樹**：子代理從主樹起步，忘了切到 worktree 就會改錯地方。結波時比對主樹，變了就警告並記 `main-tree-changed`，不擋，也看不到被 gitignore 的檔。
+- **員工可能改到主樹**：子代理從主樹起步，忘了切到 worktree 就會改錯地方。結波時比對主樹，變了就警告並記 `main-tree-changed`，不擋，也看不到被 gitignore 的檔。多 repo 任務只看主 repo 的主樹，其他 repo 的主樹被改到不會警告。
 - **雜務、佇列與 BOSS 仍要 herdr**：它們要在沒有人、沒有主對話的時候自己起領導或員工，子代理只能活在一個開著的 Claude Code 對話裡。設定是 `subagents` 時，佇列與 BOSS 派的題照樣用多窗格，會印一行說明。
 - **既有專案升級**：`dk-ws upgrade` 會裝員工定義，但不會替你 commit `.claude/agents/dkbo-worker.md`，要自己提交；沒提交也能用，只是別台拿不到。它被 `install.sh` 加進 `.gitignore` 的專案不用提交。
 
