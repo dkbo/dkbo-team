@@ -19,3 +19,7 @@
 2026-12-27T04:42 subworkers-qa -> leader-subworkers [DONE] AC1–AC12 全過
 2026-12-27T05:54 subworkers-reviewer-a -> leader-subworkers [DONE] review 整枝評議
 2026-12-27T05:54 subworkers-reviewer-b -> leader-subworkers [DONE] review 整枝評議
+2026-12-27T06:18 subworkers-backend-fix -> leader-subworkers [DONE] T1–T3 與選定 Minor
+2026-12-27T06:23 subworkers-reviewer-b -> leader-subworkers [DONE] review 波 3: Important 0 條
+2026-12-27T06:26 subworkers-backend-fix -> leader-subworkers [FIXED] 三句小修
+2026-12-27T06:33 subworkers-reviewer-a -> leader-subworkers [DONE] review 波 3: Important 0 條

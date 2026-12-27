@@ -102,3 +102,15 @@
 2026-12-27T05:55 model 3 subworkers-backend-fix dev claude M opus/high
 2026-12-27T05:56 wave-refresh 3 members backend-fix(M)
 2026-12-27T05:56 ruling: 波 1、2 已結的檔移交 backend-fix — 所有權閘不分波次 — 無
+2026-12-27T06:18 dev-done wave 3
+2026-12-27T06:18 tier 3 heavy: 碰到危險類別
+2026-12-27T06:18 spawn subworkers-reviewer-a (claude L) isolated override-effort high 續傳整枝評議同一位
+2026-12-27T06:18 model 3 subworkers-reviewer-a review claude L opus/high
+2026-12-27T06:18 spawn subworkers-reviewer-b (claude L) isolated override-effort high 續傳整枝評議同一位
+2026-12-27T06:18 model 3 subworkers-reviewer-b review claude L opus/high
+2026-12-27T06:18 review 3 spawned subworkers-reviewer-a(claude) subworkers-reviewer-b(claude)
+2026-12-27T06:23 review 3 verdict b: 可以結波，Important 0, 4 Minor
+2026-12-27T06:23 ruling: 波 3 的 Minor 1、2、4 各改一句一起修；Minor 3（多窗格交棒刪呼叫者綁定）不修 — 會明白報錯、原本就有的行為 — 無
+2026-12-27T06:23 rework 3 backend-fix minor
+2026-12-27T06:26 dev-done wave 3
+2026-12-27T06:33 review 3 verdict a: 可以結波，Important 0

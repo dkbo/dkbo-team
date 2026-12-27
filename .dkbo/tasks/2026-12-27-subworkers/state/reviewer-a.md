@@ -1,6 +1,6 @@
 status: done
-wave: task
-current: 整枝評議完成
+wave: 3
+current: 波 3 修復審查完成
 touched: []
 report: state/reviewer-a.report.md
-notes: Important 1 條（子代理模式下 dk-pending 答覆與 dk-ship 的 CI 紅燈通知會無聲丟掉）；累積 Minor 沒有合併前必修的；AC13 的 report.md 還沒寫；多窗格預設不變
+notes: 波 3 Important 0 條、Minor 1 條（可留，已裁定不修）；T1–T3 與選定 Minor 都修好且有測試守住；看的是 06:23 補改後的版本；45 的 pushurl 那條在 21d8b1b 也紅（代理擋 GitHub）

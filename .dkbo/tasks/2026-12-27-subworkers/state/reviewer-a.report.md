@@ -71,3 +71,37 @@
 新的：
 1. `.dkbo/bin/dk-task-new:35-36` — 只看設定的 `DK_LEADER_KIND`，不看現在這個 session 是不是 Claude。實測：專案設 `subagents`、人在 herdr 裡、沒有 `CLAUDE_CODE_SESSION_ID`，任務照樣建立。所以 `dk-leader <短名> "<顯示名>" --kind codex` 開的領導會建出子代理任務，之後拿著派工單卻開不了人（後半讀碼）。不會默默換成別的 AI，所以不列 Important。建議沒有 `CLAUDE_CODE_SESSION_ID` 時至少警告，或寫進限制。
 2. `tests/unit/60_workers_dispatch.bats` — 沒有多 repo 的子代理測試，而首段提示與所有權前綴在多 repo 有自己的分支。我實測是對的，補一條防以後改壞即可。
+
+## 波 3
+
+結論：可以結波。Important 0 條，Minor 1 條（可留）。
+
+看的是 worktree 現況，含 06:23 之後補改的那幾句（b 的 Minor 1、2、4）。審到一半檔案換過版本，下面註明每項是在哪一版跑的。
+
+### 逐條核對
+- **T1（我的 Important 1）已修好**：`dk-pending` 的答覆與 `dk-ship` 的三種通知，都把整句寫進 `messages.log`、process 記 `undelivered`。`dk-pending` 另外請人去領導的 session 說一聲，`dk-ship` 另外發桌面通知。
+  - 60 有兩條測試，herdr 內外都跑，也驗 `dk-resume` 的「未處理訊息」看得到。把兩處判斷分別改壞，對應的測試都會紅。
+  - 「有審查意見要分流」與「等複審逾時」走同一支 `tell_leader`，我只讀碼。
+- **T2 已修好**：`--resume` 與 `--handoff` 的提示改成「最後一次 `[DONE]` 或 `[FIXED]` 之後的每一則 `[TASK]`、`[BUG]` 都還沒做完」，`SUBAGENTS.md` 同一句一致。拿掉這句，60 的測試會紅（改壞是在補改前的版本做的）。真的子代理會不會照做沒有驗。
+- **T3 已修好**：`dk-task-new`、`dk-resume`、`dk-leader --run` 換綁都會提醒。拿掉 `dk-resume` 或 `dk-leader` 的呼叫、拿掉「已結案不提醒」、讓兩邊都多窗格也提醒，59 的測試都會紅。照裁定只提醒、不擋。
+- **選定的 Minor 都改了**：
+  - 有程式測試：`dk-resume` 的 stderr、`DK_BASE` 先寫、`--run` 中斷訊息、check herdr 訊息、沒有 session id 的警告、多 repo 派工。
+  - 有文件測試：「已交件」判準、「等於停住」、送不到雜務員工。
+- **文件與程式一致**：三條新限制與 `dk-ship` 桌面通知的例外都對得上程式。`changes/` 的 +83（27、33、9、14）與實際條數相符。
+
+### 不變與範圍
+- 多窗格：新增的分支都先判 `dk_sub_mode`。`check herdr` 那句的內容沒變，待決答覆照舊由 `dk-msg` 送（60 有測試）。兩種模式共用的改動只有 `DK_BASE` 與 `DK_WORKTREE` 的寫入順序、`dk-resume` 的重導順序，結果不變。
+- 既有 bats：相對起點只動 23 的鍵數一行（已裁定）。波 3 只動本任務新增的 25_docs_workers、59、60。
+- 波 3 改的 14 檔都在 backend-fix 的可改欄內，差異包與 worktree 內容相同。新增的行沒有 email、session 連結、環境編號或個人路徑。
+
+### 跑過的
+- 現在這版：25_docs_workers、35、42、59、60、61 共 112 條全過；`.dkbo/bin`、`.dkbo/lib` 的 shellcheck 零告警。
+- 補改前的版本：上面六檔加 10、13 共 175 條全過；20、28、43、45 共 200 條，紅 1 條。之後程式只改了 `dk-leader` 與 `prompt.sh` 的文字，這幾檔沒有重跑。
+- 紅的那條是 45 的「pushurl 是同一個倉的另一種寫法」：它會真的連 GitHub，被這裡的代理擋下（403）。在 `21d8b1b` 的副本單獨跑一樣紅，不是波 3 造成的。
+- 整套沒跑。
+
+### Important
+無。
+
+### Minor
+1. 可留 — `.dkbo/bin/dk-leader:254`：交棒多窗格任務時會刪掉呼叫者 pane 的綁定，即使綁的是別的子代理任務。與 b 的 Minor 3 是同一件，已裁定不修；我只讀碼，同意，之後的 `dk-*` 會明白報錯。

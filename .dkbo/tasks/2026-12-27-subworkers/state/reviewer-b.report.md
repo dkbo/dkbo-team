@@ -68,3 +68,46 @@
 - 結波後換 session：沒接回之前 `dk-wave-open` 被擋；`dk-resume` 之後接得上。
 - 佇列不會收編已存在的子代理任務：`dk-queue add` 遇到同短名的任務就拒絕（讀碼）。
 - 多窗格與子代理兩種任務並存：模式只讀各自的 `.task.env`，結案只清指向自己的綁定（讀碼）。
+
+## 波 3
+
+結論：可以結波。Important 0 條，Minor 4 條。看的是 worktree 現況（還沒 commit 的波 3 改動），在自己新建的副本上實測；整套測試沒跑。
+
+### 原本三條各重做一次
+- **T1 已修好**（實測，herdr 內的子代理任務）
+  - `dk-pending answer 1A`：整句進 `messages.log`，`process.md` 有 `undelivered`，`dk-resume` 的「未處理訊息」看得到；畫面多印一行請人到領導的 session 說一聲。
+  - `dk-ship` 背景監看：CI 紅、等複審逾時各一次，都有整句、`undelivered` 與一則桌面通知。「有審查意見要分流」走同一個函式，只讀碼。
+  - 多窗格對照：CI 紅照舊送到 pane，沒有多出別的輸出。
+- **T2 已修好，但文字還有縫**（實測到提示與閘；沒有開真的子代理）：重派的提示會叫他去看 `messages.log` 的最後一則 `[TASK]`／`[BUG]`。`[BUG]` 之後、重派並登記之後還沒回話，`dk-wave-close` 都擋。縫見 Minor 1。
+- **T3 照裁定修好**（實測）：`dk-task-new`、`dk-resume`、`dk-leader --run` 換綁時都會印「原本在跑 X，現在換成 Y」。它只提醒、不擋，看到提醒仍然不切回去的話，裁定還是會記錯任務；這是裁定接受的範圍。
+
+### Important
+無。
+
+### Minor
+1. `.dkbo/lib/prompt.sh:39` — 重派提示只叫他看「最後一則」，而且用「那則之後你還沒回過 leader」判斷，照字面做會漏掉兩種情況。
+   - 連續兩則 `[BUG]`（例如兩位審查員的意見分開轉），之後才發現續不到人而重派：提示只指到第二則。他修完第二則回 `[FIXED]`，`dk-wave-close` rc 0，第一則沒人做（紀錄與閘實測）。
+   - `[BUG]` 之後他先問過 `[QUESTION]`，再換 session 重派：照字面他「已經回過」，可以直接回 `[DONE]`，`dk-wave-close` 也是 rc 0（同上）。
+   - 不列 Important：真的員工會不會照字面漏做，我沒有實測；`messages.log` 裡幾則就在一起；返工後還有複看這一道。
+   - 建議改這一句，成本很低，最好這波順手改：「你最後一次 [DONE] 或 [FIXED] 之後，寄給你的每一則 [TASK]、[BUG] 都還沒做完，先做」。`SUBAGENTS.md`「清對話」節的同一句一起改。
+2. `.dkbo/bin/dk-pending:65`（`add` 的通知）— PR 變成可以合併時，子代理任務沒有桌面通知（實測）。
+   - `dk-ship` 監看的結論是 `ready` 時會建待決項。子代理任務的 `add` 只把「待決 1 — …」印到 stderr，在背景監看裡就是寫進 `ship.log`，沒有人會看到。多窗格同一情境有桌面通知；子代理的 CI 紅、逾時也有。
+   - 待決項本身有建，`dk-pending` 與 `dk-resume` 看得到，所以不列 Important。這是波 1 就有的行為，不是波 3 帶進來的，但跟 T1 同一類。
+   - `SUBAGENTS.md` 寫 PR 的結果「仍走 herdr」發桌面通知，跟這一種結果不符。
+   - 建議：`pr_conclude` 的 `ready` 在子代理任務補一次 `notify`；或在 `SUBAGENTS.md` 寫明這一種只進 `dk-pending`。
+3. `.dkbo/bin/dk-leader:254` — 在子代理任務的領導 pane 裡替另一個多窗格任務跑 `--run`，會刪掉這個 pane 的綁定，而且不提醒（實測）。
+   - 重現：pane 綁著 login（子代理），跑 `dk-leader pan --run`。之後 `dk-process` rc 1「no task bound to this pane」。
+   - 會明白報錯，`dk-resume login` 就接回來，不會記錯任務。原本就有的行為，backend-fix 也寫在疑慮裡。
+   - 建議：只在綁定內容就是這次交棒的任務時才刪。
+4. `.dkbo/bin/dk-leader:135` — `--no-worktree` 的任務，`.repos` 列的「worktree」就是專案主樹，訊息卻叫人「刪掉它列的 worktree」（實測：手動清空 `DK_WORKTREE` 造出中斷狀態，再跑一次看到訊息）。
+   - 要剛好斷在寫完 `.repos`、還沒寫 `DK_WORKTREE` 之間，機會很小；波 3 只改了這句的前半，刪除的指示原本就有。
+   - 建議加半句「（列的是專案主樹就不要刪，只刪 .repos）」。
+
+### 試著繞過、沒有問題的
+- 並行（實測）：15 個 `dk-pending answer` 與 15 個員工的 `dk-msg` 同時寫，`messages.log` 剛好 30 行、沒有斷行或混行，`undelivered` 15 行。`dk_sub_tell_leader` 不加鎖，但一次只 append 一短行。
+- 領導收到的紀錄（實測）：跑 `dk-msg --ack` 之後就從「未處理訊息」消失。ack 之前 `dk-msg` 只提醒，照樣能送。`dk-metrics` 的「送不到」會多算 1，符合字面。
+- 任務已結案：`dk-pending` 與 `dk-ship` 寫入前都先看 `.panes`，結案的不寫（讀碼）。看完到寫入之間剛好結案的空檔，多窗格原本也有。
+- `dk-pending` 多印的那行不會被當成資料：會讀 `answer` 輸出的只有 `dk-boss`，它原樣加前綴印給人看（讀碼）。
+- 綁定提醒誤報：重跑同一個任務的 `--run`、舊任務已刪掉，都不出聲（實測）；兩邊都是多窗格不出聲（讀碼）。
+- 換綁後把新任務結案：綁定清掉，`dk-process` 會明白報錯，不會記到舊任務（實測）。
+- `DK_BASE` 改成先寫：斷在 `DK_WORKTREE` 之前，重跑會擋下並說明（實測，用清空 `DK_WORKTREE` 模擬）。多窗格交棒正常（實測）。

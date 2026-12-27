@@ -1,7 +1,7 @@
 status: done
-wave: task
-current: 整枝評議寫好
+wave: 3
+current: 波 3 修復審查寫好
 touched: []
 todo:
-report: /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/state/reviewer-b.report.md
-notes: Important 3 條（T1 通知消失、T2 重派漏掉 BUG、T3 同 session 兩任務裁定記錯）；累積 Minor 必修 1 條；整套測試沒跑
+report: .dkbo/tasks/2026-12-27-subworkers/state/reviewer-b.report.md
+notes: Important 0；Minor 4（重派提示只指最後一則、可合併時沒桌面通知、dk-leader 刪呼叫者綁定、--no-worktree 中斷訊息）；整套測試沒跑
