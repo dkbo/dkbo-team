@@ -1,9 +1,18 @@
-status: working
+status: done
 wave: 1
-current: 61、06 綠；等 09、11、24、37、04、25_docs 跑完，再寫報告
-touched: []
-todo:
-  - 61_light.bats 先紅
-  - lib/light.sh 與 dk-chore / dk-chore-close
-  - LEADER 與 brain 篇
+current: 第 1 項完成，等審查
+touched:
+  - .dkbo/bin/dk-chore
+  - .dkbo/bin/dk-chore-close
+  - .dkbo/bin/dk-msg
+  - .dkbo/bin/dk-watch
+  - .dkbo/lib/light.sh
+  - .dkbo/templates/light-chore.md
+  - .dkbo/templates/light-dev.md
+  - .dkbo/templates/light-review.md
+  - .dkbo/skills/brain/SKILL.md
+  - .dkbo/LEADER.md
+  - tests/unit/61_light.bats
+todo: []
 report: state/backend-light.report.md
+notes: 這台沒裝 shellcheck，新程式沒掃過；09_watch 有 2 條起點就紅（見報告）

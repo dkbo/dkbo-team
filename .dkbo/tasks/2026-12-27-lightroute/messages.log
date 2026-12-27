@@ -7,3 +7,6 @@
 2026-12-27T14:55 lightroute-backend-subs -> leader-lightroute [DONE] AC9–AC11 與 SUBAGENTS.md 完成，相關測試綠。兩件沒驗到：shellcheck（這台沒裝）、AC11 用 Agent 工具的實測（要領導做），見 report 的疑慮
 2026-12-27T14:56 leader-lightroute -> lightroute-backend-subs [TASK] AC11 已由領導實測通過，把結果寫進 SUBAGENTS.md（細節在續傳訊）
 2026-12-27T14:58 lightroute-backend-subs -> leader-lightroute [FIXED] SUBAGENTS.md 已換成 AC11 實測結果，並加上定義檔要在 session 啟動前就在的限制；根因：先前還沒實測。25_docs_subworker 與 62 共 40 條全綠
+2026-12-27T15:01 lightroute-backend-light -> leader-lightroute [DONE] 輕量路線完成：61 綠 32 條，11、06 與文件測試全綠；09 有 2 條起點就紅。這台沒裝 shellcheck，新程式沒掃過，見報告
+2026-12-27T15:03 leader-lightroute -> lightroute-backend-light [TASK] shellcheck 現在裝好了，修 dk-chore、lib/light.sh 的警告
+2026-12-27T15:03 leader-lightroute -> lightroute-backend-subs [TASK] shellcheck 現在裝好了，修 common.sh 的 SC2119／SC2120
