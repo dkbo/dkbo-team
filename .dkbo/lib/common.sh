@@ -280,5 +280,6 @@ dk_queue_set() { # SHORT KEY VALUE — 不在佇列裡就什麼都不做（不�
   [ -d "$d" ] || return 0
   printf '%s\n' "$3" > "$d/$2.tmp.$$" && mv "$d/$2.tmp.$$" "$d/$2"
 }
+# 從自己的位置找：dk-metrics --all 會讓 DK_ROOT 指到沒有 lib/ 的別的 .dkbo
 # shellcheck source=lib/workers.sh
-. "$DK_ROOT/lib/workers.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/workers.sh"

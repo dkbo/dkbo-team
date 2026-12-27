@@ -44,8 +44,8 @@ finish_dev() { # DIR NAME [touched]
   refute_grep 'DK_TASK_WORKERS' "$output/.task.env"
   refute_grep 'workers' "$output/process.md"
 }
-@test "settings.env 與 seed 的 DK_WORKERS 都是 panes" {
-  grep -q '^DK_WORKERS="panes"' "$DK_ROOT/settings.env"
+@test "出廠預設是 panes：seed 有這個鍵，本倉 settings.env 沒設（只留註解）" {
+  grep -q '^# DK_WORKERS="panes"' "$REPO_ROOT/.dkbo/settings.env"; refute_grep '^DK_WORKERS=' "$REPO_ROOT/.dkbo/settings.env"
   grep -q '^DK_WORKERS="panes"' "$DK_ROOT/templates/seed/settings.seed.env"
 }
 @test "DK_WORKERS 打錯字就報錯，不猜；--workers 打錯也是" {
