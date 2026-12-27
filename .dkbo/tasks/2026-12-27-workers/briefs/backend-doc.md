@@ -1,5 +1,5 @@
 # 派員工方式二選一：多窗格或子代理 — 給 backend-doc 的切片（波 2）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-workers/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-27-workers/brief.md。
 
 ## 目標
 派員工這層可選 `panes`（herdr 多窗格，預設，行為一字不變）或 `subagents`（領導用 Claude Code 的 Agent 工具派員工與審查員）。
@@ -21,7 +21,7 @@ BOSS、佇列、雜務（dk-chore）照舊用 herdr，不改。
 | 2 | 實作 | backend-doc | AC14；行為以波 1 的程式為準，實測結果等 qa 回報後補進限制段 | M | 25_docs_workers 與既有 25_docs_*、04_docs 過 |  |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/workers
+<專案根>/.worktrees/workers
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權
