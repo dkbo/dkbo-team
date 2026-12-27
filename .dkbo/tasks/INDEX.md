@@ -33,3 +33,4 @@
 | 2026-12-26 | CI 去重複 | task | done | merged 9d35f2d |
 | 2026-12-26 | 雲端・verify 技能 | task | done | PR 到 beta（claude/verify-skill） |
 | 2026-12-26 | 產品層改用 AGENTS.md | task | done | merged f4fdf8b |
+| 2026-12-27 | 子代理模式 | task | 待人處理（未合併） | — |
