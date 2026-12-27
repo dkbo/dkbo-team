@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: AC9–AC11 與 SUBAGENTS.md 完成
+current: AC9–AC11 完成；AC11 實測結果已寫進 SUBAGENTS.md
 touched:
   - .dkbo/bin/dk-review
   - .dkbo/bin/dk-brief-review
@@ -20,5 +20,5 @@ touched:
 todo: []
 report: state/backend-subs.report.md
 notes: |
-  AC11 的 Agent 工具實測要領導做，測完改 SUBAGENTS.md「已結束的判準」最後一條「尚未實測」。
+  AC11 已由領導實測；只剩「自己開著背景指令就停下」沒實測，SUBAGENTS.md 有寫。
   這台沒有 shellcheck，零警告沒驗到。
