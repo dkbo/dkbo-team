@@ -276,3 +276,36 @@ sub() { # 把 setup 的任務換成子代理模式、沒有 herdr
   dk-resume pay >/dev/null
   run dk-wave-open 1; [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
+
+# --- subworker 整枝評議：子代理與領導共用 session，帶名字的 dk-resume 不能改綁 ------------
+snap() { find "$DK_ROOT" -type f -exec cksum {} + | sort; }
+as_worker() { # [CMD…] — 帶派工檔那段環境變數
+  env DK_TASK_DIR="$d" DK_ROLE=backend DK_AGENT=login-backend DK_LEADER=leader-login DK_ISOLATED=0 "$@"
+}
+@test "subworker review: 子代理 dk-resume <別的任務> 只看不綁，沒有 HERDR_PANE_ID" {
+  sub; o=$(FIXTURE_WORKERS=subagents fixture_task other 別題)
+  dk-resume login >/dev/null; before=$(snap)
+  as_worker dk-resume other > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err"
+  grep -q '任務 .*-other' "$BATS_TEST_TMPDIR/out"
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/err")" -eq 1 ]; grep -q '只看不改綁定' "$BATS_TEST_TMPDIR/err"
+  [ "$(cat "$DK_ROOT/.sessions/cc-sess-b")" = "$(basename "$d")" ]
+  [ "$(snap)" = "$before" ]
+}
+@test "subworker review: 子代理 dk-resume <別的任務> 只看不綁，有 HERDR_PANE_ID；別的任務是多窗格也不起守望" {
+  o=$(fixture_task other 別題)   # panes 任務、.panes 在：照舊路徑會改綁並起守望
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+  claude_host sess-b; dk-resume login >/dev/null; before=$(snap)
+  run as_worker dk-resume other; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *只看不改綁定* ]]; grep -qx 'watch: 子代理只看不起守望' <<< "$output"
+  [ "$(cat "$DK_ROOT/.sessions/wB:p1")" = "$(basename "$d")" ]
+  [ "$(snap)" = "$before" ]
+}
+@test "subworker review: 對照 — 子代理模式的領導（DK_AGENT 空）與多窗格員工照舊改綁" {
+  o=$(fixture_task other 別題)
+  # 多窗格員工：自己的任務是 panes，綁自己 pane 的鍵
+  run as_worker env HERDR_PANE_ID=wC:p9 dk-resume other; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" != *只看不改綁定* ]]; [ "$(cat "$DK_ROOT/.sessions/wC:p9")" = "$(basename "$o")" ]
+  sub; sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$o/.task.env"
+  run env DK_TASK_DIR="$d" dk-resume other; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" != *只看不改綁定* ]]; [ "$(cat "$DK_ROOT/.sessions/cc-sess-b")" = "$(basename "$o")" ]
+}

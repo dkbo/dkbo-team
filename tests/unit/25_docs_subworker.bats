@@ -165,8 +165,33 @@ table_rows() { grep -c '^|' "$1"; }
   section "$DOC" '流程' | grep -F '交棒' | grep -F 'ignore' | grep -qF '改名'
 }
 
-@test "subworker AC11 返工2: TaskStop 標未實測" {
+@test "subworker AC12: TaskStop 停子代理寫成實測過" {
   grep -F 'TaskStop' "$DOC" > t.txt
   [ -s t.txt ]
-  refute_grep -vF '未實測' t.txt
+  refute_grep -F '未實測' t.txt
+  grep -F '實測' t.txt | grep -F 'agentId' | grep -qF 'Bash'
+}
+
+@test "subworker AC12: 端到端跑成與它的範圍" {
+  refute_grep -F '尚未驗證' "$DOC"
+  for w in '端到端' '2.1.358' '單波' '一位 dev' '沒有 qa'; do
+    grep -F '端到端' "$DOC" | grep -qF -- "$w" || { echo "SUBAGENTS.md 端到端那行缺 $w"; false; }
+  done
+  txt=$(changes_text 2026-12-26-subworker 'DK_WORKERS') || { echo "讀不到本任務條目"; false; }
+  line=$(grep -F '整套流程的端到端實跑' <<<"$txt")
+  for w in '2.1.358' '單波' '一位 dev' '沒有 qa'; do
+    [[ "$line" == *"$w"* ]] || { echo "changes 端到端那行缺 $w"; false; }
+  done
+  [[ "$line" != *'尚未驗證'* ]]
+}
+
+@test "subworker AC12: claude -p 當領導的權限，與換 session 沒 dk-resume 的訊息" {
+  section "$DOC" '權限與 guard' | grep -F 'claude -p' | grep -F '拒絕' | grep -qF '`auto`'
+  section "$DOC" '換 session 或 /clear' | grep -F 'not running inside herdr' | grep -qF 'dk-resume <短名>'
+}
+
+@test "subworker AC11: 子代理只能跑不帶名字的 dk-resume" {
+  section "$DOC" '權限與 guard' > g.txt
+  refute_grep -E '其他照常.*`dk-resume`' g.txt
+  grep -F '`dk-resume`' g.txt | grep -F '不帶名字' | grep -F '擋' | grep -F '只看不綁' | grep -qF '`DK_*`'
 }

@@ -195,7 +195,7 @@ SUB_RULES='
 放行 dk-brief-check
 放行 dk-metrics
 放行 dk-process
-放行 dk-resume
+只准 dk-resume -
 放行 dk-review-pack
 放行 dk-status
 放行 dk-tier

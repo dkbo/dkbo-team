@@ -7,7 +7,7 @@
 
 任務流程是同一套：brief、關卡①、波、審查、結波四道閘、結案。這一篇只寫不一樣的地方。
 
-查證版本：下面講到 Claude Code 行為的部分，2026-12-26 查官方文件並用 2.1.358 實測。官方文件：<https://code.claude.com/docs/en/sub-agents>、<https://code.claude.com/docs/en/hooks>、<https://code.claude.com/docs/en/permission-modes>。整套流程的端到端實跑：尚未驗證。
+查證版本：下面講到 Claude Code 行為的部分，2026-12-26 查官方文件並用 2.1.358 實測。官方文件：<https://code.claude.com/docs/en/sub-agents>、<https://code.claude.com/docs/en/hooks>、<https://code.claude.com/docs/en/permission-modes>。整套流程的端到端實跑：2026-12-26 用 2.1.358 跑成。範圍只有單波、一位 dev、沒有 qa 員工，所以 dev 交齊後續傳訊叫 qa 那一步沒在整套實跑裡走到。
 
 ## 選擇
 - 專案預設：`settings.env` 的 `DK_WORKERS="panes"` 或 `"subagents"`。沒有這個鍵＝`panes`。
@@ -85,7 +85,7 @@
 dev 的最後一句結果也會帶這個提醒。
 
 ## 波與審查
-- `dk-wave-close` 四道閘照舊。`--agent` 只移除名單，腳本停不了子代理：照它印的用 `TaskStop` 自己停掉那位（用它停子代理未實測）。
+- `dk-wave-close` 四道閘照舊。`--agent` 只移除名單，腳本停不了子代理：照它印的用 `TaskStop` 自己停掉那位（2026-12-26 用 2.1.358 實測可停：`TaskStop` 收 agentId，執行中的 Bash 也一起停）。
 - `dk-wave-open` 會記下主樹的 `git status` 與 HEAD（多 repo 時每個 repo 各一份）。`dk-wave-close` 列出之後多出來或內容變了的檔（記 `main-drift N: …`），以及新 commit 動到的檔（記 `main-commits N: …`），並警告；`.dkbo/tasks/`、`.dkbo/.sessions/` 不算。子代理沒被關在 worktree 裡，看到警告要查是誰改的。
 - `dk-brief-review --recheck`：人還在名單上就印續傳訊內容，不在就派替補。
 - `dk-watch` 印「子代理模式不用守望」、exit 0，不起背景行程。
@@ -93,6 +93,7 @@ dev 的最後一句結果也會帶這個提醒。
 ## 權限與 guard
 - 領導是 `auto`、`acceptEdits`、`bypassPermissions` 時，子代理跟著用。
 - 背景子代理的權限詢問出現在領導這個 session，寫明是哪一位問的。
+- 用 `claude -p` 當領導時沒有人答權限詢問，會直接拒絕（`acceptEdits` 下員工連 `bash check.sh` 這類跑測試的指令都被拒）。無人值守用 `auto`。
 - `dkbo-worker` 定義檔掛 `hooks/dk-guard`（PreToolUse Bash）。資料夾已信任才會跑；沒信任時靜靜不跑。
 - 擋下的指令記進任務的 `guard.log`，帶員工名；查不到名字記 `agent_id`。
 - 多窗格員工擋的那些（推送、`reset --hard` 等）子代理一樣擋。
@@ -101,8 +102,9 @@ dev 的最後一句結果也會帶這個提醒。
   - `dk-pending` 擋 `answer`／`grant`／`drop`；`dk-kind up`／`down`、`dk-title set`／`auto` 擋，查詢照常。
   - `dk-boss` 只准 `status`、`pending`；`dk-ws` 只准不帶參數、`list`、`check`。
   - `dk-msg` 沒在同一條指令給 `DK_AGENT` 也擋。
-  - 其他照常，例如 `dk-resume`、`dk-process`、`dk-review-pack`。
-- **殘留風險**：資料夾沒信任時 hook 不跑，上面這層就不在，子代理下得了這些指令。派工前先確認資料夾已信任。
+  - `dk-resume` 只准不帶名字。帶名字會改掉領導的任務綁定，所以擋；guard 沒跑時，帶著派工檔那段 `DK_*` 跑，腳本自己也只看不綁、stderr 印一句。
+  - 其他照常，例如 `dk-process`、`dk-review-pack`。
+- **殘留風險**：資料夾沒信任時 hook 不跑，上面這層就不在，子代理下得了這些指令（`dk-resume` 還有腳本自己那一層）。派工前先確認資料夾已信任。
 - guard 不是安全邊界。已知擋不到：`$( … )` 與子殼 `( … )`、`. <路徑>`、變數當指令、`bash -o pipefail <路徑>` 等；清單寫在 `hooks/dk-guard` 檔頭。
 
 ## 換 session 或 /clear
@@ -110,7 +112,8 @@ dev 的最後一句結果也會帶這個提醒。
 - 換成新的 session 就續不了，回 `No transcript found for agent ID`。
 - `/clear` 之後官方文件沒寫，一律當成續不了。
 - 做法：先 `dk-resume <短名>` 把任務綁回目前的 session，再 `dk-spawn <角色> <別名> --resume` 重派。它從 state 續作。
-- 同一個 session 裡重派（`--resume`、`--handoff`），**先停掉舊的子代理**再派（`dk-spawn` 與 `dk-wave-close --agent`／`--force` 會印要停的 id，用 `TaskStop`；沒記到 id 就只提醒先停），確認停了才派。`TaskStop` 停子代理這一步未實測。不停的話，兩位用同一個身分寫同一份 state。
+- 換了 session 還沒 `dk-resume` 就跑 `dk-wave-close` 這類指令，不在 herdr 裡的話會看到 `not running inside herdr`。這不是要你裝 herdr，先 `dk-resume <短名>`。
+- 同一個 session 裡重派（`--resume`、`--handoff`），**先停掉舊的子代理**再派（`dk-spawn` 與 `dk-wave-close --agent`／`--force` 會印要停的 id，用 `TaskStop`；沒記到 id 就只提醒先停），確認停了才派。不停的話，兩位用同一個身分寫同一份 state。
 - 領導對話壓縮不影響子代理的紀錄。
 
 ## 沒有的東西

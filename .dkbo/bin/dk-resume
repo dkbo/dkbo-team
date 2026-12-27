@@ -2,11 +2,16 @@
 # dk-resume [<task-folder|short>] — print a ≤150-line recovery pack for the leader.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/workers.sh"
+look=0
 if [ -n "${1:-}" ]; then
   t="$1"; [ -d "$DK_ROOT/tasks/$t" ] || t=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true); t="${t##*/}"
   [ -n "$t" ] && [ -d "$DK_ROOT/tasks/$t" ] || dk_die "no task '$1'"
   # 已結案（dk-task-close 的每條結案路徑都刪 .panes）只看不寫：綁定、守望、任何檔都不動
-  if [ ! -f "$DK_ROOT/tasks/$t/.panes" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"
+  # 子代理與領導共用 session（在 herdr 裡共用 pane），帶名字綁到的是領導的鍵：只看。資料夾沒信任時 guard 不跑，這裡自己擋
+  if [ -n "${DK_AGENT:-}" ] && [ -n "${DK_TASK_DIR:-}" ] && dk_subagents; then
+    look=1; echo "dk-resume: 你是子代理 $DK_AGENT，只看不改綁定" >&2
+  fi
+  if [ "$look" = 1 ] || [ ! -f "$DK_ROOT/tasks/$t/.panes" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"
   else
     if ! DK_TASK_DIR="$DK_ROOT/tasks/$t" dk_subagents; then : "${HERDR_PANE_ID:?}"; fi
     mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/$(dk_session_key)"
@@ -15,7 +20,8 @@ fi
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 # once, before render: render may run up to four times to fit the 150-line budget
 subagents=0; if dk_subagents; then subagents=1; fi
-if [ -f "$dir/.panes" ] && [ "$subagents" = 1 ]; then watch="watch: 子代理模式不用守望"
+if [ -f "$dir/.panes" ] && [ "$look" = 1 ]; then watch="watch: 子代理只看不起守望"
+elif [ -f "$dir/.panes" ] && [ "$subagents" = 1 ]; then watch="watch: 子代理模式不用守望"
 elif [ -f "$dir/.panes" ]; then watch=$("$DK_ROOT/bin/dk-watch" --ensure 2>/dev/null || echo "watch: unknown")
 else watch="watch: 已結案"; fi
 # 時間也只算一次：render 重跑四次的話，每次重算會讓同一份輸出裡的兩段數字對不起來。

@@ -417,3 +417,13 @@ E1="export DK_ROOT='/p/.dkbo' DK_TASK_DIR='/p/t' DK_AGENT='login-backend' DK_ISO
   have=$(awk '{print $2}' <<< "$rules" | sort); want=$(cd "$REPO_ROOT/.dkbo/bin" && printf '%s\n' dk-* | sort)
   [ "$have" = "$want" ] || { echo "分類表（<）與 bin/（>）不一致，新腳本要在 hooks/dk-guard 的 SUB_RULES 分類："; diff <(echo "$have") <(echo "$want"); false; }
 }
+@test "subworker review: 子代理帶名字的 dk-resume 擋下（會改掉領導的綁定）；不帶名字照常" {
+  sub_guard cc-sess-a; local c
+  for c in 'dk-resume other' '/p/.dkbo/bin/dk-resume login' 'bash /p/.dkbo/bin/dk-resume other' "$E1"$'\n''"$DK_ROOT/bin/dk-resume" other' 'dk-resume 2>/dev/null other'; do
+    run gs "$c"; [ "$status" -eq 2 ] || { echo "沒擋：$c"; false; }; [ "${#lines[@]}" -eq 1 ]
+    allows "$c"; run gs "$c" ''; [ "$status" -eq 0 ]
+  done
+  for c in dk-resume 'dk-resume | head -50' 'dk-resume 2>&1' "$E1"$'\n''"$DK_ROOT/bin/dk-resume"'; do
+    run gs "$c"; [ "$status" -eq 0 ] || { echo "誤擋：$c"; echo "$output"; false; }
+  done
+}
