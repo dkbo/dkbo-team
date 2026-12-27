@@ -35,6 +35,8 @@ dk__first_prompt_sub() { # 參數同 dk_first_prompt
   local msg="$DK_ROOT/bin/dk-msg --as $1 --task $3 leader" cwd="${13:-${12:-$DK_PROJECT_ROOT}}" again="" work="" wait_for="" repo=""
   if [ -n "${9:-}" ]; then again="你是接手的員工（換人原因：${9}）。上一位修過一次沒成功：先讀 $4 與 $7，看它試過什麼、排除了什麼，再讀 $DK_ROOT/methods/debugging.md，然後自己重新判斷根因，不要照著它的路再走一次。"
   elif [ "${5:-0}" = 1 ]; then again="你是重新啟動的員工：先讀 $4，從 state 檔續作，不要重做已完成的項目。"; fi
+  # 退回或補派送出之後才發現續不到而重派的：那幾則只在 messages.log，state 還是上一輪的 done
+  [ -z "$again" ] || again="${again}再看 $3/messages.log：你（$1）最後一次 [DONE] 或 [FIXED] 之後，寄給你（-> $1）的每一則 [TASK]、[BUG] 都還沒做完，先逐則做完（只問過 [QUESTION] 不算回過），不要因為 state 是 done 就直接交件。"
   if [ "$2" = reviewer ]; then work="你只讀：除了自己的 state 檔與報告檔，不改任何檔、不跑會寫入的指令。"
   else
     work="只能修改 brief 檔案所有權劃給你的檔案。"

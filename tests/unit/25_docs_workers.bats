@@ -86,6 +86,20 @@ LIST
   has "$sec" 'hooks/dk-session' 'herdr 沒啟動' 'install.sh' '只警告'
 }
 
+@test "workers AC11: SUBAGENTS.md 寫一個 session 一個任務、叫不醒領導的通知、送不到雜務員工" {
+  sec=$(section "$DOC" '## 限制')
+  has "$(grep -F '一個 session 一次只帶一個任務' <<< "$sec")" 'dk-resume <短名>' '記到'
+  has "$(grep -F '叫不醒領導' <<< "$sec")" 'dk-pending' 'dk-ship' 'CI' '審查' 'messages.log' 'undelivered' '未處理訊息'
+  has "$(grep -F '桌面通知仍走 herdr' <<< "$sec")" 'PR 可以合併' '沒有桌面通知' '只進 `dk-pending`'
+  has "$(grep -F '雜務員工' <<< "$sec")" 'dk-msg' '送不到' 'pane'
+  has "$(grep -F '等於停住' <<< "$sec")" '不帶 `--kind`' '只警告'
+}
+
+@test "workers AC11: SUBAGENTS.md 清對話節：已交件看最後一次派出或指派之後，重派的人先看 messages.log" {
+  sec=$(section "$DOC" '## 清對話')
+  has "$sec" '最後一次派出或指派之後有他的 `[DONE]` 或 `[FIXED]`' '最後一次 `[DONE]` 或 `[FIXED]` 之後' '每一則 `[TASK]`、`[BUG]` 都還沒做完' '`[QUESTION]` 不算回過' '不用再送一次'
+}
+
 @test "workers AC11: SUBAGENTS.md 寫明結波停不了子代理，--force 之前先 TaskStop" {
   sec=$(section "$DOC" '## 結波')
   has "$sec" '停不了' '`--force` 之前，先用 TaskStop' 'commit' '冒充' '同名' '蓋掉' '還沒交件' '--agent-id'

@@ -34,6 +34,7 @@ else
   else
     [ "$DK_LEADER_KIND" = claude ] || dk_die "子代理模式只支援 Claude，但 DK_LEADER_KIND 是 $DK_LEADER_KIND；改成 claude，或用 --workers panes"
     dk_bind_key >/dev/null || dk_die "子代理模式要在 Claude Code 的 session 裡跑（沒有 CLAUDE_CODE_SESSION_ID，任務沒有東西可以綁）"
+    [ -n "$(dk_session_mark)" ] || echo "dk-task-new: WARN 沒有 CLAUDE_CODE_SESSION_ID：這個 session 可能不是 Claude Code，開不了子代理" >&2
     . "$DK_ROOT/lib/frontmatter.sh"
     for k in $DK_REVIEW_KINDS; do
       [ "$k" = claude ] || echo "dk-task-new: WARN DK_REVIEW_KINDS 有 $k：子代理模式只支援 claude，派審查時要帶 --kinds claude" >&2
@@ -292,6 +293,7 @@ echo "$(dk_now) workers $workers" >> "$dir/process.md"
 if [ -f "$from" ]; then cp "$from" "$dir/request.md"      # --from 指向真的檔案：逐字複製，不是塞路徑
 else dk_render "$DK_ROOT/templates/request.md" "${vars[@]}" > "$dir/request.md"; fi
 : > "$dir/messages.log"
+dk_bind_note "$name"
 mkdir -p "$DK_ROOT/.sessions"; echo "$name" > "$DK_ROOT/.sessions/${bind:?}"
 
 if [ "$workers" = panes ]; then

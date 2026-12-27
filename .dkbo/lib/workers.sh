@@ -24,3 +24,20 @@ dk_bind_key() { # → .sessions/ 底下的綁定檔名：herdr pane 優先，否
   s=$(dk_session_mark); [ -n "$s" ] || return 1
   echo "cc-$s"
 }
+dk_bind_note() { # 任務資料夾名 — 覆寫 .sessions/<鍵> 之前叫：原本綁的是別的、還沒結案的任務就提醒一句
+  # 子代理的領導一直是同一個 session，默默換掉綁定，之後的 dk-process 會記到別的任務。兩邊都是多窗格就不出聲
+  local key old=""
+  key=$(dk_bind_key) || return 0
+  [ -f "$DK_ROOT/.sessions/$key" ] || return 0
+  old=$(cat "$DK_ROOT/.sessions/$key")
+  [ -n "$old" ] && [ "$old" != "$1" ] && [ -f "$DK_ROOT/tasks/$old/.panes" ] || return 0   # 沒有 .panes＝已結案
+  dk_sub_mode "$DK_ROOT/tasks/$old" || dk_sub_mode "$DK_ROOT/tasks/$1" || return 0
+  old="${old#????-??-??-}"
+  echo "dk: 這個 session 原本在跑 $old，現在換成 ${1#????-??-??-}；回去先 dk-resume $old" >&2
+}
+dk_sub_tell_leader() { # 任務目錄 內文 — 腳本要通知子代理任務的領導：沒有 pane 可送，dk-msg 又只收 --as，
+  # 所以照 dk-msg 送不到時的格式落盤，dk-resume 的「未處理訊息」看得到
+  local l="${1##*/}"; l="leader-${l#????-??-??-}"
+  echo "$(dk_now) $l -> $l [UNDELIVERED] [DECISION] $2" >> "$1/messages.log"
+  echo "$(dk_now) undelivered $l [DECISION]" >> "$1/process.md"
+}

@@ -315,3 +315,79 @@ j() { jq -r "$2" "$d/briefs/$1.agent.json"; }
   emp backend "[DONE] 沒有要改"; [ ! -e "$d/.blocked/login-backend.spawn" ]; [ ! -e "$d/.blocked/login-backend.redispatch" ]
   emp qa "[DONE] 驗過"; run dk-wave-close; [ "$status" -eq 0 ]; no_herdr
 }
+# ── 寄給領導但沒有人代送的通知（dk-pending 的答覆、dk-ship 的 CI 與審查）────────
+told() { grep -cE "^[^ ]+ leader-login -> leader-login \[UNDELIVERED\] \[DECISION\] $1" "$d/messages.log" || true; }
+undelivered() { grep -cE '^[^ ]+ undelivered leader-login \[DECISION\]$' "$d/process.md" || true; }
+unread() { dk-resume login 2>/dev/null | awk '/^## /{s=/未處理訊息/} s'; }
+@test "待決的答覆：herdr 內外都把整句寫進 messages.log、記 undelivered，並提醒去跟領導說" {
+  sub_mode; dk-pending add 選哪個 A B >/dev/null 2>&1; dk-pending add 再選一個 A B >/dev/null 2>&1
+  run dk-pending answer 1A; [ "$status" -eq 0 ]; [[ "$output" == *"子代理任務的領導收不到，請到領導的 session 說一聲"* ]] || { echo "$output"; false; }
+  [ "$(told '待決 1A 已回答，見 process.md$')" -eq 1 ]; [ "$(undelivered)" -eq 1 ]
+  export HERDR_ENV=1 HERDR_PANE_ID=wB:p1
+  run dk-pending answer 2B; [ "$status" -eq 0 ]; [[ "$output" == *"請到領導的 session 說一聲"* ]]
+  [ "$(told '待決 2B 已回答，見 process.md$')" -eq 1 ]; [ "$(undelivered)" -eq 2 ]
+  [[ "$(unread)" == *"待決 1A 已回答"*"待決 2B 已回答"* ]]; no_herdr
+}
+@test "多窗格的待決答覆不印子代理那句，照舊由 dk-msg 送" {
+  dk-pending add 選哪個 A B >/dev/null; run dk-pending answer 1A; [ "$status" -eq 0 ]; [[ "$output" != *子代理* ]]
+  for _ in $(seq 1 50); do if grep -q '\[DECISION\]' "$d/messages.log"; then break; fi; sleep 0.1; done
+  grep -qE ' leader-login -> leader-login \[DECISION\] 待決 1A 已回答' "$d/messages.log"; [ "$(undelivered)" -eq 0 ]
+}
+ship_red() { # 監看一次 PR #7，CI 是紅的；等監看下完結論（GitHub 與 gh 都是 tests/stub/cli 的替身）
+  local r="$DK_ROOT/.sessions/ship/refs/refs%2Fheads%2Fdk%2Flogin" p i=0
+  rm -f "$FAKE_GITHUB"/*.count "$r/conclusion"
+  env -u DK_NO_WATCH "$DK_ROOT/bin/dk-ship" pr-watch login --interval 0.2 >/dev/null
+  while [ "$i" -lt 200 ]; do
+    p=$(cat "$r/pid" 2>/dev/null || true)
+    if [ "$(cat "$r/conclusion" 2>/dev/null)" = red ]; then kill -0 "$p" 2>/dev/null || return 0; fi
+    sleep 0.1; i=$((i+1))
+  done
+  cat "$DK_ROOT/.sessions/ship.log" >&2; return 1
+}
+@test "dk-ship 的 CI 紅：herdr 內外都把整句寫進 messages.log、記 undelivered，並發桌面通知" {
+  export FAKE_GITHUB="$PROJECT/.gh" FAKE_GH_AUTH=1 FAKE_REMOTE="$PROJECT/.remote.git"; mkdir -p "$FAKE_GITHUB"
+  git init -q --bare "$FAKE_REMOTE"; git config "url.$FAKE_REMOTE.insteadOf" https://github.com/acme/shop.git
+  git config remote.origin.url https://github.com/acme/shop.git; git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+  echo v1 > app.txt; mkdir -p .dkbo/tasks; git add app.txt .dkbo/tasks/INDEX.md .dkbo/decisions.md; git commit -q -m base
+  git push -q -u origin main 2>/dev/null; git remote set-head origin main
+  h=$(git -C "$WORKTREE_PATH" rev-parse HEAD); git push -q origin dk/login 2>/dev/null; dk-process "ship pr 7 https://github.com/acme/shop/pull/7"
+  jq -n '{total_count: 1, workflow_runs: [{id: 1, name: "ci", status: "completed", conclusion: "failure", html_url: "https://github.com/acme/shop/actions/runs/1"}]}' > "$FAKE_GITHUB/runs.1.json"
+  jq -n --arg h "$h" '{data: {repository: {pullRequest: {number: 7, url: "https://github.com/acme/shop/pull/7", state: "OPEN", baseRefName: "main", headRefOid: $h,
+    reviewDecision: null, mergeCommit: null, reviews: {nodes: []}, reviewThreads: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}}}}}' > "$FAKE_GITHUB/pr.1.json"
+  sub_mode; export PATH="${PATH#"$PROJECT/.nobin:"}"      # 這裡換回假 herdr，才看得到桌面通知
+  ship_red; [ "$(told "PR #7 的 CI 紅了：dk-ship ci ${h:0:7}\$")" -eq 1 ]; [ "$(undelivered)" -eq 1 ]
+  export HERDR_ENV=1 HERDR_PANE_ID=wB:p1
+  ship_red; [ "$(told 'PR #7 的 CI 紅了')" -eq 2 ]; [ "$(undelivered)" -eq 2 ]
+  [ "$(grep -c '^notification show dkbo: PR #7 .*CI 紅了' "$HERDR_STUB_LOG")" -eq 2 ]
+  [[ "$(unread)" == *"PR #7 的 CI 紅了"* ]]
+  PATH="$PROJECT/.nobin:$PATH" ship_red; [ "$(told 'PR #7 的 CI 紅了')" -eq 3 ]   # herdr 叫不動也照記
+}
+@test "重派的提示先看 messages.log：上次交件之後每一則 [TASK]／[BUG] 都要做完，不因為 state 是 done 就交件" {
+  sub_mode; dk-wave-open 1 >/dev/null; spawn backend; [[ "$(j backend .prompt)" != *messages.log* ]]
+  for f in "--resume" "--handoff 修不好"; do
+    spawn backend $f; p=$(j backend .prompt)
+    [[ "$p" == *"$d/messages.log"*"最後一次 [DONE] 或 [FIXED] 之後"*"-> login-backend"*"每一則 [TASK]、[BUG] 都還沒做完"*"逐則做完"*"[QUESTION] 不算回過"*"不要因為 state 是 done 就直接交件"* ]] || { echo "$p"; false; }
+  done
+  no_herdr
+}
+@test "一位審查員都沒派成：子代理模式不叫人 check herdr，多窗格照舊" {
+  mkdir -p "$d/waves"; echo x > "$d/waves/1.diff"; echo 人要登入 > "$d/request.md"; dk-wave-open 1 >/dev/null
+  mv "$DK_ROOT/roles/reviewer.md" "$PROJECT/"
+  run dk-review --kinds claude; [ "$status" -ne 0 ]; [[ "$output" == *"check herdr, then retry dk-review or record"* ]]
+  sub_mode
+  for c in dk-review dk-brief-review; do
+    run $c --kinds claude; [ "$status" -ne 0 ]
+    [[ "$output" == *"no reviewer spawned"* && "$output" == *"$c"*"skipped: <理由>"* && "$output" != *"check herdr"* ]] || { echo "$output"; false; }
+  done
+  no_herdr
+}
+@test "多 repo 的子代理派工：在自己那個 repo 的 worktree 工作，所有權帶 <名>: 前綴" {
+  teardown_project; setup_project; setup_multirepo
+  d=$(fixture_task login 使用者登入); fixture_brief "$d"; t=$(basename "$d")
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |$#| backend | api:src/** | main:src/web/** |#; s#^| frontend-cart | src/web/\*\* |#| frontend-cart | main:src/web/** |#; s#^| qa | tests/\*\* |#| qa | main:tests/** |#' "$d/brief.md"
+  sub_mode; dk-wave-open 1 >/dev/null; wt="$PROJECT/.worktrees/login"
+  spawn backend; p=$(j backend .prompt)
+  [[ "$p" == *"工作目錄是 $wt/api。"*"「api」的 worktree"*"「api:」這樣的 <名>: 前綴"*"git -C $wt/api"* ]] || { echo "$p"; false; }
+  spawn qa; p=$(j qa .prompt); [[ "$p" == *"工作目錄是 $wt/main。"*"「main:」"* ]] || { echo "$p"; false; }
+  no_herdr
+}

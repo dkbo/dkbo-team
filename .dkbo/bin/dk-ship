@@ -791,6 +791,7 @@ watch_review() { # → verdict（ready／triage／waiting／ended）、why、ask
   done
 }
 tell_leader() { # 內文（只帶編號與指令）— 背景等領導閒下來再送，做法同 dk-pending 的 notify_leader
+  if dk_sub_mode "$td"; then dk_sub_tell_leader "$td" "$1"; notify "dkbo: PR #$pr" "$1" request; return 0; fi
   if [ "${HERDR_ENV:-}" != 1 ]; then echo "$(dk_now) undelivered leader-${td##*/????-??-??-} [DECISION]" >> "$td/process.md"; return 0; fi
   ( unset DK_MSG_BG DK_MSG_QUEUED DK_CHORE_FILE
     DK_TASK_DIR="$td" DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$DK_ROOT/bin/dk-msg" leader "[DECISION] $1" </dev/null >/dev/null 2>&1 3>&- 8>&- & )

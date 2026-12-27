@@ -149,7 +149,7 @@ if [ "$recheck" = 0 ]; then
   aliases=$(dk_review_aliases "$pool" "$use" brief-review)
   snapshot "$n"
   new=$(spawn_new "$use" "$aliases" "$n")
-  [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+  [ -n "$new" ] || dk_die "no reviewer spawned; $(dk_review_retry_hint dk-brief-review brief-review)"
   dk_process "brief-review round $n${members}$new"
   exit 0
 fi

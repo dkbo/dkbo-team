@@ -333,6 +333,59 @@ no_session_in_git() { git -C "$PROJECT" log --all -p | refute_grep 'sess-aaa\|se
   herdr_untouched
 }
 
+@test "dk-resume prints nothing odd on stderr for a member that was never registered" {
+  no_herdr; sub_run; echo "login-it sub:ag9 $(date +%s) dev 1 0" > "$d/.panes"
+  dk-resume login > "$PROJECT/out" 2> "$PROJECT/err"
+  grep -q 'login-it.*session 不同' "$PROJECT/out"
+  [ ! -s "$PROJECT/err" ] || { cat "$PROJECT/err"; false; }
+}
+
+# ── 一個 session 一次只帶一個任務 ────────────────────────────────────────────
+swapped() { grep -qF "這個 session 原本在跑 $1，現在換成 $2；回去先 dk-resume $1" "$PROJECT/err"; }
+no_swap() { refute_grep '這個 session 原本在跑' "$PROJECT/err"; }
+
+@test "rebinding the session away from an open subagent task says so in dk-task-new, dk-resume and dk-leader" {
+  no_herdr; gate1_task 2>"$PROJECT/err" >/dev/null; no_swap
+  c=$(dk-task-new cart 購物車 --workers subagents 2>"$PROJECT/err"); swapped login cart; [ -d "$c" ]
+  dk-resume login 2>"$PROJECT/err" >/dev/null; swapped cart login
+  dk-resume login 2>"$PROJECT/err" >/dev/null; no_swap          # 綁的就是它
+  dk-resume cart 2>/dev/null >/dev/null
+  dk-leader login --run 2>"$PROJECT/err" >/dev/null; swapped cart login
+  dk-leader login --run 2>"$PROJECT/err" >/dev/null; no_swap
+  dk-resume cart 2>/dev/null >/dev/null; rm "$c/.panes"         # 結案的任務不用回去
+  dk-resume login 2>"$PROJECT/err" >/dev/null; no_swap
+  herdr_untouched
+}
+
+@test "rebinding between panes tasks stays silent; one subagent side is enough to say so" {
+  export CLAUDE_CODE_SESSION_ID=sess-aaa
+  dk-task-new login 登入 >/dev/null 2>&1
+  dk-task-new cart 購物車 2>"$PROJECT/err" >/dev/null; no_swap
+  dk-resume login 2>"$PROJECT/err" >/dev/null; no_swap
+  dk-task-new pay 付款 --workers subagents 2>"$PROJECT/err" >/dev/null; swapped login pay
+  dk-resume cart 2>"$PROJECT/err" >/dev/null; swapped pay cart
+}
+
+@test "dk-task-new warns when a subagent task is made where no claude session can be seen" {
+  dk-task-new login 登入 --workers subagents 2>"$PROJECT/err" >/dev/null
+  grep -q 'WARN.*CLAUDE_CODE_SESSION_ID.*Claude Code' "$PROJECT/err"
+  dk-task-new cart 購物車 2>"$PROJECT/err" >/dev/null; refute_grep CLAUDE_CODE_SESSION_ID "$PROJECT/err"
+  CLAUDE_CODE_SESSION_ID=sess-aaa dk-task-new pay 付款 --workers subagents 2>"$PROJECT/err" >/dev/null
+  refute_grep CLAUDE_CODE_SESSION_ID "$PROJECT/err"
+}
+
+@test "dk-leader --run writes DK_BASE before DK_WORKTREE; a half-cut task asks to check the last run first" {
+  no_herdr; d=$(gate1_task)
+  # DK_WORKTREE 有值就當成切好了，所以它要最後寫；記下 dk_env_set 每次改哪個鍵
+  printf '#!/usr/bin/env bash\nfor a; do case "$a" in k=DK_BASE|k=DK_WORKTREE) echo "$a" >> "%s";; esac; done\nexec "%s" "$@"\n' \
+    "$PROJECT/keys" "$(type -P awk)" > "$PROJECT/trap/awk"; chmod +x "$PROJECT/trap/awk"
+  dk-leader login --run >/dev/null; rm "$PROJECT/trap/awk"; hash -r
+  [ "$(tr '\n' ' ' < "$PROJECT/keys")" = "k=DK_BASE k=DK_WORKTREE " ] || { cat "$PROJECT/keys"; false; }
+  sed -i 's/^DK_WORKTREE=.*/DK_WORKTREE=""/' "$d/.task.env"
+  run dk-leader login --run
+  [ "$status" -ne 0 ]; [[ "$output" == *"先確認"*"沒有在跑"*"再刪"*"專案主樹（--no-worktree）"*"主樹不要刪"*"只刪 .repos"* ]] || { echo "$output"; false; }
+}
+
 # ── install.sh ───────────────────────────────────────────────────────────────
 @test "install.sh warns and goes on without herdr, still refuses an old one" {
   t="$PROJECT/target"; mkdir -p "$t"; cp -r "$DK_ROOT" "$t/.dkbo"

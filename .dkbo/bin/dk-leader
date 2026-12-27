@@ -131,8 +131,8 @@ if [ "$run" = 1 ]; then
     fi
     materialized=1
     if [ "$sub" = 1 ]; then
-      # .repos 在但 DK_WORKTREE 是空的：上一次切到一半被中斷，worktree 可能不齊
-      [ -n "${DK_WORKTREE:-}" ] || dk_die "任務 $short 上一次 --run 切 worktree 時中斷（$dir/.repos 已在、DK_WORKTREE 是空的）；刪掉它列的 worktree、各 repo 的分支 dk/$short 與這個 .repos 再重跑"
+      # .repos 在但 DK_WORKTREE 是空的：上一次還在切（或在裝依賴），或切到一半被中斷、worktree 可能不齊
+      [ -n "${DK_WORKTREE:-}" ] || dk_die "任務 $short 上一次 --run 沒有做完（$dir/.repos 已在、DK_WORKTREE 是空的）。先確認它真的沒有在跑（裝依賴可能要好幾分鐘），還在跑就等它；確定中斷了再刪掉它列的 worktree、各 repo 的分支 dk/$short 與這個 .repos 再重跑；.repos 列的若是專案主樹（--no-worktree），主樹不要刪，只刪 .repos"
     elif [ "$(pane_agent_name "${DK_ROOT_PANE:-}")" = "leader-$short" ]; then
       echo "dk-leader: 任務 $short 已交棒（tab $DK_TASK_TAB 根 pane $DK_ROOT_PANE 上的 leader-$short）"
       close_plan_tab; exit 0
@@ -197,7 +197,7 @@ if [ "$run" = 1 ]; then
       wt_path=$(dk_repo_field "$dir" "$rname" wt); base_sha=$(dk_repo_field "$dir" "$rname" base)
     fi
     env_written=1
-    dk_env_set DK_WORKTREE "$wt_path"; dk_env_set DK_BASE "$base_sha"
+    dk_env_set DK_BASE "$base_sha"; dk_env_set DK_WORKTREE "$wt_path"   # DK_WORKTREE 最後寫：重跑時看它判斷上次切完了沒
     DK_WORKTREE="$wt_path"; DK_BASE="$base_sha"
     if [ "$sub" = 0 ]; then
       # 任務根 tab 只是一個「cwd 指向主樹、label 是給人看的標題」的容器：領導必須站在主樹（.dkbo/ 在
@@ -224,6 +224,7 @@ if [ "$run" = 1 ]; then
 
   if [ "$sub" = 1 ]; then   # 沒有新領導可以交，只記下「進了執行階段」；行首沿用，讀 process.md 的都認得
     bind=$(dk_bind_key) || dk_die "沒有 HERDR_PANE_ID 也沒有 CLAUDE_CODE_SESSION_ID，任務沒有東西可以綁"
+    dk_bind_note "$(basename "$dir")"
     mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$bind"
     if grep -Eq '^[^ ]+ handoff run-leader pane same-session$' "$dir/process.md"; then
       echo "dk-leader: 任務 $short 已交棒；同一個 session 接著照 run 篇跑波（worktree $DK_WORKTREE）"
