@@ -87,3 +87,23 @@ $ bats tests/unit/{61_light,11_chore,24_portability,37_shellcheck}.bats     （�
 - 有找不到記錄的輕量雜務時，沒有記錄檔的舊雜務也只能 `--abandon`（分不清就擋）。
 - 不帶 `--light` 的 `dk-chore` 照要求沒加鎖：它跟同角色的 `--light` 子代理雜務剛好同時起跑，仍可能撞名。
 - 沒有在 macOS 上實跑；檔案系統不支援硬連結的話，`ln` 會失敗，輕量指令會等到逾時後報錯。
+
+## 返工：reviewer-b Minor 1 在輕量這邊
+- 根因：`dk_light_stopped` 只看停下標記與「最後一次指派後有 `[DONE]`」，兩者都可能是上一件留下的。
+- 跟領導描述的差別：輕量的 `--fix` 在他還沒交上一件時本來就拒絕送出，那條路走不到。走得到的是「交過 `[DONE]`、但人還沒停」時又被 `--fix`：他再補一則 `[DONE]` 才停，就被當成這一次交了。審的人被叫去複看時同理。
+- 修法：子代理模式續傳訊時，沒有停下標記就在執行記錄記 `wmix=1`／`rmix=1`；之後 `dk_light_stopped` 一律印要停的 id，直到 `--handoff` 換人（清掉）或帶 `--stopped`。多窗格是等他閒下來才算起點，沒有這個空窗。
+- 影響：hook 沒跑起來、一直沒有標記時，續用過的人收尾都要 `--stopped`；沒有標記本來就要，沒有變嚴。
+- `dk_light_gate` 沒改。空窗裡的 `[DONE]` 確實可能讓它（與 `--review`）以為交件了，但不會合併到沒審的東西：合併的 commit 必須等於審過的 `rsha`，他之後再 commit 就對不上；已追蹤檔有沒 commit 的改動會被 `require_clean` 擋；測試前後都再核對。加上這次的記號，收尾還會先要求停人。最多是白審一輪。
+- 還剩：領導不經 `dk-chore`、直接用 `SendMessage` 傳話，腳本看不到，不會有記號。
+### 紅
+```
+$ bats -f 'Minor 1' tests/unit/61_light.bats     （修之前）
+not ok 2 Minor 1: 指派當下還沒停的人，之後的 [DONE] 分不出是哪一件的 → …
+# 不該成功：merged 0d7141a（輕量，必改 1→0）
+```
+### 綠
+```
+$ bats tests/unit/61_light.bats
+1..41（ok 41、not ok 0，exit 0）
+```
+shellcheck 對 4 支 bin 與 `lib/light.sh` 零警告；其他測試檔這次沒重跑。子代理走完整條那條測試補了「交件後留下停下標記」，照真實順序走。

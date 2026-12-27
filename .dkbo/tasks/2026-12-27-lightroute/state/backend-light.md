@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: 波 1 審查退回六項修好，等複看
+current: 審查退回與 Minor 1 的輕量那半都修好，等複看
 touched:
   - .dkbo/bin/dk-chore
   - .dkbo/bin/dk-chore-close
@@ -15,4 +15,4 @@ touched:
   - tests/unit/61_light.bats
 todo: []
 report: state/backend-light.report.md
-notes: 61 共 40 條；鎖與暫存檔在 .sessions/light/；09_watch 有 2 條起點就紅（見報告）
+notes: 61 共 41 條；鎖與暫存檔在 .sessions/light/；09_watch 有 2 條起點就紅（見報告）
