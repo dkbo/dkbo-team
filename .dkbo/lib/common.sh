@@ -176,7 +176,9 @@ dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同
 }
 dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
-  DK_LAYOUT="grid"; DK_WORKERS="panes"   # 員工怎麼跑，見 lib/workers.sh
+  DK_LAYOUT="grid"
+  # shellcheck disable=SC2034  # lib/workers.sh 的 dk_workers_default 讀它
+  DK_WORKERS="panes"   # 員工怎麼跑，見 lib/workers.sh
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
