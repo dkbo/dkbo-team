@@ -164,3 +164,5 @@
 2026-12-27T00:13 rework 2 none tests
 2026-12-27T00:13 note: 波 2 結波單線整套 2095 條，紅 6 條與裁定清單逐條相同
 2026-12-27T00:13 auto-declined: 波 1 測試紅過或沒有測試；波 2 測試紅過或沒有測試；有驗收項未達成
+2026-12-27T00:13 note: auto-declined 的「有驗收項未達成」為誤判（AC12 條文提到該標記），AC1–AC12 皆達成；停在關卡③等人
+2026-12-27T00:16 note: 規劃領導：自動結案退回後改走 PR 驗證 — 先把 dk/subworker 併進 claude/subagent-workers 開 PR，CI 全綠才結案；CI 紅就停下來等人
