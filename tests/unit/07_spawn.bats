@@ -332,9 +332,9 @@ hold_panes_lock() {
 }
 
 @test "--model 只換模型、effort 照檔位，並記進 process.md" {
-  run dk-spawn frontend cart --tier M --model opus; [ "$status" -eq 0 ]
-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort high ' "$HERDR_STUB_LOG"
-  grep -q 'spawn login-frontend-cart (claude M) override-model opus' "$d/process.md"
+  run dk-spawn frontend cart --tier M --model sonnet; [ "$status" -eq 0 ]
+  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model sonnet --effort low ' "$HERDR_STUB_LOG"
+  grep -q 'spawn login-frontend-cart (claude M) override-model sonnet' "$d/process.md"
 }
 
 @test "--model 遇到該 kind 沒有的模型就死，不碰 herdr；不帶值也死" {
@@ -412,14 +412,14 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 @test "tierstats AC1: 預設檔位記 model 行，緊接在 spawn 行之後；stdout 不變、沒開波寫 -" {
   run dk-spawn backend; [ "$status" -eq 0 ]
   [ "$output" = "login-backend wC:p2" ]
-  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/high" ]
-  [ "$(grep -A1 ' spawn login-backend (claude M)$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-backend dev claude M sonnet/high" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M opus/low" ]
+  [ "$(grep -A1 ' spawn login-backend (claude M)$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-backend dev claude M opus/low" ]
 }
 
 @test "tierstats AC1: 開著波時記波號" {
   fixture_brief "$d"; dk-wave-open 1 >/dev/null
   dk-spawn backend >/dev/null
-  [ "$(model_lines)" = "model 1 login-backend dev claude M sonnet/high" ]
+  [ "$(model_lines)" = "model 1 login-backend dev claude M opus/low" ]
 }
 
 @test "tierstats AC1: reviewer 與 qa 也記，group 取角色檔" {
@@ -433,13 +433,13 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 }
 
 @test "tierstats AC1: --model 單獨覆寫記實際值" {
-  dk-spawn backend --model opus >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M opus/high" ]
+  dk-spawn backend --model sonnet >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/low" ]
 }
 
 @test "tierstats AC1: --effort 單獨覆寫記實際值" {
-  dk-spawn backend --effort low >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/low" ]
+  dk-spawn backend --effort high >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M opus/high" ]
 }
 
 @test "tierstats AC1: --model 與 --effort 同時覆寫" {
@@ -449,7 +449,7 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 
 @test "tierstats AC1: --resume 行尾加 resume" {
   dk-spawn backend --resume >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/high resume" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M opus/low resume" ]
 }
 
 @test "tierstats AC1: --handoff 行尾只加 handoff，不再加 resume" {
