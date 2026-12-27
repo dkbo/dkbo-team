@@ -125,3 +125,26 @@ $ bats 61_light 11_chore 04_docs 25_docs_*（19 檔同時跑）
 61：42／42　11：103／103　04：10／10　25_docs 16 檔：全綠，0 紅
 ```
 shellcheck `dk-chore-close` 零警告。`.dkbo/README.md:263` 那句不是我的檔，沒有動。
+
+## 返工：最後一輪小修（reviewer-a r2 Minor 1、reviewer-b r2 Minor 1、2）
+領導破例讓我改 `lib/common.sh`、`62_subagents_gap.bats`、`SUBAGENTS.md`、changes 檔。
+- **舊雜務退步**。根因：清 `DK_TEST_CMD_*` 放在共用的 `dk_settings`，連不帶 `--light` 的收尾也清掉。`dk_settings` 還原成起點 b5071ca 的樣子；清的動作搬到 `lib/light.sh` 的 `dk_light_settings`，只有 `--light` 派工與輕量收尾用。
+- **寫記錄失敗**。根因：先做對外動作才拿鎖，失敗時沒有善後。新派的人記錄寫不進去就關掉剛開的 pane，說「沒有派成」；送不到又換不回記錄時照樣印「送不到」，並說記錄現在是已指派、要用 `--handoff`。
+- **SUBAGENTS.md**：「已結束的判準」補一段，說明「交件後還沒停就收到下一件」的窄空窗，要重派或關掉前自己先 `TaskStop`。沒有改程式。
+- **changes**：刪掉 `fix(chore)` 那條，「只認 `settings.env`」併進輕量路線；測試數 +88 改 +91（61 是 44、62 是 25）。README 等文件沒有提到那個改動，不用改回。
+- 測試改動：62 的 `--code --repo` 那條改成守舊行為（本機那條會跑，紅了 exit 7，綠了合併）；`dk_settings --project-tests` 那條改測 `dk_light_settings`，斷言不變；`--light` 不派那條沒動；新增輕量收尾時只剩本機那條就不合併。
+### 紅
+```
+$ bats -f '記錄寫不進去|換不回記錄|多 repo：|dk_light_settings' tests/unit/{61_light,62_subagents_gap}.bats     （修之前）
+not ok 1 審查員起來了但記錄寫不進去 …  not ok 2 送不到又換不回記錄 …
+not ok 4 多 repo：不帶 --light 的 --code --repo …  # DK_TEST_CMD_shared 是空的，沒有測試就合併
+not ok 6 dk_light_settings …  # command not found
+```
+第 3、5 條（`--light` 不派、輕量收尾不合併）修之前就綠，用來守住不退步。
+### 綠
+```
+$ bats 61 62 11 33 49 52 25_docs_*（同時跑）
+62：25／25　11：103／103　33：25／25　49：33／33　52：6／6　25_docs 16 檔全綠（其中 9 條 skip）
+61：第一次 43／44，紅的是新測試自己比太嚴（連本來就會先記的 `outside=` 也比）；改斷言後重跑 44／44
+```
+`dk-chore`、`dk-chore-close` 與 `lib/*.sh` shellcheck 零警告。
