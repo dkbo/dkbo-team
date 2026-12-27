@@ -63,3 +63,7 @@
 2026-12-27T15:18 ruling: 採納 reviewer-b 的 3 條必改與 4 條 Minor — 都能重現而且修法小 — 若錯多一輪修正
 2026-12-27T15:29 dev-done wave 1 (3: backend-light, backend-subs, backend-misc)
 2026-12-27T15:29 ruling: 不補「INDEX 被還原＋記錄檔不見＋雜務檔也沒有輕量行」三件同時發生的情況 — 三處紀錄都沒了就無從分辨舊雜務，再補會改到舊雜務行為 — 若錯會有一件沒審的雜務被舊路徑合併；列進遺留
+2026-12-27T15:36 rework 1 backend-subs important
+2026-12-27T15:36 rework 1 backend-light minor
+2026-12-27T15:36 rework 1 backend-misc minor
+2026-12-27T15:36 ruling: 採納 reviewer-a 必改 1，在 dk_settings --project-tests 清掉 DK_TEST_CMD_* 再載 — 不帶 --light 的 --code --repo 也因此補上同一個原本就有的洞，符合既有註解寫的原意 — 若錯：只把多 repo 測試指令寫在本機設定的專案，雜務收尾會變成要寫進專案設定

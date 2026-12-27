@@ -24,3 +24,7 @@
 2026-12-27T15:29 dk-msg -> leader-lightroute [DONE] wave 1 dev 全員完成（3 位：backend-light, backend-subs, backend-misc）→ dk-review-pack 1
 2026-12-27T15:29 leader-lightroute -> lightroute-backend-light [TASK] dk_light_stopped 有同 Minor 1 的空窗，補上
 2026-12-27T15:35 lightroute-backend-light -> leader-lightroute [FIXED] 61 共 41 條全綠、shellcheck 零警告。根因：交過 [DONE] 但還沒停就被 --fix／複看，補的 [DONE] 被當成這一次的。改記 wmix／rmix，當他還在跑，直到換人或 --stopped。dk_light_gate 不用改，理由見報告
+2026-12-27T15:36 lightroute-reviewer-a -> leader-lightroute [DONE] review 波 1: Important 1 條，見 report（多 repo 時本機的測試指令被當成專案設定，AC1b 不成立；審的是 15:10 快照，之後的改動沒審）
+2026-12-27T15:36 leader-lightroute -> lightroute-backend-subs [TASK] 波 1 審查退回：reviewer-a
+2026-12-27T15:36 leader-lightroute -> lightroute-backend-light [TASK] 波 1 審查退回：reviewer-a
+2026-12-27T15:36 leader-lightroute -> lightroute-backend-misc [TASK] 波 1 審查退回：reviewer-a
