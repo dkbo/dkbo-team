@@ -7,14 +7,15 @@
 
 任務流程是同一套：brief、關卡①、波、審查、結波四道閘、結案。這一篇只寫不一樣的地方。
 
-查證版本：下面講到 Claude Code 行為的部分，2026-12-26 查官方文件並用 2.1.358 實測。官方文件：<https://code.claude.com/docs/en/sub-agents>、<https://code.claude.com/docs/en/hooks>、<https://code.claude.com/docs/en/permission-modes>。整套流程的端到端實跑：2026-12-26 用 2.1.358 跑成。範圍只有單波、一位 dev、沒有 qa 員工，所以 dev 交齊後續傳訊叫 qa 那一步沒在整套實跑裡走到。
+查證版本：下面講到 Claude Code 行為的部分，2026-12-26 查官方文件並用 2.1.358 實測。官方文件：<https://code.claude.com/docs/en/sub-agents>、<https://code.claude.com/docs/en/hooks>、<https://code.claude.com/docs/en/permission-modes>。整套流程的端到端實跑：2026-12-26 用 2.1.358 跑成。範圍只有單波、一位 dev、沒有 qa 員工，所以 dev 交齊後續傳訊叫 qa 那一步沒在整套實跑裡走到。「停下標記」用到的 hook 欄位另在 2026-12-27 查官方文件（本機 2.1.358），見「已結束的判準」。
 
 ## 選擇
 - 專案預設：`settings.env` 的 `DK_WORKERS="panes"` 或 `"subagents"`。沒有這個鍵＝`panes`。
 - 單一任務改：`dk-task-new <短名> "<顯示名>" --workers panes|subagents`，蓋過專案預設。
 - 開任務就凍結：寫進 `.task.env` 的 `DK_TASK_WORKERS`，process 記 `workers <值>`。之後改 `settings.env` 不影響它。舊任務沒有這個鍵＝`panes`。
 - 值不合法：exit 1，不留任務資料夾。
-- 佇列任務（`dk-queue`，含 BOSS 派的）固定多窗格。專案預設是 `subagents` 時仍用 `panes`、印一行說明；明寫 `--workers subagents` 則 exit 1。雜務也固定多窗格。
+- 佇列任務（`dk-queue`，含 BOSS 派的）固定多窗格。專案預設是 `subagents` 時仍用 `panes`、印一行說明；明寫 `--workers subagents` 則 exit 1。
+- 雜務固定多窗格，輕量雜務（`dk-chore … --light`）除外：它照 `DK_WORKERS`，或用 `--workers` 指定，見「輕量雜務」。
 
 ## 需求
 - 只支援 Claude：角色的 kind 要是 `claude`。
@@ -22,7 +23,7 @@
 - 有 `.claude/agents/dkbo-worker.md`：跑 `.dkbo/install.sh` 產生。它是 symlink，已列進 `.gitignore`，新 clone 要重跑一次。
 - 資料夾要先信任。guard 掛在定義檔的 hook 上，沒信任時 hook 靜靜不跑。
 - 前三項有缺，`dk-task-new` 就 exit 1 並說怎麼補。資料夾信任它不查。
-- herdr 不用裝。`install.sh` 沒看到 herdr 只警告（多窗格、佇列、BOSS、雜務用不了）。
+- herdr 不用裝。`install.sh` 沒看到 herdr 只警告（多窗格、佇列、BOSS、一般雜務用不了）。
 
 非 claude 的 kind 一律擋下：
 - `dk-spawn`：角色檔的 kind 不是 claude，又沒帶 `--kind claude` → exit 1。兩條出路：明寫 `--kind claude`，或另開 `--workers panes` 的任務。明寫 `--kind codex` 也 exit 1。
@@ -57,6 +58,11 @@
 
 `--tier`、`--kind`、`--model`、`--effort`、`--isolated`、`--resume`、`--handoff`、`--report` 照樣有效。
 
+審查也能指定：`dk-review` 與 `dk-brief-review` 都收 `--model M`、`--effort E`（兩種模式都收），process 的 `model` 行記指定值。
+- 對名單裡每個 kind 都要合法，有一個不合法就一位都不派。
+- 整枝評議沒給 `--effort` 仍是 high。
+- `dk-brief-review --recheck` 續看同一位時換不了模型：印警告，只用在替補。
+
 ### 模型與 effort
 - Agent 工具的 `model` 只收別名：`opus`、`sonnet`、`haiku`、`fable`。
 - 每次指定的 `model` 高於定義檔與 `CLAUDE_CODE_SUBAGENT_MODEL`。
@@ -85,11 +91,49 @@
 dev 的最後一句結果也會帶這個提醒。
 
 ## 波與審查
-- `dk-wave-close` 四道閘照舊。`--agent` 只移除名單，腳本停不了子代理：照它印的用 `TaskStop` 自己停掉那位（2026-12-26 用 2.1.358 實測可停：`TaskStop` 收 agentId，執行中的 Bash 也一起停）。
+- `dk-wave-close` 四道閘照舊。`--agent` 只移除名單，腳本停不了子代理：照它印的用 `TaskStop` 自己停掉那位；確定已結束的不印、不用停（判準見下一節）（2026-12-26 用 2.1.358 實測可停：`TaskStop` 收 agentId，執行中的 Bash 也一起停）。
 - 起點就紅的測試：員工照常 `status: done` 並在 report 註明，不要停在 blocked；由領導跑 `dk-known-red add` 登記後結波，做法與多窗格一樣（見 `README.md` 的「已知的紅測試」）。
 - `dk-wave-open` 會記下主樹的 `git status` 與 HEAD（多 repo 時每個 repo 各一份）。`dk-wave-close` 列出之後多出來或內容變了的檔（記 `main-drift N: …`），以及新 commit 動到的檔（記 `main-commits N: …`），並警告；`.dkbo/tasks/`、`.dkbo/.sessions/` 不算。子代理沒被關在 worktree 裡，看到警告要查是誰改的。
 - `dk-brief-review --recheck`：人還在名單上就印續傳訊內容，不在就派替補。
 - `dk-watch` 印「子代理模式不用守望」、exit 0，不起背景行程。
+
+## 已結束的判準
+腳本看不到子代理還在不在跑，所以要有正面證據。下面兩項都成立才算已結束，`dk-wave-close --agent`／`--force` 與 `dk-spawn --resume`／`--handoff` 就不叫你先 `TaskStop`：
+
+1. **停著**：`.dkbo/.sessions/subagents/<agentId>` 有標記。員工定義檔掛的 `hooks/dk-subagent-mark` 在他停下時寫，之後他再用任何工具就清掉。
+2. **這一輪已交件**：state 是這一輪寫的 `status: done`，而且你最後一次用 `dk-msg` 傳話給他之後，他回過 `[DONE]` 或 `[FIXED]`。他還沒交件時你就又傳話（含回答他的問題），之後的 `[DONE]` 分不出是哪一件的，這一位就一直當還在跑，重派才重新算。
+
+任一項查不出就照舊叫你先停：沒記 agent-id、id 是重派前那位的、hook 沒跑（例如資料夾沒信任）、沒有 `jq`、標記壞掉、停下後你又傳話、還有背景工作。
+
+已知還有一個很窄的空窗：他回了 `[DONE]` 但還沒停，你就送下一件，他又補一則 `[DONE]` 才停。這時從你的 `SendMessage` 叫醒他，到他第一次用工具之前，會被當成已結束。所以剛送過下一件就要重派或關掉他時，自己先 `TaskStop`。輕量雜務（`dk-chore`）會記下這種情況，照樣要求先停。
+
+官方文件（2026-12-27 查）寫的與限制：
+- 定義檔 frontmatter 的 `Stop` 會轉成 `SubagentStop`；輸入有 `agent_id`、`background_tasks`、`session_crons`。`PreToolUse` 在子代理裡也帶 `agent_id`。
+- `background_tasks` 與 `session_crons` 是整個 session 的，分不出是誰開的。所以除了子代理之外，只要有任何背景指令、監看或排程（包括你自己開的），就不留標記，你要照舊先停。這是寧可多停一次。
+- 不經 `dk-msg`、直接用 `SendMessage` 續傳時，在他第一次用工具之前看不出又開工了。續傳一律先跑 `dk-msg`。
+- 用 `claude -p --agent dkbo-worker` 派的人是主 session，hook 輸入沒有 `agent_id`，不會有標記，一律照舊先停。
+- 改過定義檔要開新 session 才確定載入。
+- 定義檔要在 session 啟動前就在。2026-12-27 在雲端遇過：`.claude/agents` 是 session 啟動後才由 `install.sh` 建的，Agent 工具一直回 not found，重做連結、換一輪都沒用。把 `install.sh` 放進環境的 setup script，否則開新 session。
+- 已用真的 Agent 工具實測（2026-12-27，2.1.358，雲端容器；拋棄式專案，領導是 `claude -p`、auto 權限）：
+  - 跑著時，每次 `PreToolUse` 之後都沒有標記。
+  - 停下時觸發 `SubagentStop`，有留標記。輸入有 `agent_id`，`session_crons` 是 `[]`，`background_tasks` 只列出他自己（`type` 是 `subagent`、`status` 是 `running`）。
+  - `SendMessage` 續傳後，第一次用工具標記就清掉，再停下又留。
+  - 子代理收尾會自動呼叫 `SubagentHandback`，它也觸發 `PreToolUse`，不影響結果。
+  - 沒實測到：子代理自己開著背景指令就停下。這種情況只有 bats 測過，不留標記。
+
+## 超時提醒
+沒有守望，所以改成你跑指令時順便看：你在子代理任務裡跑會載入任務的 `dk-*`（`dk-msg`、`dk-spawn`、`dk-review`、`dk-wave-close`、`dk-resume` 等；`dk-process` 平常不算）時，超過門檻還沒交件的人各印一行到 stderr。
+- reviewer 用 `DK_REVIEW_TIMEOUT_MIN`，其他人（含 qa）用 `DK_WAVE_TIMEOUT_MIN`；設 0 就關掉那一種。
+- 從最後一次指派（派出，或 `dk-msg` 的 `[TASK]`／`[BUG]`）算起。
+- 一次指令只印一次，不影響 stdout 與 exit code。員工自己跑的不印；顧問（如 pm）與沒被指派的待命成員不算。
+- 只提醒，不熔斷、不換人。你沒跑指令就不會提醒。
+
+## 輕量雜務
+`dk-chore <角色> "<交代>" --light --files "…"` 是「1 位做、1 位審、測試綠才合併」，可以用子代理（`--workers subagents`，或專案的 `DK_WORKERS`），不用 herdr、只收 claude。與任務不同的地方：
+- 照印出的參數叫 Agent 工具，派出後記 id：`dk-chore --agent-id <agent 或審查員名> <id>`（不是 `dk-process`）。審查員名是 `<agent>-rv`。
+- 送審 `dk-chore --review <agent>`、退修 `dk-chore --fix <agent> "<一句>"`，照印出的 `to` 與內文用 `SendMessage` 送。
+- 收尾 `dk-chore-close <agent>`（含 `--abandon`）與 `--handoff` 會動到工作目錄，所以人還沒確定停下就擋：印要 `TaskStop` 的 id、exit 1。停掉後帶 `--stopped` 重跑。
+- 你跑 `dk-chore`／`dk-chore-close` 時，超時的人同樣會提醒。
 
 ## 權限與 guard
 - 領導是 `auto`、`acceptEdits`、`bypassPermissions` 時，子代理跟著用。
@@ -114,12 +158,12 @@ dev 的最後一句結果也會帶這個提醒。
 - `/clear` 之後官方文件沒寫，一律當成續不了。
 - 做法：先 `dk-resume <短名>` 把任務綁回目前的 session，再 `dk-spawn <角色> <別名> --resume` 重派。它從 state 續作。
 - 換了 session 還沒 `dk-resume` 就跑 `dk-wave-close` 這類指令，不在 herdr 裡的話會看到 `not running inside herdr`。這不是要你裝 herdr，先 `dk-resume <短名>`。
-- 同一個 session 裡重派（`--resume`、`--handoff`），**先停掉舊的子代理**再派（`dk-spawn` 與 `dk-wave-close --agent`／`--force` 會印要停的 id，用 `TaskStop`；沒記到 id 就只提醒先停），確認停了才派。不停的話，兩位用同一個身分寫同一份 state。
+- 同一個 session 裡重派（`--resume`、`--handoff`），**先停掉舊的子代理**再派（`dk-spawn` 與 `dk-wave-close --agent`／`--force` 會印要停的 id，用 `TaskStop`；沒記到 id 就只提醒先停；沒印就是確定已結束，不用停），確認停了才派。不停的話，兩位用同一個身分寫同一份 state。
 - 領導對話壓縮不影響子代理的紀錄。
 
 ## 沒有的東西
-- 沒有守望：逾時、卡審批、額度不會自動通知，也不會自動熔斷、不會自動換 kind。額度用完要自己看、自己處理。
+- 沒有守望：卡審批、額度不會自動通知；逾時只在你跑 `dk-*` 時提醒（見「超時提醒」）。也不會自動熔斷、不會自動換 kind。額度用完要自己看、自己處理。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」，也沒有對話太長的提醒。
 - 沒有 pane 可看，沒有 tab、版面、桌面通知。
 - 員工之間不能直接傳訊。
-- 佇列、BOSS、雜務固定多窗格。`/dkbo-verify` 也要 herdr。
+- 佇列、BOSS、一般雜務固定多窗格；輕量雜務可以用子代理。`/dkbo-verify` 也要 herdr。

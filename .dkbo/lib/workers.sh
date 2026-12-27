@@ -14,8 +14,62 @@ dk_agent_id_stale() { # AGENT → 0＝最後一條 agent-id 之後又 spawn 過�
   awk -v a="$1" '$2 == "agent-id" && $3 == a { i = NR } $2 == "spawn" && $3 == a { s = NR } END { exit !(i && s > i) }' \
     "$(dk_task_dir)/process.md" 2>/dev/null
 }
-dk_stop_old_note() { # AGENT CMD — 名單拿掉不等於人停了：腳本停不了子代理，提醒領導自己停（印到 stderr）
-  local id; id=$(dk_agent_id "$1")
+dk_sub_stopped() { # AGENT_ID → 0＝有正面證據它停著（hooks/dk-subagent-mark 留的標記）；查不出、標記壞掉一律非 0
+  local f l
+  [[ "${1:-}" =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+  f="$DK_ROOT/.sessions/subagents/$1"
+  [ -f "$f" ] || return 1
+  l=$(cat "$f" 2>/dev/null) || return 1
+  [[ "$l" =~ ^stopped\ ([A-Za-z0-9_-]+)\ [0-9]+$ ]] && [ "${BASH_REMATCH[1]}" = "$1" ]
+}
+dk_round_delivered() { # AGENT → 0＝這一輪寫了 status: done：不是派出或重新指派當下就在檔裡的那一份
+  local s="$DK_TASK_DIR/.blocked/$1.spawn"
+  round_done "$1" || return 1
+  [ ! -f "$s" ] || [ "$(cksum < "$DK_TASK_DIR/state/${1#"$DK_SHORT"-}.md")" != "$(cat "$s")" ]
+}
+dk_worker_ended() { # AGENT → 0＝確定已結束：停著，而且領導最後一次傳話之後他交過件。查不出就非 0
+  # 只看標記不夠：續傳訊之後、他第一次用工具之前，舊標記還在。
+  # 他還沒交件時領導就又傳話，之後的 [DONE] 分不出是哪一件的，話也可能還沒送到：這一任都當還在跑，重派才重新算。
+  local id from; id=$(dk_agent_id "$1")
+  [ -n "$id" ] || return 1
+  from=$(cat "$DK_TASK_DIR/.blocked/$1.since" 2>/dev/null) || from=0   # dk-spawn 記的：派他當下 messages.log 有幾行
+  [[ "$from" =~ ^[0-9]+$ ]] || return 1
+  if dk_agent_id_stale "$1"; then return 1; fi
+  dk_sub_stopped "$id" && dk_round_delivered "$1" || return 1
+  awk -v a="$1" -v l="$(dk_leader_name)" -v from="$from" 'NR <= from + 0 { next }
+    $2 == l && $3 == "->" && $4 == a { if (!ok) mixed = 1; ok = 0 }
+    $2 == a && $3 == "->" && $4 == l && ($5 == "[DONE]" || $5 == "[FIXED]") { ok = 1 }
+    END { exit !(ok && !mixed) }' "$DK_TASK_DIR/messages.log" 2>/dev/null
+}
+dk_overdue_line() { # AGENT 起算EPOCH 上限分鐘 → 超過就印一行到 stderr；上限 0 或數字不對不印，一律回 0
+  local now
+  [[ "${2:-}" =~ ^[0-9]+$ ]] && [[ "${3:-}" =~ ^[0-9]+$ ]] || return 0
+  now=$(date +%s)
+  if [ $((10#$3)) -gt 0 ] && [ $((now - 10#$2)) -gt $((10#$3 * 60)) ]; then
+    echo "dk: 超時提醒：$1 已經 $(( (now - 10#$2) / 60 )) 分鐘還沒交件（上限 $((10#$3)) 分鐘）。去看他在做什麼；卡住就先用 TaskStop 停掉再重派" >&2
+  fi
+  return 0
+}
+dk_overdue_report() { # 名單上超時還沒交件的子代理各印一行（common.sh 的 dk__overdue 在領導跑 dk-* 時叫）
+  local agent pane epoch group s max
+  [ -f "$DK_TASK_DIR/.panes" ] || return 0
+  dk_settings   # 門檻在設定裡；載任務時呼叫端多半還沒載。會蓋掉設定變數，所以只在子殼裡叫這支
+  while read -r agent pane epoch group _; do
+    [ "$pane" = subagent ] || continue
+    s="${agent#"$DK_SHORT"-}"
+    if dk_advisor "$s" || dk_round_delivered "$agent"; then continue; fi
+    # 待命的人閒著是在等 qa；真的被指派過才算
+    case "$(standby_list)" in *" $s "*) [ -f "$DK_TASK_DIR/.blocked/$agent.redispatch" ] || continue;; esac
+    max="$DK_WAVE_TIMEOUT_MIN"
+    if [ "$group" = review ]; then case "$s" in reviewer|reviewer-*) max="$DK_REVIEW_TIMEOUT_MIN";; esac; fi
+    dk_overdue_line "$agent" "$epoch" "$max"
+  done < "$DK_TASK_DIR/.panes"
+}
+dk_stop_old_note() { # AGENT CMD [ENDED] — 名單拿掉不等於人停了：腳本停不了子代理，提醒領導自己停（印到 stderr）
+  # 確定已結束的不用停。ENDED 給重派之後才印的呼叫端：1＝重派前就判過已結束，0＝沒有；沒帶就現在判
+  local id
+  case "${3:-}" in 1) return 0;; 0) ;; *) if dk_worker_ended "$1"; then return 0; fi;; esac
+  id=$(dk_agent_id "$1")
   if [ -n "$id" ]; then echo "$2: $1：先用 TaskStop 停掉舊的 $id，確認停了再派" >&2
   else echo "$2: $1：沒有記 agent-id；上一位要是還在跑，先停掉、確認停了再派" >&2; fi
 }

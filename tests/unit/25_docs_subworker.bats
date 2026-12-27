@@ -100,7 +100,7 @@ table_rows() { grep -c '^|' "$1"; }
 @test "subworker AC11: ENTRY、CLOUD、status-schema" {
   has "$DK_ROOT/ENTRY.md" '派工檔' '以派工檔的身分為準'
   refute_grep -q 'LEADER\.md' "$DK_ROOT/ENTRY.md"
-  grep -F '子代理' "$DK_ROOT/CLOUD.md" | grep -qF '可以不裝 herdr'
+  grep -F '子代理' "$DK_ROOT/CLOUD.md" | grep -qF '不用裝 herdr'
   grep -E '^\| `workers` \|' "$DK_ROOT/status-schema.md" | grep -F '`panes`' | grep -qF '`subagents`'
 }
 
@@ -194,4 +194,13 @@ table_rows() { grep -c '^|' "$1"; }
   section "$DOC" '權限與 guard' > g.txt
   refute_grep -E '其他照常.*`dk-resume`' g.txt
   grep -F '`dk-resume`' g.txt | grep -F '不帶名字' | grep -F '擋' | grep -F '只看不綁' | grep -qF '`DK_*`'
+}
+
+@test "lightroute: SUBAGENTS.md 寫已結束的判準、超時提醒、審查指定模型、輕量雜務，舊句子不在" {
+  section "$DOC" '已結束的判準' > e.txt
+  has e.txt '.sessions/subagents/' 'dk-subagent-mark' 'SubagentStop' 'background_tasks' '2026-12-27' 'TaskStop' '[DONE]' '實測'
+  section "$DOC" '超時提醒' > o.txt; has o.txt 'DK_REVIEW_TIMEOUT_MIN' 'DK_WAVE_TIMEOUT_MIN' 'stderr' '最後一次指派'
+  section "$DOC" '派工' > p.txt; has p.txt '`--model M`' '一位都不派' '只用在替補'
+  section "$DOC" '輕量雜務' > l.txt; has l.txt '--light' '--agent-id' '--review' '--fix' '--stopped' '-rv'
+  refute_grep -F '雜務也固定多窗格' "$DOC"; refute_grep -F '佇列、BOSS、雜務固定多窗格' "$DOC"; refute_grep -F '逾時、卡審批、額度不會自動通知' "$DOC"
 }

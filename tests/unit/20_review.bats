@@ -203,3 +203,24 @@ sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR
   echo 'DK_REVIEW_KINDS="claude"' >> "$DK_ROOT/settings.env"; sed -i 's/^\(| 1 | 實作 | backend .*\)| 預設 |$/\1| kinds: codex |/' "$d/brief.md"; run dk-review; none
   run dk-review --kinds claude; [ "$status" -eq 0 ]
 }
+
+# ── lightroute AC9：指定審查的 model／effort ──────────────────────────────────
+@test "lightroute AC9: --model／--effort 傳到派工，model 行是指定值；兩種模式都一樣" {
+  open_wave 1; run dk-review --model sonnet --effort low; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep '^agent start login-reviewer-a ' "$HERDR_STUB_LOG" | grep -q -- '--model sonnet --effort low'; grep -Eq ' model 1 login-reviewer-a review claude [ML] sonnet/low$' "$d/process.md"
+  : > "$d/.panes"; sub_mode; run dk-review --kinds claude --model opus --effort low; [ "$status" -eq 0 ]
+  [[ "$output" == *$'model: opus\neffort: low'* ]]; grep -Eq ' model 1 login-reviewer-b review claude [ML] opus/low$' "$d/process.md"
+}
+@test "lightroute AC9: 整枝評議只給 --model 時 effort 仍是 high" {
+  mkdir -p "$d/waves"; echo diff > "$d/waves/task.diff"; run dk-review --task --kinds claude --model sonnet; [ "$status" -eq 0 ]
+  grep -q -- '--model sonnet --effort high' "$HERDR_STUB_LOG"
+}
+@test "lightroute AC9: 名單裡有一個 kind 不收就一位都不派；值空的也擋" {
+  open_wave 1; cp "$d/process.md" p0
+  for a in "--model opus" "--model nope" "--effort max"; do
+    # shellcheck disable=SC2086
+    run dk-review --kinds "claude codex" $a; [ "$status" -eq 1 ]; [[ "$output" == *"一位都沒派"* ]] || { echo "$output"; false; }
+  done
+  run dk-review --model; [ "$status" -eq 1 ]
+  refute_grep '^agent start' "$HERDR_STUB_LOG"; cmp p0 "$d/process.md"
+}
