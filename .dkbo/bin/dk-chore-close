@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
-# dk-chore-close <agent> [--abandon] [--skip-tests "<原因>"] [--allow-risk "<人的原話>"] — finish a chore: test (--code), close pane, merge, update INDEX.
+# dk-chore-close <agent> [--abandon] [--stopped] [--skip-tests "<原因>"] [--allow-risk "<人的原話>"] — finish a chore: test (--code), close pane, merge, update INDEX.
 # 程式雜務退出碼（共用契約）：0 已合併／1 前置不過、依賴鉤子失敗或追不上主分支／3 接主分支衝突／7 測試紅。
 #   程式雜務真合併成功後才關 pane，所以 1、3、7 都是什麼都不動：pane、worktree、分支、記錄檔都留著。
-# 雜務沒有審查：dk-tier 說碰到危險類別（或判不出來）就不合併、exit 1，要改開任務；人明講放行才帶 --allow-risk。
+# 雜務不自動合併危險改動（一般雜務沒有審查，輕量的只有一位審）：dk-tier 說碰到危險類別（或判不出來）就不合併、exit 1，要改開任務；人明講放行才帶 --allow-risk。
+# 輕量雜務（dk-chore --light）另外要審過、必改 0、測試真的跑過而且綠，每個放行點都過 light_gate；--stopped＝領導已停掉子代理。
 # 記錄檔有 repo=<名>（多 repo）：接主分支、依賴鉤子、測試指令與合併都是那個 repo 的。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/repos.sh"
-dk_require_herdr
-usage='usage: dk-chore-close <agent> [--abandon] [--skip-tests "<原因>"] [--allow-risk "<人的原話>"]'
+. "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/workers.sh"; . "$DK_ROOT/lib/light.sh"
+lmode=$(dk_light_mode "${1:-}")   # panes｜subagents；空＝不是輕量雜務
+[ "$lmode" = subagents ] || dk_require_herdr
+usage='usage: dk-chore-close <agent> [--abandon] [--stopped] [--skip-tests "<原因>"] [--allow-risk "<人的原話>"]'
 agent="${1:-}"; [ -n "$agent" ] || dk_die "$usage"
 # 寫入端（dk-chore）擋過一次，但操作者打的字是從這裡進系統的：$agent 會組成 rm -f 的路徑，也會被
 # 內插進 sed program。同一條規則在讀取端再擋一次。
 [[ "$agent" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || dk_die "agent name '$agent' must match [a-z][a-z0-9_-]{0,31}"
 shift
-abandon=0; skiptests=0; why=""; allowrisk=0; riskwhy=""; risks=""; judged=""
+abandon=0; stopped=0; green=""; tested_cmd=""; skiptests=0; why=""; allowrisk=0; riskwhy=""; risks=""; judged=""
 while [ $# -gt 0 ]; do case "$1" in
   --abandon) abandon=1; shift;;
+  --stopped) dk_light_no_employee "帶 --stopped"; [ -n "$lmode" ] || dk_die "--stopped 只給輕量雜務"; stopped=1; shift;;
   --skip-tests)
     case "${2---}" in --*) dk_die "--skip-tests 後面要接原因（$usage）";; esac
     skiptests=1; why="$2"; shift 2;;
@@ -35,6 +39,12 @@ if [ "$allowrisk" = 1 ]; then
   [ -n "${riskwhy//[[:space:]]/}" ] || dk_die "--allow-risk 的原話不得空"
   case "$riskwhy" in *$'\n'*|*$'\r'*) dk_die "--allow-risk 的原話不得含換行";; esac
 fi
+if [ -n "$lmode" ]; then
+  dk_light_no_employee "收尾輕量雜務"
+  dk_settings   # 下面第一次核對就要用 DK_RISK_PATHS
+  [ "$skiptests" = 0 ] || dk_die "輕量雜務不能 --skip-tests：測試綠了才合併"
+fi
+dk_light_overdue
 crec="$DK_ROOT/.sessions/chores/$agent"
 log="$DK_ROOT/tasks/_chores/messages.log"
 # 測試 log 跟記錄檔同住：dk-watch 與 dk-chore-tidy 把那個目錄的每個檔都當成還在跑的雜務，
@@ -56,8 +66,18 @@ if [ -f "$crec" ]; then
   if [ "$abandon" = 0 ] && [ -z "$result" ]; then
     echo "dk-chore-close: $agent 還沒回報 [DONE]（見 $log）"; exit 1
   fi
+elif [ -n "$lmode" ]; then   # 輕量雜務的記錄檔不見了：審過哪個 commit 已經查不到，只能放棄
+  legacy=1; cf=$(dk_light_lost "$agent"); cf="${cf#* }"
+  [ "$abandon" = 1 ] || dk_die "$agent 是輕量雜務，執行記錄 $crec 不見了，查不出審過沒有；不合併，什麼都沒動。先救出要留的成果，再 dk-chore-close $agent --abandon"
+  [ "$lmode" = panes ] || [ "$stopped" = 1 ] || dk_die "$agent 的記錄不見了，看不出子代理停了沒：用 TaskStop 停掉做的人與審的人，再帶 --abandon --stopped 重跑"
+  field() { sed -n "s/^$1: *//p" "$cf" | head -1; }
+  instr=$(sed -n 's/^交代：//p' "$cf" | head -1); branch=$(field branch); branch="${branch:--}"; ws="-"; pane=$(field pane); repo=$(field repo); result=""
 else   # legacy：0.5.0 之前開的雜務，一切仍住在雜務檔裡
   legacy=1
+  # 雜務檔看不出是輕量（員工改過，或寫了關閉行），但 INDEX 有找不到記錄的輕量雜務：分不清就不合併
+  if [ "$abandon" = 0 ] && [ -n "$(dk_light_orphans)" ]; then
+    dk_die "$agent 沒有執行記錄，INDEX 又有輕量雜務找不到記錄，查不出審過沒有；不合併，什麼都沒動。先救出要留的成果，再 dk-chore-close $agent --abandon"
+  fi
   # 兩層都掃：新雜務住 _chores/<日期>/，0.5.0 之前開的 legacy 檔還在根層。
   cf=$(grep -l "^成員：$agent " "$DK_ROOT/tasks/_chores/"*/*.md "$DK_ROOT/tasks/_chores/"*.md 2>/dev/null | head -1 || true)
   [ -n "$cf" ] || dk_die "no chore record or chore file for $agent"
@@ -83,7 +103,18 @@ if [ -n "$repo" ]; then
   if [ "$repo_root" = "$(dk__repo_abs .)" ]; then repo_root="$DK_PROJECT_ROOT"
   else gitc="git -C $repo_root"; tree="repo $repo 的主樹（$repo_root）"; fi
 fi
-# ── 程式雜務的測試關卡：關 pane 之前接主分支、跑完整測試，綠了才往下合併 ─────────────
+light_gate() { # COMMIT — 輕量雜務的核對（lib/light.sh）；一般雜務不管
+  local msg
+  [ -n "$lmode" ] || return 0
+  msg=$(dk_light_gate "$agent" "$repo_root" "${repo:-main}" "$1" 7>&-) && return 0
+  echo "dk-chore-close: 輕量雜務還不能收尾，沒有合併，人、worktree、分支都保留：${msg:-核對失敗}"; exit 1
+}
+light_hint() { [ -z "$lmode" ] || echo "輕量雜務：用 dk-chore --fix $agent \"$1\" 轉給他，修完是新的 commit，要再 dk-chore --review $agent"; }
+if [ "$legacy" = 0 ] && [ -n "$lmode" ]; then
+  if [ "$abandon" = 0 ]; then light_gate "$(git -C "$repo_root" rev-parse -q --verify "refs/heads/$branch" || true)"; fi
+  dk_light_stopped "$agent" "$stopped" worker reviewer || exit 1
+fi
+# ── 程式雜務的測試關卡：關 pane 之前接主分支、跑 DK_TEST_CMD，綠了才往下合併 ─────────────
 take_lock() { # 同 dk-task-close 的合併佇列：fd 7 持有到行程結束，子行程一律 7>&-
   local w="${DK_MERGE_LOCK_WAIT:-1800}"
   [[ "$w" =~ ^[0-9]+$ ]] || w=1800
@@ -106,10 +137,11 @@ needs_sync() { # 判定同 dk-task-close：0＝要接主分支、1＝不用、2�
 }
 query_failed() { echo "dk-chore-close: 查不出要不要接主分支（git 指令失敗，分支 $branch）；沒有合併，pane、worktree、分支都保留"; exit 1; }
 sync_main() {
-  local rc=0 msha out files why_not
+  local rc=0 msha out files why_not pre
   needs_sync || rc=$?
   case "$rc" in 0) ;; 1) return 0;; *) query_failed;; esac
   msha=$(git -C "$repo_root" rev-parse HEAD) || query_failed
+  pre=$(git -C "$wt" rev-parse HEAD) || query_failed
   if ! out=$(git -C "$wt" merge --no-ff --no-edit "$msha" 2>&1 7>&-); then
     files=$(git -C "$wt" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
     why_not="沒有合併，pane、worktree、分支都保留。"
@@ -119,8 +151,10 @@ sync_main() {
       echo "dk-chore-close: 主分支接不進 $wt（原因見上面 git 的訊息）；${why_not}處理完再重跑"; exit 1
     fi
     echo "dk-chore-close: 接主分支有衝突：$files"
-    echo "${why_not}讓 $agent 在 $wt 把主分支接進來、解衝突並 commit，回 [DONE] 後重跑"; exit 3
+    echo "${why_not}讓 $agent 在 $wt 把主分支接進來、解衝突並 commit，回 [DONE] 後重跑"; light_hint "接主分支解衝突"; exit 3
   fi
+  # 推不動就維持原樣，下一個 light_gate 會擋
+  [ -z "$lmode" ] || dk_light_advance "$agent" "$wt" "$pre" "$msha" || true
 }
 run_clean() { # CMD — 在雜務 worktree、用 dk-wave-close gate c 那套剝掉 DK_*／HERDR_* 的環境跑
   local v
@@ -166,11 +200,12 @@ risk_gate() { # COMMIT — 要合併的就是這個 commit。同一個 commit �
   else risks="判不出來，當危險處理（$(tail -n 1 <<< "$out")）"; fi
   if [ -n "$risks" ] && [ "$allowrisk" = 0 ]; then
     echo "dk-chore-close: 這件雜務碰到危險類別：$risks"
-    echo "雜務沒有審查，不自動合併；pane、worktree、分支都保留。改開任務來做（/dkbo-plan）；人明講要放行才帶 --allow-risk \"<人的原話>\" 重跑"; exit 1
+    if [ -n "$lmode" ]; then echo -n "輕量雜務只有一位審，不自動合併"; else echo -n "雜務沒有審查，不自動合併"; fi
+    echo "；pane、worktree、分支都保留。改開任務來做（/dkbo-plan）；人明講要放行才帶 --allow-risk \"<人的原話>\" 重跑"; exit 1
   fi
   judged="$1"
 }
-snapshot() { require_clean; tested=$(git -C "$wt" rev-parse HEAD) || query_failed; risk_gate "$tested"; }
+snapshot() { require_clean; tested=$(git -C "$wt" rev-parse HEAD) || query_failed; light_gate "$tested"; risk_gate "$tested"; }
 assert_unchanged() {
   local tip head
   require_clean   # 先查檔再查 sha：反過來的話，兩次查詢之間 commit 掉的改動兩邊都看不到
@@ -192,8 +227,10 @@ code_gate() {
   fi
   snapshot
   own=$(git -C "$repo_root" rev-list --count "HEAD..$tested" 2>/dev/null) || query_failed
+  if [ "$own" = 0 ] && [ -n "$lmode" ]; then echo "dk-chore-close: 分支 $branch 沒有 commit，沒東西可合併；做的人還沒 commit，或用 --abandon 放棄"; exit 1; fi
   [ "$own" != 0 ] || return 0   # 分支沒有任何 commit：沒東西可測，照既有流程
-  dk_settings --project-tests   # 測完就合併，中間沒有人看：不認 settings.local.env 換過的測試指令
+  if [ -n "$lmode" ]; then dk_light_settings
+  else dk_settings --project-tests; fi   # 測完就合併，中間沒有人看：不認 settings.local.env 換過的測試指令
   take_lock
   main_busy
   require_clean   # 等鎖最多半小時，前面那次可能過期了
@@ -202,6 +239,9 @@ code_gate() {
   setup="${DK_SETUP_CMD:-}"; test_cmd="${DK_TEST_CMD:-}"; test_key=DK_TEST_CMD
   if [ -n "$repo" ]; then   # 多 repo：用那個 repo 自己的，沒設就是沒有，不借主 repo 的
     setup=$(dk_repo_setup_cmd "$repo"); test_cmd=$(dk_repo_test_cmd "$repo"); test_key=$(dk_repo_test_key "$repo")
+  fi
+  if [ -n "$lmode" ] && [ -z "${test_cmd//[[:space:]]/}" ]; then
+    echo "dk-chore-close: $test_key 是空的：輕量雜務要測試真的跑過而且綠才合併；沒有合併，人、worktree、分支都保留"; exit 1
   fi
   # dk-chore 開 worktree 時沒跑過依賴鉤子，員工又不得裝依賴：這裡補跑，失敗要跟測試紅分清楚。
   if [ -n "$setup" ] && ! run_clean "$setup"; then
@@ -215,13 +255,17 @@ code_gate() {
       echo "dk-chore-close: 測試紅（$test_cmd）；沒有合併，pane、worktree、分支都保留。log 最後 20 行（$tlog）："
       tail -n 20 "$tlog"
       echo "測試在 $wt 留下的產物要清掉，別 commit 進去。"
+      if [ -n "$lmode" ]; then
+        dk_light_set "$agent" tests "紅（$test_cmd）" tsha "$tested" || true
+        light_hint "測試紅：<哪一條>"; echo "主分支上本來就紅的測試，輕量路線不放行：改走完整流程（/dkbo-plan）"; exit 7
+      fi
       echo "下一步：把失敗轉給員工修 —— herdr agent wait $agent --until idle --timeout 300000 && herdr agent prompt $agent \"測試紅，看 $tlog，修好 commit 後回 [DONE]\"；收到後重跑 dk-chore-close $agent"
       exit 7
     fi
     assert_unchanged
     # 測試跑了一段時間，主分支可能又有程式 commit（任務記憶不算）：再接、再測，最多 3 次
     rc=0; needs_sync || rc=$?
-    case "$rc" in 1) return 0;; 0) ;; *) query_failed;; esac
+    case "$rc" in 1) green="$tested"; tested_cmd="$test_cmd"; return 0;; 0) ;; *) query_failed;; esac
     if [ "$retry" -ge 3 ]; then
       echo "dk-chore-close: 追不上主分支（重接重測 3 次，期間又有新 commit）；沒有合併，pane、worktree、分支都保留，稍後重跑"; exit 1
     fi
@@ -238,11 +282,26 @@ if [ "$branch" != "-" ]; then
     echo "測試或依賴鉤子留下的產物清掉就好，別 commit"; exit 1
   fi
 fi
-close_pane() { herdr pane close "$pane" >/dev/null 2>&1 </dev/null 7>&- || true; }
+close_pane() {
+  local p
+  [ "$lmode" != subagents ] || return 0
+  herdr pane close "$pane" >/dev/null 2>&1 </dev/null 7>&- || true
+  [ -n "$lmode" ] || return 0
+  p=$(dk_light_get "$agent" rpane)
+  if [ "$legacy" = 1 ]; then   # 記錄不見了，照名字問 herdr
+    p=$(herdr agent get "$agent-rv" 2>/dev/null </dev/null 7>&- | jq -r --arg n "$agent-rv" '.result.agent | select(.name == $n) | .pane_id // empty' 2>/dev/null) || p=""
+    [ -n "$p" ] || echo "dk-chore-close: 找不到審查員 $agent-rv 的 pane；派過審查而且還開著就自己關掉，他的 worktree 會被刪掉" >&2
+  fi
+  [ -z "$p" ] || herdr pane close "$p" >/dev/null 2>&1 </dev/null 7>&- || true
+}
 merge_branch() { # 成功回 0；失敗就 abort、印原因、結束（1＝主樹有東西擋著、3＝衝突）
   local out files
   main_busy
   [ -z "$tested" ] || assert_unchanged
+  if [ -n "$lmode" ]; then   # 合併前最後一刻再核對一次
+    light_gate "$tested"
+    [ -n "$green" ] && [ "$green" = "$tested" ] || { echo "dk-chore-close: 這個 commit 沒有綠的測試結果；沒有合併，人、worktree、分支都保留"; exit 1; }
+  fi
   # LC_ALL=C：靠 git 的訊息分「衝突」與「會被覆蓋的本地變更」，同 dk-task-close
   if out=$(LC_ALL=C git -C "$repo_root" merge --no-ff "${tested:-$branch}" -m "chore: $instr" 2>&1 7>&-); then return 0; fi
   files=$(git -C "$repo_root" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
@@ -254,7 +313,7 @@ merge_branch() { # 成功回 0；失敗就 abort、印原因、結束（1＝主�
   esac
   echo "dk-chore-close: merge conflict on $branch：${files:-$(tail -n 1 <<< "$out")}"
   if [ "$gated" = 1 ]; then
-    echo "沒有合併，pane、worktree、分支都保留。讓 $agent 在 $wt 把主分支接進來、解衝突並 commit，回 [DONE] 後重跑"
+    echo "沒有合併，pane、worktree、分支都保留。讓 $agent 在 $wt 把主分支接進來、解衝突並 commit，回 [DONE] 後重跑"; light_hint "接主分支解衝突"
   else echo "ask the human"; fi
   exit 3
 }
@@ -286,8 +345,18 @@ if [ "$branch" != "-" ]; then
   else git -C "$repo_root" branch -d "$branch" >/dev/null 2>&1 || true; fi   # merged above, so -d is safe
 fi
 st="done"; [ "$abandon" = 1 ] && st=abandoned
+lrecord=""; lnote="—"
+if [ -n "$lmode" ]; then
+  if [ "$legacy" = 1 ]; then lnote="輕量，記錄檔不見了"; lrecord=$'\n## 輕量紀錄（機器寫）\n- 執行記錄不見了，查不到誰審、必改數與測試結果\n- 結果：'"$st"
+  else
+    lnote="輕量，必改 $(dk_light_musts "$agent" short)"
+    [ "$abandon" = 1 ] || { dk_light_set "$agent" tests "綠（$tested_cmd）" || true; result="$result（$lnote）"; }
+    if [ "$abandon" = 1 ]; then lrecord=$(dk_light_record "$agent" "$st"; echo .); else lrecord=$(dk_light_record "$agent" "$result"; echo .); fi
+    lrecord="${lrecord%$'\n'.}"
+  fi
+fi
 if [ "$abandon" = 1 ]; then
-  dk_index_set "$instr" abandoned "—" || echo "dk-chore-close: INDEX 沒有名稱為「$instr」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
+  dk_index_set "$instr" abandoned "$lnote" || echo "dk-chore-close: INDEX 沒有名稱為「$instr」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
 else
   note="${result:-—}"
   # 原因是自由文字：| 會切壞表格、反斜線會被 dk_index_set 的 awk -v 當跳脫
@@ -297,10 +366,14 @@ fi
 # record 先刪：$crec 存在＝雜務還在跑，是 dk-watch 與這支腳本唯一認的真相。
 # 放在雜務檔 append 之前，這樣就算後面的寫入死掉（pane 已關、branch 已 merge、INDEX 已寫），
 # 也不會留一個「明明關完了卻還算在跑」的記錄檔。
+[ -z "$lmode" ] || dk_light_lock "$agent" 10 || true   # 別讓同時在改記錄的把刪掉的寫回來；合併完了，等不到也照刪
 rm -f "$crec" "$tlog"
+[ -z "$lmode" ] || dk_light_unlock "$agent"
+[ -z "$lmode" ] || rm -rf "$(dk_light_dir "$agent")"
 # 記憶：append 一行機器寫的封存記錄。不用 sed 取代 結果： —— 員工可能已經把那一行寫沒了，
 # 而 append 不管員工把檔案改成什麼樣都會成功。
 [ -f "$cf" ] || printf '交代：%s\n' "$instr" > "$cf"
+[ -z "$lrecord" ] || printf '%s\n' "$lrecord" >> "$cf"
 printf '\n---\n關閉：%s %s — %s\n' "$(dk_now)" "$st" "${result:-—}" >> "$cf"
 DK_PR_BASE=$(dk_settings >/dev/null 2>&1; echo "$DK_PR_BASE")   # 非程式雜務前面沒載入過設定
 dk_scrub_home "$cf"

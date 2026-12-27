@@ -34,3 +34,4 @@
 | 2026-12-26 | 雲端・verify 技能 | task | done | PR 到 beta（claude/verify-skill） |
 | 2026-12-26 | 產品層改用 AGENTS.md | task | done | merged f4fdf8b |
 | 2026-12-26 | 員工可選子代理 | task | done | merged 93b9060 |
+| 2026-12-27 | 輕量路線與流程調整 | task | done | merged 313d9c9 |

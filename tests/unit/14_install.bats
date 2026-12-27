@@ -114,9 +114,9 @@ teardown() { teardown_project; }
   [ -x .dkbo/hooks/dk-guard ]
 }
 @test "clearchore: install.sh 的 chmod 涵蓋 .dkbo/hooks/dk-session" {
-  chmod -x .dkbo/hooks/dk-session .dkbo/hooks/dk-guard
+  chmod -x .dkbo/hooks/dk-session .dkbo/hooks/dk-guard .dkbo/hooks/dk-subagent-mark
   run .dkbo/install.sh; [ "$status" -eq 0 ]
-  [ -x .dkbo/hooks/dk-session ]; [ -x .dkbo/hooks/dk-guard ]
+  [ -x .dkbo/hooks/dk-session ]; [ -x .dkbo/hooks/dk-guard ]; [ -x .dkbo/hooks/dk-subagent-mark ]
 }
 
 # --- hubagents：多 repo 產品只用 AGENTS.md ------------------------------------------
@@ -237,7 +237,7 @@ one_line() { [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ] |
   f=.dkbo/agents/dkbo-worker.md; fm=$(awk '/^---$/{n++; next} n==1' "$f")
   for t in Agent Workflow SendMessage EnterWorktree ExitWorktree; do grep -Eq "^disallowedTools: (.*, )?$t(,|\$)" <<< "$fm" || { echo "沒擋 $t"; false; }; done
   grep -q 'PreToolUse:' <<< "$fm"; grep -q 'matcher: Bash' <<< "$fm"
-  cmd=$(sed -n "s/^ *command: '\(.*\)'\$/\1/p" <<< "$fm"); [ -n "$cmd" ]
+  cmd=$(sed -n "s/^ *command: '\(.*dk-guard\)'\$/\1/p" <<< "$fm"); [ -n "$cmd" ]
   run env -u DK_ROOT CLAUDE_PROJECT_DIR="$PROJECT" sh -c "$cmd" <<< '{"tool_input":{"command":"git push"}}'
   [ "$status" -eq 2 ]; [[ "$output" == "dkbo guard: 已擋下"* ]]
 }

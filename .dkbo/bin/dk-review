@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# dk-review [--kinds "k1 k2"] [--tier M|L] [--effort E] [N | --task] — spawn 1–3 isolated reviewers for wave N's (or the whole task's) diff pack.
-# --effort 只換 effort、檔位照實記（同 dk-spawn）；整枝評議用 --tier L --effort high（L 檔上限是 opus/medium）。
+# dk-review [--kinds "k1 k2"] [--tier M|L] [--model M] [--effort E] [N | --task] — spawn 1–3 isolated reviewers for wave N's (or the whole task's) diff pack.
+# --model、--effort 各換一半、檔位照實記（同 dk-spawn），對名單裡每個 kind 都要合法，不然一位都不派；整枝評議用 --tier L --effort high（L 檔上限是 opus/medium）。
 # 沒給 --tier 就照 dk-tier 的等級派：small＝1 位 M 檔；medium＝DK_REVIEW_KINDS 那幾位、DK_REVIEW_TIER；heavy＝至少
 # 2 位、DK_REVIEW_TIER，一位核對驗收、一位找漏洞（切片不同）。給了 --tier 就完全照指定的，等級只記錄。
 # 整枝評議（--task，或只有一波的任務的那一波）沒給 --tier 時一律 L 檔 high effort，等級只決定人數。
@@ -10,15 +10,15 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
-kinds=""; tier=""; effort=""; n=""; task=0
+kinds=""; tier=""; model=""; effort=""; n=""; task=0
 while [ $# -gt 0 ]; do case "$1" in
-  --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --effort) [ -n "${2:-}" ] || dk_die "--effort needs a value"; effort="$2"; shift 2;; --task) task=1; shift;; --*) dk_die "unknown flag $1";; *) n="$1"; shift;; esac; done
-tier_arg="$tier"; kinds_arg="$kinds"; from_settings=0
+  --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --effort) [ -n "${2:-}" ] || dk_die "--effort needs a value"; effort="$2"; shift 2;; --model) [ -n "${2:-}" ] || dk_die "--model needs a value"; model="$2"; shift 2;; --task) task=1; shift;; --*) dk_die "unknown flag $1";; *) n="$1"; shift;; esac; done
+tier_arg="$tier"; spec_arg="$model$effort"; kinds_arg="$kinds"; from_settings=0
 tier=$(dk_review_tier "$tier")
 if [ "$task" = 1 ]; then
   n=task; diff="$dir/waves/task.diff"; [ -f "$diff" ] || dk_die "no $diff; run dk-review-pack --task first"
 else
-  n="${n:-${DK_WAVE:-}}"; [[ "$n" =~ ^[0-9]+$ ]] || dk_die "usage: dk-review [--kinds \"a b\"] [--tier M|L] [--effort E] [N | --task]  (no wave is open)"
+  n="${n:-${DK_WAVE:-}}"; [[ "$n" =~ ^[0-9]+$ ]] || dk_die "usage: dk-review [--kinds \"a b\"] [--tier M|L] [--model M] [--effort E] [N | --task]  (no wave is open)"
   diff="$dir/waves/$n.diff"; [ -f "$diff" ] || dk_die "no $diff; run dk-review-pack $n first"
 fi
 if [ -z "$kinds" ] && [ "$task" = 1 ]; then kinds="$DK_REVIEW_KINDS"; from_settings=1; fi
@@ -70,6 +70,7 @@ if [ -z "$tier_arg" ]; then
     elif [ "$need" = 2 ] && [ $# -lt 2 ] && { [ -z "$prev" ] || [ -z "$kinds_arg" ]; }; then use="$1 $1"; fi
   fi
 fi
+[ -z "$spec_arg" ] || dk_review_spec_check "$use" "$tier" "$model" "$effort" dk-review || exit 1
 focus_text() { # verify|break → 切片的「你的分工」段；空字串＝一個人看全部，不印
   case "$1" in
     verify) printf '%s\n' "## 你的分工：照驗收標準逐條核對" "這一波有兩位 reviewer 分開看。你逐條對 brief 的驗收標準與共用契約：每一條找到實作它的那幾行與測到它的測試，找不到就是 ❌。漏洞與異常情況由另一位專看，你順手看到照樣寫。" "";;
@@ -96,4 +97,4 @@ done
 picked=""; [ -z "$tier_arg" ] || picked="；檔位照指定的 $tier"
 dk_process "tier $n $level lines $lines files $files: $why；危險類別：$risks$picked"
 echo "dk-review: 等級 $level（$why；程式 $lines 行；危險類別：$risks$picked）" >&2
-dk_review_spawn "$use" "$aliases" "$tier" dk-review "review $n" "$effort"
+dk_review_spawn "$use" "$aliases" "$tier" dk-review "review $n" "$effort" "" "$model"

@@ -1,0 +1,33 @@
+status: done
+wave: 1
+current: 測試數重數為 +88，changes 已更新
+touched:
+  - .dkbo/CLOUD.md
+  - .dkbo/PROJECT.md
+  - .dkbo/PROTOCOL.md
+  - .dkbo/README.md
+  - .dkbo/bin/dk-task-close
+  - .dkbo/lib/brief.sh
+  - .dkbo/roles/README.md
+  - .dkbo/roles/backend.md
+  - .dkbo/roles/frontend.md
+  - .dkbo/roles/reviewer.md
+  - .dkbo/skills/add-role/SKILL.md
+  - .dkbo/skills/init/SKILL.md
+  - .dkbo/skills/plan/SKILL.md
+  - .dkbo/skills/run/SKILL.md
+  - .dkbo/templates/brief.md
+  - README.md
+  - README.en.md
+  - changes/2026-12-27-lightroute.md
+  - tests/run.sh
+  - tests/unit/07_spawn.bats
+  - tests/unit/12_task_close.bats
+  - tests/unit/18_wave_open.bats
+  - tests/unit/25_docs_lightroute.bats
+  - tests/unit/25_docs_policy.bats
+  - tests/unit/25_docs_tierstats.bats
+  - tests/unit/54_shard.bats
+todo: []
+report: state/backend-misc.report.md
+notes: 之後再加測試就要再重數 changes 的測試數

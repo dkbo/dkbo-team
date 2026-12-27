@@ -136,6 +136,17 @@ dk_task_env() {
   unset DK_TASK_WORKERS   # 舊任務沒有這個鍵：不能吃到環境繼承值
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
+  dk__overdue "$d"
+}
+dk__overdue() { # TASK_DIR — 子代理模式沒有守望：領導跑 dk-* 時順便提醒誰超時沒交件（只寫 stderr，不影響結果）
+  # 一次指令只印一次：旗標會傳給裡面再叫的 dk-*。員工自己跑的不印。
+  [ -z "${DK_OVERDUE_DONE:-}${DK_AGENT:-}${DK_CHORE_FILE:-}" ] && [ "${DK_TASK_WORKERS:-}" = subagents ] || return 0
+  export DK_OVERDUE_DONE=1
+  # 子殼：設定與函式不留給呼叫端。載入時的警告丟掉，呼叫端自己載設定時會印
+  # shellcheck disable=SC1091
+  ( set +eu; exec 3>&2 2>/dev/null; DK_TASK_DIR="$1"
+    . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/workers.sh"
+    dk_overdue_report 2>&3 ) </dev/null >/dev/null || true
 }
 dk_process() { local d; d=$(dk_task_dir) || return 1; echo "$(dk_now) $*" >> "$d/process.md"; }
 dk_leader_name() { echo "leader-${DK_SHORT:?}"; }

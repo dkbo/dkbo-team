@@ -32,14 +32,16 @@
 **一個任務的生命週期**
 
 1. 你叫 `/dkbo-plan`，對它說「開任務 login，顯示名『使用者登入』，需求是…」。
-2. 領導先判流程級別（小／中／大，一句話講原因，你可以改）：小改不開任務、直接派雜務；大的任務寫 brief 前先追問你最多 5 題。接著寫 `brief.md`：目標、驗收標準（每條附檢查方法）、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`，第 2 輪只複查改過的地方）。第 1 輪必改為 0 就過；有必改時中改完可收尾、大至少審 2 輪（收尾要逐條交代；審途中自行由大改中的仍要 2 輪；佇列任務含已移出佇列的，仍要必改為 0），上限 4 輪、到上限由你決定。過了才把需求原文、brief、裁定摘要、級別與沒有再複審的必改給你確認。這是**關卡①**。
+2. 領導先判流程級別（小／中／大，一句話講原因，你可以改）：小改不開任務、直接派雜務（程式改動預設走輕量路線）；大的任務寫 brief 前先追問你最多 5 題。接著寫 `brief.md`：目標、驗收標準（每條附檢查方法）、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`，第 2 輪只複查改過的地方）。第 1 輪必改為 0 就過；有必改時中改完可收尾、大至少審 2 輪（收尾要逐條交代；審途中自行由大改中的仍要 2 輪；佇列任務含已移出佇列的，仍要必改為 0），上限 4 輪、到上限由你決定。過了才把需求原文、brief、裁定摘要、級別與沒有再複審的必改給你確認。這是**關卡①**。
 3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/README.md](.dkbo/README.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個新 tab（label 是 `<產品>・<任務>・<狀態>`，見「取名與遠端控制」），並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
-4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，同一個 bug 修一次沒好就升報。
+4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，修必改續用原本那位；同一個 bug 修兩輪沒好就換人。整枝評議後、合併前領導跑一次整套測試。
 5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
 6. qa DONE 且審查裁定完成，`dk-wave-close`：四道閘 —— 裁定行、每位 dev 的 `## 測試`、`DK_TEST_CMD`、真實 diff 的越界比對 —— 缺一不放行，然後關 pane 並在 worktree 內 commit（`-m` 可指定訊息）。
 7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。關卡①你還要決定結案方式（`等人`、`自動合併`、`自動合併並關 tab`，預設等人）：選了自動，領導寫完報告後改跑 `dk-task-close --auto`，十個條件全部成立才合併，否則退回關卡③並寫明原因（細節見 `.dkbo/README.md` 的「結案方式」）。
 
 **雜務**：「翻譯 README 成英文」「先修登入頁那個 bug」這類不屬於任務的小事，領導用 `dk-chore` 派一位員工，`--code` 的會在獨立 worktree 分支工作，`dk-chore-close` 先跑完整測試、綠了才合併回來。雜務員工用 `dk-msg leader` 回報，腳本會等領導閒置再送，不會漏訊。
+
+**輕量路線**：判成小的程式改動預設走 `dk-chore … --light --files "<預計改的檔>"`：1 位做、1 位審，不寫 brief、不分波。審查必改 0、測試綠了才合併；有必改退回同一位修、同一位複看。碰到 `DK_RISK_PATHS` 就擋下，改走 `/dkbo-plan`。細節見 [.dkbo/README.md](.dkbo/README.md) 的「輕量路線」。
 
 **版面**：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
 
@@ -88,11 +90,11 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 子代理模式的限制：
 - 只支援 Claude，Claude Code 2.1.292 以上。角色檔不是 claude kind 會被擋。
 - 資料夾要先信任，guard 才會跑；沒信任時，子代理下得了只准人或領導下的指令（推送、授權、結案等）。
-- 沒有守望：逾時、卡審批、額度沒有自動通知，也不會自動熔斷、不會自動換 kind。
+- 沒有守望：逾時、卡審批、額度沒有自動通知，也不會自動熔斷、不會自動換 kind。只有領導跑 `dk-*`（`dk-process` 平常不算）時會順便印超時提醒：誰跑了幾分鐘還沒交件。
 - 員工之間不能直接傳訊。
 - 換 session 或 `/clear` 後，先 `dk-resume <短名>`，再用 `--resume` 重派。
 - 每位做完都會叫醒領導。
-- 佇列、BOSS、雜務固定用多窗格。
+- 佇列、BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。
 - 模型紀錄記的是指定值；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`、`CLAUDE_CODE_EFFORT_LEVEL` 會蓋掉它。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」與對話太長提醒。
 
@@ -183,11 +185,11 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 |---|---|
 | `dk-whoami` | 這個 pane 是領導還是員工 |
 | `dk-task-new` / `dk-brief-check` | 只建任務目錄（不切 worktree，`/dkbo-run` 交棒時才實體化）；`--workers panes\|subagents` 選派工方式；brief 的機械檢查，並與進行中、計畫中的任務比對所有權重疊（只 WARN／INFO、不擋，熱點由 `DK_HOTSPOTS` 決定） |
-| `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看 |
+| `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看；`--model`／`--effort` 指定審查員的模型 |
 | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` | 列出熔斷中的 kind 與恢復時間（本專案的，加上同一台機器其他專案登記的帳號層熔斷）；解除一個 kind 的熔斷；從其他來源確認額度耗盡時手動登記（沒給 `--until` 就猜現在＋5 小時） |
 | `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log |
-| `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級 |
+| `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級；`--model`／`--effort` 可指定 |
 | `dk-tier [N]` | 看 diff 判審查等級 small／medium／heavy（程式行數、危險類別）；`--raise heavy "<理由>"` 往上調 |
 | `dk-wave-close` | 四道閘後關 pane，並在 worktree 內 commit 這一波 |
 | `dk-known-red add`／`list`／`report` | 登記任務開工前就紅的測試（在起點實跑確認），結波與接主分支時只放行這幾條，不算全過，`--auto` 會等人；只認 bats、單 repo |
@@ -196,7 +198,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-metrics [<任務>]`、`dk-metrics --all [<dkbo 目錄>…]` | 只讀任務統計（零 token）：中斷次數（卡審批、額度、逾時、送不到、guard 擋下…）、計畫審查與波審查的輪數、結案方式與自動合併率、各階段耗時，以及每個席次（波×dev 成員）的模型與首次通過結果；`--all` 印跨任務總表、彙總與各 kind／檔位／模型的首次通過率，可再加別的專案的 `.dkbo/` 目錄 |
 | `dk-status --json [<任務>]` | 唯讀輸出任務記憶的 JSON 給 dashboard（不帶任務印全部任務摘要，帶任務印單一任務詳情；不呼叫 herdr、不寫任何檔），schema 見 `.dkbo/status-schema.md` |
 | `dk-task-close` | 合併回主分支、清 worktree、INDEX 記 done；任務 tab 不自動關（最後一行印 `herdr tab close <id>`，看完 report 自己關）；`--auto` 只在關卡①選了自動合併時由領導跑，不過就 exit 6 退回；`自動合併並關 tab` 會在幾秒後自動關 tab；結案是合併佇列：持 `merge.lock`、主分支有新變動就先 merge 接進任務分支並重跑測試，綠了才合併（衝突 exit 3、接入後測試紅 exit 7，`--no-sync` 跳過） |
-| `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過；碰到危險類別不合併，你明講放行才用 `--allow-risk`；多 repo 專案用 `--repo <名>` 指定 repo |
+| `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過；碰到危險類別不合併，你明講放行才用 `--allow-risk`；多 repo 專案用 `--repo <名>` 指定 repo；`--light` 是輕量路線（多一位審查），接著用 `--review`、`--fix` |
 | `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
 | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
 | `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；`dk-ship pr <短名> "<人的原話>"` 開 PR、`pr-watch` 續等、`pr-findings` 看留言、`dk-ship pr-merge <短名> "<人的原話>"` 合併（都要 `gh`）；不帶參數看最近的推送與交付。設了 `DK_PR_BASE` 的專案：`push`、`pr` 改用 `dk-ship deliver ["<人的原話>"] [--allow <短 sha>]`，另有 `dk-ship sync`、`auto-deliver [on "<人的原話>"｜off]` |
@@ -243,13 +245,13 @@ tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標�
 shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh   # 目標零警告
 ```
 
-本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版，整套由 CI 跑（每個 PR，含到 `beta` 的，以及往正式版那條路）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
+本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版；整套由領導在任務合併前跑一次（`tests/run.sh --jobs 4`），CI 也會跑（每個 PR，含到 `beta` 的，以及往正式版那條路）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
 
 `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
 
 CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，不再往 `## Unreleased` 加），出版時用 `tools/changelog-release <版本> --tests <N>` 合成一個版本節；文件測試放 `25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目。
 
-shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 執行：shellcheck 每次 push 與 PR 都跑；整套單元測試只在 `release/*`、`hotfix/*`、`master`、到 `master` 的 PR 與 `v*` tag 跑，其中只有 `master` 與到 `master` 的 PR，在同一份內容已於分支上整套通過時（PR 則是分支那次正在跑也算）不重跑；到 `beta` 的 PR 只跑快速檢查與跟改動有關的測試，開發分支可手動執行（版本字串一致性是其中一個 bats 測試，出 beta 前也會單獨跑）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
+shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 執行：shellcheck 每次 push 與 PR 都跑；整套單元測試在每個 PR（含到 `beta` 的）、`release/*`、`hotfix/*`、`master` 與 `v*` tag 跑，其中只有 `master` 與到 `master` 的 PR，在同一份內容已於分支上整套通過時（PR 則是分支那次正在跑也算）不重跑；開發分支可手動執行（版本字串一致性是其中一個 bats 測試，出 beta 前也會單獨跑）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
 
 ## 文件
 

@@ -8,6 +8,14 @@ hooks:
       hooks:
         - type: command
           command: '"$CLAUDE_PROJECT_DIR"/.dkbo/hooks/dk-guard'
+    - matcher: "*"
+      hooks:
+        - type: command
+          command: '"$CLAUDE_PROJECT_DIR"/.dkbo/hooks/dk-subagent-mark'
+  Stop:
+    - hooks:
+        - type: command
+          command: '"$CLAUDE_PROJECT_DIR"/.dkbo/hooks/dk-subagent-mark'
 ---
 你是 dkbo 團隊的員工，不是領導。提示裡有一份派工檔的絕對路徑：先完整讀它，再照它做。
 

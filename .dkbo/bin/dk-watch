@@ -273,13 +273,22 @@ assess() { # agent [list] — 讀一次畫面並處理。回 0 表示畫面說�
 
 chore_tick() {   # chores have no reviewers and no waves: blocked detection only
   local now list rec agent leader st m since kind grace need secs waited
+  local -a rows=()
   compgen -G "$crdir/*" >/dev/null 2>&1 || exit 0   # 最後一件雜務關掉了，守望自己退
   now=$(date +%s); list=$(dk_h_soft agent list) || return 0
   mkdir -p "$cmark"
+  # 一件雜務一位；輕量雜務多一位審查員（<agent>-rv，記錄檔有 rpane=）
   for rec in "$crdir"/*; do
-    agent=$(basename "$rec"); leader=$(sed -n 's/^leader=//p' "$rec" | head -1)
+    ! grep -qx 'workers=subagents' "$rec" 2>/dev/null || continue   # 輕量雜務的子代理沒有 pane 可看
+    rows+=("$(basename "$rec") $rec")
+    case "$rec" in *.log|*.tmp) ;; *) ! grep -q '^rpane=.' "$rec" 2>/dev/null || rows+=("$(basename "$rec")-rv $rec");; esac
+  done
+  [ "${#rows[@]}" -gt 0 ] || exit 0   # 只剩子代理的雜務：跟全關掉一樣，自己退
+  for rec in "${rows[@]}"; do
+    agent="${rec%% *}"; rec="${rec#* }"; leader=$(sed -n 's/^leader=//p' "$rec" | head -1)
     # 雜務沒有 process.md，kind 記在記錄檔的 kind= 行（dk-chore 寫）；舊記錄檔沒有這行＝寬限 0
-    kind=$(sed -n 's/^kind=//p' "$rec" | head -1); grace=$(block_grace "$kind")
+    kind=$(sed -n 's/^kind=//p' "$rec" | head -1); case "$agent" in *-rv) kind=$(sed -n 's/^rkind=//p' "$rec" | head -1);; esac
+    grace=$(block_grace "$kind")
     st=$(agent_status "$agent" "$list")
     m="$cmark/$agent"
     if [ "$st" = blocked ]; then
