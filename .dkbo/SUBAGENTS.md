@@ -38,7 +38,7 @@
 ## 限制
 - **沒有自己的身分**：子代理跟領導共用環境變數，所以 `dk-spawn` 替每人產生一支身分指令（`.blocked/sub/<員工>.sh`），派工檔會叫他用。忘了用就會被認成領導；寄給 leader 的訊息會被擋下並說明，但直接跑其他 `dk-*` 指令擋不住。
 - **工作目錄是領導的**：每個 Bash 指令都從領導的資料夾開始。派工檔要求每次 `cd` 到 worktree 並用絕對路徑；沒照做而改到主樹的檔，不在 worktree 的 diff 裡，結波與整枝評議前看一眼主樹的 `git status`。
-- **審查員唯讀不是完全保證**：Write 與 Edit 在專案與 worktree 裡只准寫還在跑的子代理任務的 `state/`（從目標路徑判斷是哪個任務，symlink 指到別處也擋；分不出是哪一位審查員的檔）；用 Bash 改檔擋不住，靠 `dk-wave-close` 拿真實 diff 比對所有權補足。
+- **審查員唯讀不是完全保證**：Write 與 Edit 在專案與 worktree 裡只准寫還在跑的子代理任務的 `state/`（從目標路徑判斷是哪個任務，symlink 指到別處也擋；分不出是哪一位審查員的檔）；用 Bash 改檔擋不住，靠 `dk-wave-close` 拿真實 diff 比對所有權補足。macOS 的檔案系統預設不分大小寫，guard 用字串比對路徑，大小寫寫得不同時擋不擋得住沒驗到。
 - **guard 要信任資料夾才有效**：hook 寫在 agent 定義檔裡，Claude Code 只在你信任這個資料夾後才載入；`claude -p` 會略過。`guard.log` 只記得到員工種類，記不到是哪一位；幾個任務同時在跑、指令裡又看不出屬於哪個時，照擋但不記。
 - **權限詢問**出現在你的 session，要你自己按；權限模式跟著主對話。
 - **model／effort 會被蓋掉**：環境有 `CLAUDE_CODE_EFFORT_LEVEL` 或 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` 時，實際跑的跟派工寫的可能不同。`dk-spawn` 會警告並在 process 記 `workers-override`。
@@ -58,7 +58,7 @@ Claude Code 2.1.358，2026-12-27。「實測」用 `claude -p`；其餘是官方
 | hook 在子代理內擋 Bash、Write | 用 `--agents` 載入時擋得住 | 實測；[hooks](https://code.claude.com/docs/en/hooks) |
 | hook 從 `.claude/agents/` 載入 | `-p` 下略過；互動、已信任的資料夾沒驗到 | 實測、sub-agents |
 | SendMessage 續用做完的子代理 | 派出時有給 `name` 就能用名字，沒給要用 agentId | 實測 |
-| 沒有 herdr 跑完整個任務（計畫審查到自動合併） | 跑得完；一波、一位 dev、審查員都是 claude | 實測（`claude -p`） |
+| 沒有 herdr 跑完整個任務（計畫審查到自動合併） | 跑得完：兩波、一位 dev，計畫審查、波審查、整枝評議都真的派了 claude 審查員 | 實測（`claude -p`） |
 | `/clear` 之後續用舊子代理 | 沒驗到，所以一律重派 | — |
 | 主對話的權限模式優先 | 文件說法，沒驗到 | [permission-modes](https://code.claude.com/docs/en/permission-modes) |
 | agent teams 開啟時的行為 | 沒驗到；文件說帶 `name` 會變成 teammate，建議關掉 | [agent-teams](https://code.claude.com/docs/en/agent-teams)、sub-agents |

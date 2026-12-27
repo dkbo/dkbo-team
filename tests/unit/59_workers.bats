@@ -480,3 +480,38 @@ second_task() { # → 另一個還在跑的子代理任務，這個 session 改�
   for w in '先用 TaskStop' '.claude/agents/' 'git add .claude/agents' 'dk-ws' 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS' 'https://code.claude.com/docs/en/agent-teams'; do
     grep -qF -- "$w" "$DK_ROOT/SUBAGENTS.md" || { echo "$w"; false; }; done
 }
+@test "settings.env 有 stdout 輸出：不污染選擇，多窗格照開多窗格、子代理照開子代理" {
+  herdr_env; printf 'echo hi\necho subagents\n' >> "$DK_ROOT/settings.env"
+  run --separate-stderr dk-task-new login "登入"; [ "$status" -eq 0 ]
+  d=$(ls -d "$DK_ROOT"/tasks/*-login); refute_grep DK_TASK_WORKERS "$d/.task.env"; refute_grep 'workers subagents' "$d/process.md"
+  set_env 'DK_WORKERS="subagents"'
+  run --separate-stderr dk-task-new two "乙"; [ "$status" -eq 0 ]; grep -q '^DK_TASK_WORKERS="subagents"' "$DK_ROOT"/tasks/*-two/.task.env
+  set_env 'exit 0'   # 讀到一半就結束，拿不到值
+  run dk-task-new three "丙"; [ "$status" -ne 0 ]; [ -n "$output" ]; [ -z "$(ls -d "$DK_ROOT"/tasks/*-three 2>/dev/null)" ]
+}
+@test "settings.env 執行期出錯：錯誤原樣印出一次才停；dk-chore 也不當成任一種" {
+  herdr_env; set_env 'DK_TEST_CMD="$NOPE_X/run"'
+  run dk-task-new login "登入"; [ "$status" -ne 0 ]; [ "$(grep -c 'NOPE_X: unbound variable' <<< "$output")" = 1 ]
+  [ -z "$(ls -d "$DK_ROOT"/tasks/*-login 2>/dev/null)" ]
+  unset HERDR_ENV; run dk-chore backend x; [ "$status" -ne 0 ]; grep -q NOPE_X <<< "$output"; refute grep -q 'not running inside herdr' <<< "$output"
+}
+@test ".task.env 的值看不懂（含空字串）：每一支判斷模式的指令都停，不落到任一邊" {
+  d=$(sub_task); n=$(basename "$d")
+  for v in '"sub"' '""'; do
+    sed -i "s/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS=$v/" "$d/.task.env"
+    for c in "dk-spawn backend" "dk-resume login" "dk-brief-check $d/brief.md" "dk-whoami" "dk-pending add --task $n 選 甲 乙" "dk-watch --ensure" "dk-task-close"; do
+      run $c; [ "$status" -ne 0 ] || { echo "沒停（$v）：$c"; false; }
+      grep -q 'DK_TASK_WORKERS' <<< "$output" || { echo "沒說原因：$c：$output"; false; }; done
+  done
+  [ ! -s "$DK_ROOT/.sessions/pending.jsonl" ]; no_herdr
+}
+@test "dk-pending 答覆時 .task.env 看不懂：答案照記，通知記 undelivered，不送也不碰 herdr" {
+  d=$(sub_task); i=$(dk-pending add --task "$(basename "$d")" "選哪個" 甲 乙)
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="sub"/' "$d/.task.env"
+  run dk-pending answer "${i}a"; [ "$status" -eq 0 ]; grep -q DK_TASK_WORKERS <<< "$output"
+  grep -q 'pending-answer' "$d/process.md"; grep -q 'undelivered leader-login \[DECISION\]' "$d/process.md"; no_herdr
+}
+@test "install.sh：既有 settings.env 的 DK_WORKERS 打錯字就停，不當成多窗格" {
+  t=$(mktemp -d); cp -r "$DK_ROOT" "$t/.dkbo"; git -C "$t" init -q; echo 'DK_WORKERS="subagent"' >> "$t/.dkbo/settings.env"
+  run "$t/.dkbo/install.sh" --target "$t"; rm -rf "$t"; [ "$status" -ne 0 ]; grep -q DK_WORKERS <<< "$output"
+}

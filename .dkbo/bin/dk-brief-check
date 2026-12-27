@@ -62,7 +62,7 @@ while IFS='|' read -r m globs ro _res; do
   done <<< "$(printf '%s\n%s\n' "$globs" "$ro" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -vE '^(|—)$' || true)"
 done <<< "$(printf '%s\n' "$owners" | sed "s/\\\\|/$esc/g")"
 # 子代理任務只派得出 claude：角色或審查欄用到別的 CLI，在開工前就擋（派工與審查時還會再擋一次）
-if [ -f "$tdir/.task.env" ] && [ "$(dk_workers_of "$tdir")" = subagents ]; then
+if [ -f "$tdir/.task.env" ] && dk_is_sub "$tdir"; then
   only="子代理模式只支援 claude"; other="一定要用它就重開任務，用 --workers panes"
   while IFS= read -r m; do
     [ -n "$m" ] || continue

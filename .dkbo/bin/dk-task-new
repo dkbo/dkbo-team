@@ -16,7 +16,8 @@ if [ "$sawgate" = 1 ]; then
   [ -z "$workers" ] || dk_die "--workers 只在開任務時決定，開了就不能換"
   dk_require_backend "$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-${1:-}" | tail -1 || true)"
 else
-  if [ -n "$workers" ]; then dk_workers_valid "$workers" --workers; else workers=$(dk_workers_default) || exit 1; fi
+  if [ -n "$workers" ]; then dk_workers_valid "$workers" --workers; else workers=$(dk_workers_default) || exit $?; fi
+  dk_workers_valid "$workers" DK_WORKERS   # 往下的判斷只剩兩種值
   if [ "$workers" = subagents ]; then dk_no_herdr; else dk_require_herdr; fi
 fi
 short="${1:-}"; shift || true
@@ -264,7 +265,7 @@ fi
 # base sha 也以交棒當下的 HEAD 為準，計畫拖幾天才開工時那才是對的起點。
 branch="dk/$short"
 ws="${HERDR_WORKSPACE_ID:-}"; root_pane="${HERDR_PANE_ID:-}"; bind=$(dk_bind_key)
-[ "$workers" = panes ] || { ws=""; root_pane=""; }   # 子代理任務沒有版面
+[ "$workers" != subagents ] || { ws=""; root_pane=""; }   # 子代理任務沒有版面
 # 上面兩個是人的 workspace 與 pane；計畫階段的 reviewer 填在這裡的右側
 rollback() { # 後面任一步死掉都不該留下半寫的任務資料夾或綁定
   rm -rf "$dir"; rm -f "$DK_ROOT/.sessions/$bind"
@@ -280,7 +281,7 @@ dk_render "$DK_ROOT/templates/brief.md"   "WORKTREE=（/dkbo-run 交棒時建立
 dk_render "$DK_ROOT/templates/process.md" "${vars[@]}" > "$dir/process.md"
 dk_render "$DK_ROOT/templates/task.env"   "${vars[@]}" > "$dir/.task.env"
 [ ! -d "$(dk_queue_dir "$short")" ] || echo 'DK_QUEUED="1"' >> "$dir/.task.env"   # 移出佇列後仍認得（見 dk_brief_queued）
-[ "$workers" = panes ] || { echo 'DK_TASK_WORKERS="subagents"' >> "$dir/.task.env"; dk_sub_wire; }
+[ "$workers" != subagents ] || { echo 'DK_TASK_WORKERS="subagents"' >> "$dir/.task.env"; dk_sub_wire; }
 if [ -f "$from" ]; then cp "$from" "$dir/request.md"      # --from 指向真的檔案：逐字複製，不是塞路徑
 else dk_render "$DK_ROOT/templates/request.md" "${vars[@]}" > "$dir/request.md"; fi
 : > "$dir/messages.log"

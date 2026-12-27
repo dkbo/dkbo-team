@@ -10,10 +10,20 @@ dk_workers_valid() { # VALUE 來源 → 不是兩個值之一就死；打錯字�
   dk_die "$2 是 '$1'：只能是 panes（多窗格）或 subagents（子代理）"
 }
 dk_workers_default() { # → settings.env 的 DK_WORKERS；在子殼讀，不動呼叫端的設定
-  # 這裡只偷看一個鍵：警告留給呼叫端之後的 dk_settings 印，才不會印兩次。語法壞掉則當場停
-  [ ! -f "$DK_ROOT/settings.env" ] || bash -n "$DK_ROOT/settings.env" || exit 1
+  # settings.env 是會執行的檔：它印到 stdout 的字不能混進回傳值；出錯就把錯誤原樣印出再停。成功時的警告
+  # 丟掉，留給呼叫端之後的 dk_settings 印，才不會印兩次。值放在最後一行、前面加記號，其餘都是 stderr。
+  local out v
+  [ ! -f "$DK_ROOT/settings.env" ] || bash -n "$DK_ROOT/settings.env" || exit $?
   # shellcheck disable=SC2030  # 刻意只在子殼生效
-  ( dk_settings 2>/dev/null; dk_workers_valid "$DK_WORKERS" "$DK_ROOT/settings.env 的 DK_WORKERS"; printf '%s' "$DK_WORKERS" )
+  out=$( ( dk_settings >/dev/null; printf '\n@%s' "$DK_WORKERS" ) 2>&1 ) || out="${out%$'\n'@*}"$'\n'
+  v="${out##*$'\n'}"
+  case "$v" in
+    @*) v="${v#@}";;
+    *) out="${out%$'\n'}"; [ -z "$out" ] || { printf '%s\n' "$out" >&2; exit 1; }
+       dk_die "$DK_ROOT/settings.env 沒有讀完就結束，不知道員工用哪一種";;
+  esac
+  dk_workers_valid "$v" "$DK_ROOT/settings.env 的 DK_WORKERS"
+  printf '%s' "$v"
 }
 dk_workers_of() { # TASK_DIR → 這個任務用哪一種；沒有鍵（舊任務、多窗格任務）＝panes
   local v
@@ -22,6 +32,10 @@ dk_workers_of() { # TASK_DIR → 這個任務用哪一種；沒有鍵（舊任�
   v="${v#\"}"; v="${v%\"}"
   dk_workers_valid "$v" "$1/.task.env 的 DK_TASK_WORKERS"
   printf '%s' "$v"
+}
+dk_is_sub() { # TASK_DIR → 0 子代理、1 多窗格；.task.env 看不懂就結束整支，不落到任一邊。不要包在 $( ) 裡用
+  local w; w=$(dk_workers_of "$1") || exit 1
+  [ "$w" = subagents ]
 }
 dk_bind_key() { # → .sessions/ 底下「這個 session 綁哪個任務」的檔名
   # 在 herdr 裡是 pane id；不在就用 Claude Code 給每個 Bash 指令的 session id（子代理與領導同一個）
@@ -45,7 +59,7 @@ dk_require_backend() { # [TASK_DIR] — 多窗格任務照舊要在 herdr 裡；
   local d="${1:-}" w=panes
   [ -n "$d" ] || d=$(dk_bound_dir)
   [ -z "$d" ] || w=$(dk_workers_of "$d") || exit 1
-  if [ "$w" = subagents ]; then dk_no_herdr; else dk_require_herdr; fi
+  case "$w" in subagents) dk_no_herdr;; panes) dk_require_herdr;; *) dk_workers_valid "$w" DK_TASK_WORKERS;; esac
 }
 # 子代理任務的 .panes 記的是假 pane（sub:<agent>）。每個呼叫點都已避開 herdr，這支是最後一道：
 # 漏掉的也只會得到失敗，不會真的打到 herdr。只在本行程有效，不 export，專案的測試指令看不到。

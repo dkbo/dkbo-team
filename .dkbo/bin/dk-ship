@@ -791,7 +791,8 @@ watch_review() { # → verdict（ready／triage／waiting／ended）、why、ask
   done
 }
 tell_leader() { # 內文（只帶編號與指令）— 背景等領導閒下來再送，做法同 dk-pending 的 notify_leader
-  if [ "${HERDR_ENV:-}" != 1 ] && [ "$(dk_workers_of "$td")" != subagents ]; then echo "$(dk_now) undelivered leader-${td##*/????-??-??-} [DECISION]" >> "$td/process.md"; return 0; fi
+  local w; w=$(dk_workers_of "$td") || w=""   # 看不懂（原因已印）：兩種送法都不試，只記沒送到
+  if [ -z "$w" ] || { [ "${HERDR_ENV:-}" != 1 ] && [ "$w" = panes ]; }; then echo "$(dk_now) undelivered leader-${td##*/????-??-??-} [DECISION]" >> "$td/process.md"; return 0; fi
   ( unset DK_MSG_BG DK_MSG_QUEUED DK_CHORE_FILE
     DK_TASK_DIR="$td" DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$DK_ROOT/bin/dk-msg" leader "[DECISION] $1" </dev/null >/dev/null 2>&1 3>&- 8>&- & )
 }

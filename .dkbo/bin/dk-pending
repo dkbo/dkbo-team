@@ -54,6 +54,7 @@ cmd_add() {
   opts='[]'
   [ $# -eq 0 ] || opts=$(printf '%s\n' "$@" | jq -Rnc '[inputs]')
   mkdir -p "$DK_ROOT/.sessions"
+  sub=0; if [ "$task" != "-" ] && dk_is_sub "$DK_ROOT/tasks/$task"; then sub=1; fi   # 看不懂就停在記下之前
   n=$(
     exec 9>"$log.lock"; lock
     n=$(items | jq '(map(.n) | max // 0) + 1')
@@ -62,7 +63,7 @@ cmd_add() {
       '{op: "add", n: $n, kind: $kind, task: $task, q: $q, opts: $opts, at: $at}' >> "$log"
     echo "$n"
   )
-  if [ "$task" = "-" ] || [ "$(dk_workers_of "$DK_ROOT/tasks/$task")" != subagents ]; then   # 子代理任務不碰 herdr
+  if [ "$sub" = 0 ]; then   # 子代理任務不碰 herdr
     herdr notification show "dkbo: 待決 $n" --body "$q" --sound request >/dev/null 2>&1 </dev/null || true
   fi
   echo "$n"
@@ -110,8 +111,9 @@ record() { # OP N CODE TEXT — 呼叫端持鎖且驗證過；TEXT 是選項文�
 # 題目與原話在 process.md，帶進來會超過 200 字元。寄件人就是領導本人，dk-msg 送不到時自己記
 # `undelivered leader-<短名> [DECISION]`。
 notify_leader() { # 資料夾名 編號串 結果
-  local td="$DK_ROOT/tasks/$1"
-  if [ ! -f "$td/.task.env" ] || { [ "${HERDR_ENV:-}" != 1 ] && [ "$(dk_workers_of "$td")" != subagents ]; }; then
+  local td="$DK_ROOT/tasks/$1" w
+  w=$(dk_workers_of "$td") || w=""   # 看不懂（原因已印）：答案已經記下，兩種送法都不試，只記沒送到
+  if [ ! -f "$td/.task.env" ] || [ -z "$w" ] || { [ "${HERDR_ENV:-}" != 1 ] && [ "$w" = panes ]; }; then
     printf '%s undelivered leader-%s [DECISION]\n' "$(dk_now)" "${1#????-??-??-}" >> "$td/process.md"; return 0
   fi
   ( unset DK_MSG_BG DK_MSG_QUEUED DK_CHORE_FILE

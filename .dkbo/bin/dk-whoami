@@ -8,7 +8,7 @@ else
   # 子代理跟領導共用環境，直接跑這支一定印 leader
   . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
   d=$(dk_bound_dir)
-  if [ -n "$d" ] && [ -f "$d/.panes" ] && [ "$(dk_workers_of "$d")" = subagents ]; then
+  if [ -n "$d" ] && [ -f "$d/.panes" ] && dk_is_sub "$d"; then
     echo "（這個 session 綁著子代理任務 $(basename "$d")。你若是被 Agent 工具派出來的，你不是 leader：照派工檔用身分指令 $d/.blocked/sub/<你的名字>.sh）" >&2
   fi
 fi

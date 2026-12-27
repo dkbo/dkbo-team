@@ -11,8 +11,9 @@ while [ $# -gt 0 ]; do case "$1" in
   --workers) workers="${2:-}"; dk_workers_valid "$workers" --workers; shift 2;;
   *) break;; esac; done
 had_settings=0; have=panes
-if [ -f "$target/.dkbo/settings.env" ]; then   # 語法壞掉、值看不懂都當 panes：下面另有訊息，也照舊驗 herdr
-  had_settings=1; have=$(unset DK_WORKERS; set +eu; . "$target/.dkbo/settings.env" >/dev/null 2>&1 </dev/null; printf '%s' "${DK_WORKERS:-panes}")
+if [ -f "$target/.dkbo/settings.env" ]; then   # 語法壞掉、沒讀完當 panes：下面另有訊息，也照舊驗 herdr；讀到的值不合法就停
+  had_settings=1; have=$(unset DK_WORKERS; set +eu; . "$target/.dkbo/settings.env" >/dev/null 2>&1 </dev/null; printf '%s' "${DK_WORKERS-panes}"); have="${have:-panes}"
+  dk_workers_valid "$have" "$target/.dkbo/settings.env 的 DK_WORKERS"
 fi
 if [ "$workers" != subagents ] && [ "$have" != subagents ]; then
   dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine

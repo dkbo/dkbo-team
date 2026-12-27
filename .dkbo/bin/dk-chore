@@ -5,8 +5,9 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"
 # 雜務不屬於任何任務，只有多窗格一種（見 SUBAGENTS.md）；專案選了子代理又不在 herdr 裡，光說「不在 herdr」看不懂
-if [ "${HERDR_ENV:-}" != 1 ] && [ "$(dk_workers_default)" = subagents ]; then
-  dk_die "雜務員工只有多窗格版，要在 herdr 裡跑。不在 herdr 裡就把這件事開成子代理任務（dk-task-new），或自己另外處理"
+if [ "${HERDR_ENV:-}" != 1 ]; then
+  w=$(dk_workers_default) || exit 1
+  [ "$w" != subagents ] || dk_die "雜務員工只有多窗格版，要在 herdr 裡跑。不在 herdr 裡就把這件事開成子代理任務（dk-task-new），或自己另外處理"
 fi
 dk_require_herdr
 dk_settings

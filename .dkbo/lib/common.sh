@@ -121,7 +121,7 @@ dk_task_env() {
   unset DK_TASK_WORKERS   # 只認檔裡的：環境裡殘留的值不能讓舊任務換成另一種
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
-  [ -z "${DK_TASK_WORKERS:-}" ] || dk_workers_valid "$DK_TASK_WORKERS" "$d/.task.env 的 DK_TASK_WORKERS"
+  [ -z "${DK_TASK_WORKERS+x}" ] || dk_workers_valid "$DK_TASK_WORKERS" "$d/.task.env 的 DK_TASK_WORKERS"
 }
 dk_process() { local d; d=$(dk_task_dir) || return 1; echo "$(dk_now) $*" >> "$d/process.md"; }
 dk_leader_name() { echo "leader-${DK_SHORT:?}"; }
