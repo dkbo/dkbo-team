@@ -5,7 +5,10 @@ setup() {
   setup_project; P="$PROJECT"; WT="$P/.worktrees/chore-fix"; REC="$DK_ROOT/.sessions/chores/$A"
   LD="$DK_ROOT/.sessions/light/$A"; LOG="$DK_ROOT/tasks/_chores/messages.log"
   { echo 'DK_TEST_CMD="true"'; echo 'DK_RISK_PATHS="danger/** .dkbo/bin/dk-ship"'; } >> "$DK_ROOT/settings.env"
+  # 夾具會帶進本倉進版控的紀錄：雜務的先清掉，下面才能假設只有自己開的那幾件
+  rm -r "$DK_ROOT/tasks/_chores"; mkdir "$DK_ROOT/tasks/_chores"; sed -i '/ | chore | /d' "$DK_ROOT/tasks/INDEX.md"
 }
+task_dirs() { find "$DK_ROOT/tasks" -mindepth 1 -maxdepth 1 -type d ! -name _chores | sort; }
 teardown() { teardown_project; }
 ok() { [ "$status" -eq 0 ] || { echo "exit $status：$output"; return 1; }; }
 no() { [ "$status" -ne 0 ] || { echo "不該成功：$output"; return 1; }; }   # 被擋
@@ -45,11 +48,12 @@ emp() { # dev|review 指令 — 像真的子代理：先貼派工檔那段環境
 
 # ── AC1、AC1b ────────────────────────────────────────────────────────────────
 @test "AC1: 派一位 sonnet/medium，開 worktree，不建任務；檔案清單寫進派工檔" {
-  run light; ok; [ -d "$WT" ]
+  before=$(task_dirs); run light; ok; [ -d "$WT" ]
   grep -q "^agent start $A --kind claude --pane wC:p2 -- --model sonnet --effort medium" "$HERDR_STUB_LOG"
   grep -qF 'src/** x.txt' "$LD/dev.dispatch.md"; grep -qF 'fix' "$LD/dev.dispatch.md"
   grep -q "^agent prompt $A 讀 $LD/dev.dispatch.md 並照做" "$HERDR_STUB_LOG"
-  [ -z "$(ls -d "$DK_ROOT/tasks/$(date +%F)-"* 2>/dev/null)" ]; grep -q '| fix | chore | working |' "$DK_ROOT/tasks/INDEX.md"
+  [ "$(task_dirs)" = "$before" ]   # 本倉自己的任務紀錄也在裡面，只比有沒有多
+  grep -q '| fix | chore | working |' "$DK_ROOT/tasks/INDEX.md"
 }
 @test "AC1: --model／--effort 改做的人，--review-model／--review-effort 改審的人；codex 用它的 S 檔" {
   made --model opus --effort low --review-model haiku --review-effort high
