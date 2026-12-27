@@ -76,3 +76,11 @@
 2026-12-27T16:10 tests-local: DK_TEST_CMD
 2026-12-27T16:11 review task skipped: 單波，波 1 審查即整枝評議
 2026-12-27T16:11 review 1 r3: a ok（必改 0）
+2026-12-27T16:43 wave-close 1 tests known-red 6 (tests/run.sh --changed origin/beta --parallel 4; base d918d56) 5 agents closed
+2026-12-27T16:43 known-red pass wave 1: tests/unit/12_task_close.bats: queue AC3: 沒有 flock → stderr 警告、記 merge-lock unavailable、照舊合併
+2026-12-27T16:43 known-red pass wave 1: tests/unit/26_watch_events.bats: dk-task-close 兩條都收，訂閱器不會變成沒人管的常駐行程
+2026-12-27T16:43 known-red pass wave 1: tests/unit/39_procs.bats: dk-wave-close 收掉綁在本任務 worktree 上的 listen 行程並記 reap；主樹的不動
+2026-12-27T16:43 known-red pass wave 1: tests/unit/39_procs.bats: dk-wave-open 收掉綁在本專案已刪除 worktree 上的孤兒（明文路徑與 scratchpad 編碼兩種），現存 worktree 的不動
+2026-12-27T16:43 known-red pass wave 1: tests/unit/39_procs.bats: dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
+2026-12-27T16:43 known-red pass wave 1: tests/unit/45_ship.bats: AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
+2026-12-27T16:43 wave 1 耗時 162m（dev 88m、審查 —）
