@@ -23,3 +23,16 @@
 2026-12-27T14:00 level 大
 2026-12-27T14:00 gate1 approved
 2026-12-27T14:00 finish wait
+2026-12-27T14:00 materialize repos main
+2026-12-27T14:00 handoff run-leader subagents
+2026-12-27T14:01 wave-open 1 repo main base d918d56
+2026-12-27T14:01 wave-open 1 base d918d56 members backend-light(L) backend-subs(L) backend-misc(L)
+2026-12-27T14:01 spawn lightroute-backend-light (claude L) override-model opus override-effort low
+2026-12-27T14:01 model 1 lightroute-backend-light dev claude L opus/low
+2026-12-27T14:01 spawn lightroute-backend-subs (claude L) override-model opus override-effort low
+2026-12-27T14:01 model 1 lightroute-backend-subs dev claude L opus/low
+2026-12-27T14:01 spawn lightroute-backend-misc (claude L) override-model opus override-effort low
+2026-12-27T14:01 model 1 lightroute-backend-misc dev claude L opus/low
+2026-12-27T14:01 agent-id lightroute-backend-light 34472e13-6677-4276-8bfa-52b47253f815
+2026-12-27T14:01 agent-id lightroute-backend-subs 36854876-117d-447e-a99a-50dcce722e40
+2026-12-27T14:01 agent-id lightroute-backend-misc 7330d65e-42ea-4316-9da3-7835b90466b8
