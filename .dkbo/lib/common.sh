@@ -112,14 +112,16 @@ dk_task_dir() {
   # 那個狀態」，不是函式最後一個指令的狀態。dk_env_set 的第一行是 `d=$(dk_task_dir) || return 1`，
   # 所以掛了 rollback 型 trap EXIT 的失敗路徑上，每一次 dk_env_set 都在第一行靜默退出。
   if [ -n "${DK_TASK_DIR:-}" ]; then echo "$DK_TASK_DIR"; return 0; fi
-  local f="$DK_ROOT/.sessions/${HERDR_PANE_ID:-none}"
+  local f; f="$DK_ROOT/.sessions/$(dk_bind_key)"
   [ -f "$f" ] || dk_die "no task bound to this pane; run dk-task-new or dk-resume <task>"
   echo "$DK_ROOT/tasks/$(cat "$f")"
 }
 dk_task_env() {
   local d; d=$(dk_task_dir) || return 1
+  unset DK_TASK_WORKERS   # 只認檔裡的：環境裡殘留的值不能讓舊任務換成另一種
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
+  [ -z "${DK_TASK_WORKERS:-}" ] || dk_workers_valid "$DK_TASK_WORKERS" "$d/.task.env 的 DK_TASK_WORKERS"
 }
 dk_process() { local d; d=$(dk_task_dir) || return 1; echo "$(dk_now) $*" >> "$d/process.md"; }
 dk_leader_name() { echo "leader-${DK_SHORT:?}"; }
@@ -174,7 +176,7 @@ dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同
 }
 dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
-  DK_LAYOUT="grid"
+  DK_LAYOUT="grid"; DK_WORKERS="panes"   # 員工怎麼跑，見 lib/workers.sh
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
@@ -278,3 +280,5 @@ dk_queue_set() { # SHORT KEY VALUE — 不在佇列裡就什麼都不做（不�
   [ -d "$d" ] || return 0
   printf '%s\n' "$3" > "$d/$2.tmp.$$" && mv "$d/$2.tmp.$$" "$d/$2"
 }
+# shellcheck source=lib/workers.sh
+. "$DK_ROOT/lib/workers.sh"

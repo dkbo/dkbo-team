@@ -6,7 +6,9 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
+if [ "${2:-}" = --run ]; then   # 子代理任務的 --run 不開 tab，不需要 herdr；其他用法照舊
+  dk_require_backend "$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-${1:-}" | tail -1 || true)"
+else dk_require_herdr; fi
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
 run=0; display=""
@@ -18,6 +20,7 @@ else
 fi
 dk_settings
 kind="$DK_LEADER_KIND"; model=""; effort=""; queue=""
+nflags=$#
 while [ $# -gt 0 ]; do case "$1" in --kind) kind="$2";; --model) model="$2";; --effort) effort="$2";; --queue) queue="$2";; *) dk_die "unknown flag $1";; esac; shift 2; done
 if [ -n "$queue" ]; then
   [ "$run" = 0 ] || dk_die "--queue 不能與 --run 並用"
@@ -112,6 +115,12 @@ if [ "$run" = 1 ]; then
     || dk_die "任務 $short 還沒過關卡①（process.md 沒有 gate1 approved）：先給人確認再 dk-task-new $short --gate1"
   [ -z "${DK_WAVE:-}" ] || dk_die "任務 $short 還有開著的波（wave $DK_WAVE）：先 dk-wave-close 收完這一波再交棒"
 
+  if dk_sub; then
+    [ "$nflags" = 0 ] || dk_die "子代理模式不另外起領導（就是你現在這個 session），--kind／--model／--effort 不適用"
+    mkdir -p "$DK_ROOT/.sessions"; basename "$dir" > "$DK_ROOT/.sessions/$(dk_bind_key)"   # 換過 session 再跑也綁得回來
+    if [ -f "$dir/.repos" ]; then echo "dk-leader: 任務 $short 已經切好 worktree，你就是執行領導：dk-resume 看現況，接著跑波"; exit 0; fi
+  fi
+
   pane_agent_name() { herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.name // empty' || true; }
 
   # 「實體化了沒」＝ .repos 在不在（契約）。不看 .task.env 的 DK_WORKTREE：那是主 repo 的
@@ -138,8 +147,9 @@ if [ "$run" = 1 ]; then
     # workspace，開回舊的那一個他根本看不到（BACKLOG #17，人拍板的語意反轉）。
     # 兩者不同時回寫 DK_WORKSPACE 並落盤，好讓 dk-spawn 的溢出 tab 開在同一個 workspace。
     ws="${HERDR_WORKSPACE_ID:-${DK_WORKSPACE:-}}"
-    [ -n "$ws" ] || dk_die "DK_WORKSPACE 與 HERDR_WORKSPACE_ID 都是空的；--run 要在 herdr 環境內跑（要有所屬的 workspace）"
-    if [ -z "${DK_WORKSPACE:-}" ]; then dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
+    [ -n "$ws" ] || dk_sub || dk_die "DK_WORKSPACE 與 HERDR_WORKSPACE_ID 都是空的；--run 要在 herdr 環境內跑（要有所屬的 workspace）"
+    if dk_sub; then :
+    elif [ -z "${DK_WORKSPACE:-}" ]; then dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
     elif [ "$ws" != "$DK_WORKSPACE" ]; then
       moved="workspace $DK_WORKSPACE → $ws（--run 開在當下所在的 workspace）"
       dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
@@ -182,6 +192,14 @@ if [ "$run" = 1 ]; then
       # .task.env 的 DK_WORKTREE／DK_BASE 記主 repo（第一列）；其餘 repo 一律走 .repos。
       rname=$(dk_repos_names "$dir" | head -1)
       wt_path=$(dk_repo_field "$dir" "$rname" wt); base_sha=$(dk_repo_field "$dir" "$rname" base)
+    fi
+    if dk_sub; then   # 不開 tab：目前這個 session 直接當執行領導
+      env_written=1
+      dk_env_set DK_WORKTREE "$wt_path" && dk_env_set DK_BASE "$base_sha" || rb_die "寫不進 $dir/.task.env"
+      dk_process "materialize repos $(dk_repos_names "$dir" | tr '\n' ' ' | sed 's/ $//') tab -"
+      dk_process "handoff run-leader pane -"
+      echo "dk-leader: worktree 已切好（$wt_path）。你就是執行領導，不用換 session：從 dk-wave-open 1 開始"
+      exit 0
     fi
     # 任務根 tab 只是一個「cwd 指向主樹、label 是給人看的標題」的容器：領導必須站在主樹（.dkbo/ 在
     # 主樹，跑的也是主樹的腳本），員工 pane 照舊各自 --cwd。所以不用 herdr worktree create

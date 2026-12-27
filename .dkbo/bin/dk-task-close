@@ -12,7 +12,7 @@
 #   預檢過才合；子 repo 先、主 repo 最後。exit 4 之後排除原因重跑會接著合，已合的不重合。見 ms_* 函式。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
+dk_require_backend
 # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
 # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
 unset DK_FINISH
@@ -626,6 +626,13 @@ cleanup() {
     done <<< "$(repo_rows)"
   fi
   for t in ${DK_TABS:-}; do herdr tab close "${t#*=}" >/dev/null 2>&1 </dev/null || true; done
+  if dk_sub; then   # 綁定檔一個 session 一個：/clear 或換 session 之後留下的舊綁定也一起收
+    rm -rf "$dir/.panes" "$dir/.blocked"
+    for t in "$DK_ROOT/.sessions/"*; do
+      if [ -f "$t" ] && [ "$(head -c 200 "$t" 2>/dev/null | tr -d '\0')" = "$(basename "$dir")" ]; then rm -f "$t"; fi
+    done
+    return 0
+  fi
   rm -rf "$dir/.panes" "$dir/.blocked" "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
   herdr agent rename "$HERDR_PANE_ID" --clear >/dev/null 2>&1 || true
 }

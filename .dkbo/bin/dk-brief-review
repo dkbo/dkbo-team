@@ -17,6 +17,7 @@ if [ "$overcap" = 1 ]; then
   [ "$recheck" = 1 ] || dk_die "--over-cap 只能跟 --recheck 一起用（到上限時人要再審一輪）"
   dk_brief_overcap_check "$overcap_text"
 fi
+if dk_sub && [ -n "$kinds" ]; then dk_sub_kinds "$kinds" "--kinds"; fi
 
 req="$dir/request.md"
 [ -s "$req" ] || dk_die "缺需求原文 $req —— 先把人的原話逐字抄進去。reviewer 少了它只能在 brief 的自我一致性裡打轉，看不出 brief 漏掉了什麼。"

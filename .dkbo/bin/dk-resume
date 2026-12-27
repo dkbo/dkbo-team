@@ -7,6 +7,8 @@ if [ -n "${1:-}" ]; then
   [ -n "$t" ] && [ -d "$DK_ROOT/tasks/$t" ] || dk_die "no task '$1'"
   # 已結案（dk-task-close 的每條結案路徑都刪 .panes）只看不寫：綁定、守望、任何檔都不動
   if [ ! -f "$DK_ROOT/tasks/$t/.panes" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"
+  elif [ "$(dk_workers_of "$DK_ROOT/tasks/$t")" = subagents ]; then
+    mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/$(dk_bind_key)"
   else mkdir -p "$DK_ROOT/.sessions"; echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"; fi
 fi
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
@@ -52,7 +54,18 @@ stale_panes() {
     printf '⚠ %s：pane 沒有 DK_AGENT 環境變數（多半是 herdr 重啟後還原的），dk-msg 與 guard 都不會動 —— %s\n' "$agent" "$(respawn_hint "$agent")"
   done < "$dir/.panes"
 }
-stale=$(stale_panes || true)
+stale=""; if dk_sub; then dk_no_herdr; else stale=$(stale_panes || true); fi
+sub_list() { # 子代理任務的「在線員工」：只看紀錄。腳本看不到子代理還在不在，列還沒交差的與怎麼接回
+  local agent epoch st n=0
+  while read -r agent _ epoch _; do
+    [ -n "$agent" ] || continue
+    st=$(dk_sub_state "$dir" "$agent")
+    [ "$st" != "done" ] || continue
+    n=$((n + 1)); printf '%s（%s，派出 %s 分鐘）接不回就：%s\n' "$agent" "$st" "$(( (now_s - ${epoch:-$now_s}) / 60 ))" "$(respawn_hint "$agent")"
+  done < "$dir/.panes"
+  [ "$n" -gt 0 ] || { echo "（無）"; return 0; }
+  echo "同一個對話派的：先等它的最後回覆，或用 SendMessage 續（名字找不到就用 agentId）。/clear 過或 session 重開過：一律當作接不回，照上面的指令重派，它會從 state 檔續作。"
+}
 # 要人決定的事跨任務集中在一份清單（dk-pending）；這裡只報件數。一項一行「N. [任務] 題目」，題目不含換行。
 pending=$("$DK_ROOT/bin/dk-pending" list 2>/dev/null | grep -c '^[0-9][0-9]*\. \[' || true)
 render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
@@ -67,7 +80,9 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
   if [ -f "$dir/.repos" ]; then
     if dk_repos_multi; then dk_repos_rows "$dir" | awk '{printf "%s → %s\n", $1, $3}'
     else dk_repos_rows "$dir" | awk 'NR==1{print $3}'; fi
-    echo "tab: ${DK_TASK_TAB:-}"
+    if dk_sub; then echo "員工：子代理（見 $DK_ROOT/SUBAGENTS.md）"; else echo "tab: ${DK_TASK_TAB:-}"; fi
+  elif dk_sub; then
+    echo "尚未切 worktree（/dkbo-run 會跑 dk-leader $DK_SHORT --run；不開 tab，就由這個 session 當執行領導）"
   else
     echo "尚未交棒（/dkbo-run 會跑 dk-leader $DK_SHORT --run：切 worktree、開 tab、把領導搬進去）"
   fi
@@ -102,9 +117,11 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
   if [ -n "$rul" ]; then if [ "$3" -gt 0 ]; then printf '%s\n' "$rul" | tail -n "$3"; else printf '%s\n' "$rul"; fi; fi
   echo "## process（最後 $1 行）"; tail -n "$1" "$dir/process.md"
   echo "## 未處理訊息（最後一則 ACK 之後，寄給 leader）"
-  awk -v me="$(dk_leader_name)" '$2==me && $3=="[ACK]" {buf=""; next} index($0, "-> " me " ")>0 {buf=buf $0 "\n"} END{printf "%s", buf}' "$dir/messages.log"
+  # 子代理任務：員工之間的訊息也要領導轉達，一起列出來
+  awk -v sub_="$(dk_sub && echo 1 || echo 0)" -v me="$(dk_leader_name)" '$2==me && $3=="[ACK]" {buf=""; next} (index($0, "-> " me " ")>0 || (sub_ == 1 && $2 != me)) {buf=buf $0 "\n"} END{printf "%s", buf}' "$dir/messages.log"
   echo "## state 摘要（每檔前 $2 行）"
   for f in "$dir"/state/*.md; do [ -f "$f" ] || continue; case "$f" in *.report.md) continue;; esac; n=$(basename "$f" .md); head -n "$2" "$f" | sed "s/^/$n: /"; done
+  if dk_sub; then echo "## 子代理（還沒交差的）"; if [ -f "$dir/.panes" ]; then sub_list; else echo "（無）"; fi; else
   echo "## 在線員工（每 tab 一行）"
   list=$(herdr agent list 2>/dev/null | jq -r '(.result.agents // [])[] | select(.name != null) | "\(.name) \(.agent_status)"' 2>/dev/null || true)
   if [ -s "$dir/.panes" ]; then
@@ -114,6 +131,7 @@ render() { # $1=process lines $2=state lines $3=ruling lines (0 = all)
       END{for(i=1;i<=k;i++) printf "tab %s:%s\n", order[i], row[order[i]]}' "$dir/.panes"
   else printf '%s\n' "$list" | grep "^$DK_SHORT-" || echo "（無）"; fi
   [ -z "$stale" ] || printf '%s\n' "$stale"
+  fi
   # BACKLOG 是跨任務記憶，只會長不會短；整份 cat 會把 150 行的預算吃掉（0.11.0 結案補四條就把
   # 恢復包撐爆、CI 紅掉）。只印表頭與最後 8 條，其餘留一行指路。
   bl="$DK_ROOT/tasks/BACKLOG.md"

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# dk-guard-sub — 子代理員工的 PreToolUse hook（接線在 .dkbo/agents/*.md 的 frontmatter）。
+#
+# 子代理用的是領導那個行程的環境，沒有 DK_ROOT、DK_TASK_DIR、DK_AGENT，這支先補好再處理：
+#   Bash：交給 dk-guard，拒絕清單、專案自訂樣式與 guard.log 都是同一套（記的名字是 agent 種類，hook 分不出是哪一位）。
+#   Write／Edit：只有 dkbo-reviewer 會接到。專案、worktree 裡只准寫本任務的 state/，其他一律拒絕。
+# 任務從 .sessions/ 的綁定找（pane id 或輸入的 session_id）。找不到任務時 reviewer 寫專案內的檔一律拒絕。
+# 跟 dk-guard 一樣不是安全邊界：reviewer 仍可能用 Bash 寫檔，那要靠 dk-wave-close 的 diff 比對。
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; DK_ROOT="$(dirname "$here")"; export DK_ROOT
+command -v jq >/dev/null 2>&1 || exit 0
+input=$(cat) || exit 0
+get() { printf '%s' "$input" | jq -r "$1 // empty | tostring" 2>/dev/null || true; }
+type=$(get .agent_type); sid=$(get .session_id); tool=$(get .tool_name)
+b=""; dir=""
+if [ -n "${HERDR_PANE_ID:-}" ]; then b="$HERDR_PANE_ID"; elif [[ "$sid" =~ ^[A-Za-z0-9_-]+$ ]]; then b="sid-$sid"; fi
+if [ -n "$b" ] && [ -f "$DK_ROOT/.sessions/$b" ]; then dir="$DK_ROOT/tasks/$(cat "$DK_ROOT/.sessions/$b")"; fi
+
+case "$tool" in
+  Write|Edit|NotebookEdit) ;;
+  *) # 不用 exec：輸入已經讀走了，要再餵一次
+    printf '%s' "$input" | DK_TASK_DIR="$dir" DK_AGENT="${type:-subagent}" "$here/dk-guard"; exit $?;;
+esac
+[ "$type" = dkbo-reviewer ] || exit 0
+f=$(get '.tool_input.file_path // .tool_input.notebook_path')
+deny() { echo "dkbo guard: 已擋下寫入 ${f:-（沒有路徑）}。審查員只讀，只能寫自己在 ${dir:-<任務>}/state/ 的 state 與 report（用絕對路徑）。做不到就 dk-msg leader \"[ESCALATE] …\"，不要換寫法繞過。" >&2; exit 2; }
+case "$f" in ''|*/../*|*/..|*/./*) deny;; /*) ;; *) deny;; esac   # 相對路徑與繞路的寫法判不準，一律擋
+if [ -n "$dir" ]; then case "$f" in "$dir/state/"?*) exit 0;; esac; fi
+case "$f" in "$(dirname "$DK_ROOT")"/*) deny;; esac
+if [ -n "$dir" ] && [ -f "$dir/.repos" ]; then   # 多 repo：worktree 與別的 repo 可能在專案外
+  while read -r _ rroot rwt _; do
+    for p in "$rroot" "$rwt"; do if [ -n "$p" ]; then case "$f" in "$p"/*) deny;; esac; fi; done
+  done < "$dir/.repos"
+fi
+exit 0

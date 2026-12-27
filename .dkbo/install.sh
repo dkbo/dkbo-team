@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
-# .dkbo/install.sh [--target DIR]  — wire dkbo into a project (idempotent).
+# .dkbo/install.sh [--target DIR] [--workers panes|subagents]  — wire dkbo into a project (idempotent).
+#   --workers subagents：第一次安裝就選子代理模式（寫進新建的 settings.env），不要求 herdr。見 SUBAGENTS.md
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
-dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
-target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
+target="$(dirname "$here")"; workers=""
+while [ $# -gt 0 ]; do case "$1" in
+  --target) target="$(cd "$2" && pwd)"; shift 2;;
+  --workers) workers="${2:-}"; dk_workers_valid "$workers" --workers; shift 2;;
+  *) break;; esac; done
+had_settings=0; have=panes
+if [ -f "$target/.dkbo/settings.env" ]; then   # 語法壞掉、值看不懂都當 panes：下面另有訊息，也照舊驗 herdr
+  had_settings=1; have=$(unset DK_WORKERS; set +eu; . "$target/.dkbo/settings.env" >/dev/null 2>&1 </dev/null; printf '%s' "${DK_WORKERS:-panes}")
+fi
+if [ "$workers" != subagents ] && [ "$have" != subagents ]; then
+  dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+fi
 cd "$target"
 append_line() { # FILE LINE — append LINE, first making sure FILE ends with a newline
   [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ] || echo >> "$1"
@@ -40,6 +51,13 @@ seed tasks/BACKLOG.md BACKLOG.seed.md
 seed decisions.md decisions.seed.md
 seed PROJECT.md PROJECT.seed.md
 seed settings.env settings.seed.env
+if [ -n "$workers" ] && [ "$workers" != "$have" ]; then
+  if [ "$had_settings" = 0 ]; then
+    sed "s/^DK_WORKERS=\"[a-z]*\"/DK_WORKERS=\"$workers\"/" .dkbo/settings.env > .dkbo/settings.env.tmp && mv .dkbo/settings.env.tmp .dkbo/settings.env
+    have="$workers"
+  else echo "install.sh: .dkbo/settings.env 已經有了，沒有改它的 DK_WORKERS（現在是 $have）；要換自己改那一行"; fi
+fi
+if [ "$have" = subagents ]; then DK_PROJECT_ROOT="$target" dk_sub_wire; fi
 # 入口檔。Claude Code 只要在目前資料夾或上層看到 CLAUDE.md，預設就不讀 AGENTS.md：多 repo 的產品資料夾
 # 底下還有各自帶規則的 repo，所以那裡只用 AGENTS.md。DK_REPOS 只看這個專案自己的 settings.env（上面剛 seed 好）。
 # 下面每一行提到 CLAUDE.md 的訊息都以「install.sh: 」開頭：dk-ws upgrade 靠這個前綴轉印。
@@ -107,6 +125,6 @@ fi
 mkdir -p .dkbo/tasks/_chores .dkbo/.sessions
 touch .dkbo/tasks/_chores/.gitkeep .dkbo/.sessions/.gitkeep
 chmod +x .dkbo/bin/* .dkbo/install.sh
-for h in dk-guard dk-session; do [ ! -f ".dkbo/hooks/$h" ] || chmod +x ".dkbo/hooks/$h"; done
+for h in dk-guard dk-guard-sub dk-session; do [ ! -f ".dkbo/hooks/$h" ] || chmod +x ".dkbo/hooks/$h"; done
 ver=unknown; [ -f .dkbo/VERSION ] && ver=$(tr -d '[:space:]' < .dkbo/VERSION)
 echo "dkbo $ver installed into $target"

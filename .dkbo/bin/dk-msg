@@ -2,7 +2,7 @@
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+if [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_backend; fi
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -78,7 +78,8 @@ fi
 # .panes 不在＝任務已結案（dk-task-close 刪它）：還在背景送的那一份不能對已 commit 的任務目錄
 # 記 watch died、改 .task.env、起一對第一輪就自己退出的守望（rest 波 1 審查 M1）。
 wake_watch() {
-  [ "$chore" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
+  [ "$chore" = 0 ] && [ -f "$dir/.panes" ] || return 0
+  [ -z "${DK_NO_WATCH:-}" ] || dk_sub || return 0   # 子代理任務的 --ensure 不起背景行程，只當場判定一次
   "$DK_ROOT/bin/dk-watch" --ensure </dev/null >/dev/null 2>&1 || true
 }
 
@@ -95,6 +96,11 @@ if [ "$chore" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: chore workers may only message leader" >&2; exit 2; fi
 if [ "${DK_ISOLATED:-0}" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: you are isolated; only leader may be messaged" >&2; exit 2; fi
+
+# 子代理沒有自己的環境變數，忘了用身分指令就會被認成領導：領導不會寄訊息給自己，擋下來說清楚。
+# [DECISION] 例外：dk-pending 與 dk-ship 就是用領導的名義把人的答覆送進來。
+if [ "$chore" = 0 ] && dk_sub && [ "$sender" = "$leader" ] && [ "$target" = "$leader" ] && [ "$type" != DECISION ]; then
+  echo "dk-msg: 沒有帶身分。你若是子代理，改用派工檔裡的身分指令（$dir/.blocked/sub/<你的名字>.sh dk-msg …）" >&2; exit 2; fi
 
 # AC8：切片過期提示。寄件者是領導、對象是員工、類型是指派型訊息時，brief.md 比對方讀的那份
 # 切片新就代表他手上的是舊切片——不擋（訊息照送），只是先提醒領導自己去想清楚要不要重產。
@@ -249,6 +255,24 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
     printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
+
+# 子代理任務：腳本送不到任何人手上，只落檔並做跟「送達」相同的登記，誰該再做什麼印給跑指令的人。
+# 員工送給領導的：它結束時的最後回覆就是通知。領導送給員工的：領導照印出來的參數呼叫 SendMessage。
+if [ "$chore" = 0 ] && dk_sub; then
+  if [ "$target" != "$leader" ] && ! in_panes "$target"; then
+    echo "$(dk_now) $sender -> $target [UNDELIVERED] [$type] $body" >> "$log"
+    [ "$sender" != "$leader" ] || dk_process "undelivered $target [$type]"
+    echo "dk-msg: 名單裡沒有 $target（已收工或打錯名字）；已記 UNDELIVERED" >&2; exit 1
+  fi
+  note=$(delivered_note)
+  if [ "$target" != "$leader" ] && { [ "$type" = TASK ] || [ "$type" = BUG ]; }; then redispatch "$target"; fi
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; note_rework || true; wake_watch
+  if [ "$target" = "$leader" ]; then
+    [ "$sender" = "$leader" ] || echo "dk-msg: 已落紀錄。領導要等你結束、收到你的最後回覆才會來讀"
+  elif [ "$sender" = "$leader" ]; then dk_sub_send "$target" "$line$note"
+  else echo "dk-msg: 已落紀錄，但不會叫醒 $target。在你的最後回覆裡請領導轉給 $target"; fi
+  exit 0
+fi
 
 # dev → qa 的 [DONE] 改背景送：qa 多半正在寫探測腳本，前景等它閒下來會把 dev 的 pane 卡住
 # 12–30 分（下游專案 A 的 autofold 22／13 分、下游專案 B 30 分），而 qa 本來就會自己看 dev 的 state 開工。

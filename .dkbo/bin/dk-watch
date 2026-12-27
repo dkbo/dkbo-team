@@ -81,6 +81,7 @@ ensure_events() { # 訂閱器與輪詢是兩條獨立的命脈，各自 ensure�
   echo "events: started (pid $new)"
 }
 
+if [ "$chores" = 0 ] && dk_sub; then ensure=0; fi   # 不起常駐行程，走下面的 sub_tick
 if [ "$ensure" = 1 ] && [ -z "${DK_NO_WATCH:-}" ]; then
   ensure_lock "$DK_ROOT/.sessions/$(basename "$dir").watch.lock"
   dk_task_env   # 鎖外讀到的 pid 可能已被前一個 --ensure 改掉，鎖內重讀
@@ -378,6 +379,74 @@ idle_check() { # NOW LIST
   done < "$dir/.panes"
 }
 
+dev_aggregate() { # NOW — 本波 dev 交齊了就通知領導一次；tick 與子代理任務的 --ensure 共用
+  local now="$1" m agent sname _pane _epoch group
+  # 本波 dev 全員完成 → 推一則聚合 [DONE]，取代員工逐筆的回報。四人波原本是四次全量喚醒，
+  # 而領導在收齊之前做不了下一步（dk-review-pack 要的是整波的差異）。真相來源跟 dk-wave-close
+  # 的 gate 0 同一個：各自的 state 檔，不是員工自報的訊息 —— 員工那側的 [DONE] 只落盤。
+  # qa 與 reviewer 是 group review，不在這裡等：領導收到聚合就能去打差異包，qa 仍並行跑著。
+  if [ -n "${DK_WAVE:-}" ]; then
+    local devs="" cnt=0 all=1 sb waiting="" resent=0 sent was sums=""
+    sb=$(standby_list); m="$dir/.blocked/wave-$DK_WAVE.devdone"
+    while read -r agent _pane _epoch group _; do
+      [ "${group:-}" = dev ] || continue
+      sname="${agent#"$DK_SHORT"-}"
+      case "$sb" in *" $sname "*) waiting="${waiting:+$waiting, }$sname"; continue;; esac
+      cnt=$((cnt+1))
+      # 推過之後他又送了一則 [DONE]：送出時的內容跟推的當時不同，就是返工後又交。先 mv 認領再讀，
+      # 每一則只算一次。舊版留下的 devdone 沒有 state= 行，比不出來就不重推。
+      sent="$dir/.blocked/wave-$DK_WAVE.$sname.sent"
+      if mv "$sent" "$sent.claim" 2>/dev/null; then
+        was=$(sed -n "s/^state=$sname //p" "$m" 2>/dev/null | head -1 || true)
+        if [ -n "$was" ] && [ "$was" != "$(cat "$sent.claim")" ]; then resent=1; fi
+        rm -f "$sent.claim"
+      fi
+      if dev_delivered "$agent" "$sname"; then
+        devs="${devs:+$devs, }$sname"; sums="${sums}state=$sname $(cksum < "$dir/state/$sname.md")"$'\n'
+      else all=0; break; fi
+    done < "$dir/.panes"
+    # 有人把 state 改離 done（自己返工、被退件），上一則「全員完成」就不成立了：標記不清的話，他再交時
+    # 不會再推（shipci 波 1）。還沒送到的那一則也跟著作廢。各人的 .done latch 不動。
+    if [ "$cnt" -gt 0 ] && { [ "$all" = 0 ] || [ "$resent" = 1 ]; }; then rm -f "$m"; fi
+    if [ "$cnt" -gt 0 ] && [ "$all" = 1 ]; then
+      if ! { [ -f "$m" ] && grep -q '^delivered$' "$m"; }; then
+        # at= 是 qa 閒置計時的起點（AC2）；不用 mtime，delivered 行的追加會改掉它
+        if [ ! -f "$m" ]; then dk_process "dev-done wave $DK_WAVE ($cnt: $devs)${waiting:+ standby: $waiting}"; printf 'notified\nat=%s\n%s' "$now" "$sums" > "$m"; fi
+        if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" \
+             "[DONE] from dk-watch: wave $DK_WAVE dev 全員完成（$cnt 位：$devs${waiting:+；待命 $waiting 不等}）→ dk-review-pack $DK_WAVE"; then
+          # 送的這幾秒內 dk-msg 可能重派了人、把標記刪了：不能用 >> 憑空造一個 delivered 出來
+          marker_add "$m" delivered || true; fi
+      fi
+    fi
+  fi
+}
+
+# 子代理任務沒有畫面可看，也沒有背景守望：每次有人跑 dk-msg、dk-spawn、dk-wave-open、dk-resume（都會叫
+# --ensure）就當場判一次。通知寫進 messages.log，領導收到子代理的最後回覆、來讀紀錄時看得到。
+# 逾時只提醒、不熔斷 kind：看不到子代理是在忙還是停了，而且只有 claude 一種，熔斷就沒有人可派。
+sub_tick() {
+  [ -f "$dir/.panes" ] || return 0
+  local now agent _pane epoch group st m
+  now=$(date +%s); mkdir -p "$dir/.blocked"
+  notify_leader() { echo "$(dk_now) dk-watch -> $(dk_leader_name) ${3/ from dk-watch:/}" >> "$dir/messages.log"; }
+  dev_aggregate "$now"
+  while read -r agent _pane epoch group _; do
+    [ "${group:-}" = review ] && [[ "$agent" == *-reviewer-* ]] && [[ "${epoch:-}" =~ ^[0-9]+$ ]] || continue
+    round_done "$agent" && continue
+    [ $((now - epoch)) -gt $((DK_REVIEW_TIMEOUT_MIN * 60)) ] || continue
+    m="$dir/.blocked/$agent.working"
+    [ "$(head -1 "$m" 2>/dev/null || true)" != "$epoch" ] || continue
+    echo "$epoch" > "$m"; dk_process "timeout $agent working (no kind down)"
+    notify_leader "" "" "[TIMEOUT] from dk-watch: $agent 派出 $(((now - epoch) / 60)) 分鐘還沒交（未熔斷）"
+  done < "$dir/.panes"
+  m="$dir/.blocked/wave-${DK_WAVE:-0}.timeout"
+  if [ -n "${DK_WAVE:-}" ] && [ ! -f "$m" ] && [[ "${DK_WAVE_TIMEOUT_MIN:-0}" =~ ^[1-9][0-9]*$ ]] \
+     && [[ "${DK_WAVE_STARTED:-}" =~ ^[0-9]+$ ]] && [ $((now - DK_WAVE_STARTED)) -gt $((DK_WAVE_TIMEOUT_MIN * 60)) ]; then
+    echo notified > "$m"; dk_process "timeout wave $DK_WAVE (${DK_WAVE_TIMEOUT_MIN}min)"
+    notify_leader "" "" "[TIMEOUT] from dk-watch: wave $DK_WAVE 超過 $DK_WAVE_TIMEOUT_MIN 分鐘未收尾"
+  fi
+}
+
 tick() {
   [ -f "$dir/.panes" ] || exit 0
   dk_title_sync "$dir" || true   # 放在 agent list 之前：那一步失敗會直接結束這一輪
@@ -447,44 +516,7 @@ tick() {
     if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "[TIMEOUT] from dk-watch: $agent 逾時${tag}"; then echo delivered >> "$m"; fi
   done < "$dir/.panes"
 
-  # 本波 dev 全員完成 → 推一則聚合 [DONE]，取代員工逐筆的回報。四人波原本是四次全量喚醒，
-  # 而領導在收齊之前做不了下一步（dk-review-pack 要的是整波的差異）。真相來源跟 dk-wave-close
-  # 的 gate 0 同一個：各自的 state 檔，不是員工自報的訊息 —— 員工那側的 [DONE] 只落盤。
-  # qa 與 reviewer 是 group review，不在這裡等：領導收到聚合就能去打差異包，qa 仍並行跑著。
-  if [ -n "${DK_WAVE:-}" ]; then
-    local devs="" cnt=0 all=1 sb waiting="" resent=0 sent was sums=""
-    sb=$(standby_list); m="$dir/.blocked/wave-$DK_WAVE.devdone"
-    while read -r agent _pane _epoch group _; do
-      [ "${group:-}" = dev ] || continue
-      sname="${agent#"$DK_SHORT"-}"
-      case "$sb" in *" $sname "*) waiting="${waiting:+$waiting, }$sname"; continue;; esac
-      cnt=$((cnt+1))
-      # 推過之後他又送了一則 [DONE]：送出時的內容跟推的當時不同，就是返工後又交。先 mv 認領再讀，
-      # 每一則只算一次。舊版留下的 devdone 沒有 state= 行，比不出來就不重推。
-      sent="$dir/.blocked/wave-$DK_WAVE.$sname.sent"
-      if mv "$sent" "$sent.claim" 2>/dev/null; then
-        was=$(sed -n "s/^state=$sname //p" "$m" 2>/dev/null | head -1 || true)
-        if [ -n "$was" ] && [ "$was" != "$(cat "$sent.claim")" ]; then resent=1; fi
-        rm -f "$sent.claim"
-      fi
-      if dev_delivered "$agent" "$sname"; then
-        devs="${devs:+$devs, }$sname"; sums="${sums}state=$sname $(cksum < "$dir/state/$sname.md")"$'\n'
-      else all=0; break; fi
-    done < "$dir/.panes"
-    # 有人把 state 改離 done（自己返工、被退件），上一則「全員完成」就不成立了：標記不清的話，他再交時
-    # 不會再推（shipci 波 1）。還沒送到的那一則也跟著作廢。各人的 .done latch 不動。
-    if [ "$cnt" -gt 0 ] && { [ "$all" = 0 ] || [ "$resent" = 1 ]; }; then rm -f "$m"; fi
-    if [ "$cnt" -gt 0 ] && [ "$all" = 1 ]; then
-      if ! { [ -f "$m" ] && grep -q '^delivered$' "$m"; }; then
-        # at= 是 qa 閒置計時的起點（AC2）；不用 mtime，delivered 行的追加會改掉它
-        if [ ! -f "$m" ]; then dk_process "dev-done wave $DK_WAVE ($cnt: $devs)${waiting:+ standby: $waiting}"; printf 'notified\nat=%s\n%s' "$now" "$sums" > "$m"; fi
-        if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" \
-             "[DONE] from dk-watch: wave $DK_WAVE dev 全員完成（$cnt 位：$devs${waiting:+；待命 $waiting 不等}）→ dk-review-pack $DK_WAVE"; then
-          # 送的這幾秒內 dk-msg 可能重派了人、把標記刪了：不能用 >> 憑空造一個 delivered 出來
-          marker_add "$m" delivered || true; fi
-      fi
-    fi
-  fi
+  dev_aggregate "$now"
 
   [ -z "${DK_WAVE:-}" ] || idle_check "$now" "$list"
 
@@ -538,6 +570,12 @@ events_tick() { # 一輪訂閱：每個 pane 一個等待者，誰先命中誰�
   # 有 trap 的訊號（HUP）會讓 wait 立刻回 >128；set -e 下那等於整隻退出，所以等到真的收齊為止
   until wait; do :; done
 }
+
+if [ "$chores" = 0 ] && dk_sub; then   # --ensure、--once、直接跑都一樣：判一次就退
+  dk_no_herdr
+  if [ "$events" = 0 ]; then ensure_lock "$DK_ROOT/.sessions/$(basename "$dir").watch.lock"; dk_task_env; sub_tick; fi
+  echo "watch: 子代理模式沒有背景守望（每次跑 dk-msg、dk-spawn、dk-resume 時判定一次）"; exit 0
+fi
 
 run() { if [ "$chores" = 1 ]; then chore_tick; elif [ "$events" = 1 ]; then events_tick; else tick; fi; }
 if [ "$once" = 1 ]; then run; exit 0; fi

@@ -61,6 +61,19 @@ while IFS='|' read -r m globs ro _res; do
     why=$(dk_glob_check "$tdir" "$g") || fail "所有權 $m" "$why"
   done <<< "$(printf '%s\n%s\n' "$globs" "$ro" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -vE '^(|—)$' || true)"
 done <<< "$(printf '%s\n' "$owners" | sed "s/\\\\|/$esc/g")"
+# 子代理任務只派得出 claude：角色或審查欄用到別的 CLI，在開工前就擋（派工與審查時還會再擋一次）
+if [ -f "$tdir/.task.env" ] && [ "$(dk_workers_of "$tdir")" = subagents ]; then
+  fix="子代理模式只支援 claude；改成 claude，或重開任務用 --workers panes"
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    r=$(dk_member_role "$m" 2>/dev/null) || continue; k=$(dk_fm "$DK_ROOT/roles/${r%% *}.md" kind)
+    [ "$k" = claude ] || fail "所有權 $m" "角色 ${r%% *} 的 kind 是 $k（roles/${r%% *}.md）：$fix"
+  done <<< "$(printf '%s\n' "$members" | tr ' ' '\n')"
+  while IFS= read -r col; do
+    case "$col" in kinds:*) ;; *) continue;; esac
+    for k in ${col#kinds:}; do [ "$k" = claude ] || fail 波次表 "審查欄用到 $k：$fix"; done
+  done <<< "$(dk_brief_waves "$brief" | awk "$DK__BRIEF_SPLIT"'{print c[7]}')"
+fi
 # 欄數閘：3 欄是 0.9.x 的格式（fixture_brief、templates/brief-member.md 的表頭也是），第 4 欄
 # 獨佔資源選填。其他欄數＝某一格裡有裸管線（或少了一格），後面每一欄都跟著錯位，不能靜默讀下去。
 while IFS=$'\t' read -r nc m; do

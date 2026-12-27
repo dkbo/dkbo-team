@@ -3,7 +3,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/repos.sh"
-dk_require_herdr
+dk_require_backend
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 role="${1:-}"; shift || true; [ -n "$role" ] || dk_die "usage: dk-spawn <role> [alias] [--tier T] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down] [--report <絕對路徑>]"
 alias=""; tier=M; kind=""; isolated=0; resume=0; notes=""; split_override=""; handoff=""; kind_explicit=0; model=""; effort=""; report_arg=""; report_set=0
@@ -31,6 +31,7 @@ case "$alias" in "$role"-?*)
   echo "dk-spawn: 別名是角色的後綴，'$alias' 改成 '${alias#"$role"-}'（state 名 $role-${alias#"$role"-}）" >&2
   alias="${alias#"$role"-}";; esac
 [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
+! dk_sub || dk_sub_kind "$kind" "$([ "$kind_explicit" = 1 ] && echo "這次的 --kind" || echo "角色 $role（roles/$role.md 的 kind）")" "加 --kind claude 派這一次，或把 roles/$role.md 的 kind 與 tiers 改成 claude 的"
 spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
 if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
 # --model／--effort 各換 spec 的一半，沒給的那半照檔位（--tier S --model sonnet → sonnet/<S 的 effort>）。
@@ -105,6 +106,10 @@ if [ "$group" = review ] && [ -n "${DK_WAVE:-}" ] && [ -f "$dir/brief.md" ] \
   upstream=$(dk_brief_wave_upstream "$dir/brief.md" "$DK_WAVE" | tr '\n' ' ' | sed 's/ *$//')
 fi
 
+if dk_sub; then
+  dk_sub_wire
+  [ -z "$split_override" ] || echo "dk-spawn: 子代理沒有 pane，--split 不算數" >&2
+fi
 if [ "$resume" = 1 ]; then
   old=$(awk -v a="$agent" '$1==a{print $2}' "$dir/.panes" | tail -1 || true)
   if [ -n "$old" ]; then
@@ -120,7 +125,10 @@ fi
 env_args=(--env "DK_ROOT=$DK_ROOT" --env "DK_TASK_DIR=$dir" --env "DK_ROLE=$role" --env "DK_AGENT=$agent"
   --env "DK_LEADER=$(dk_leader_name)" --env "DK_ISOLATED=$isolated" --env "HERDR_ENV=1")
 tab_no=0; slot=0; tab_id=""
-if [ "$(dk_fm "$rf" worktree)" = false ] && dk_tabs_mode; then
+if dk_sub; then   # 假 pane：只當登記用，任何地方都不拿它呼叫 herdr。tab 0 照舊是「不算本波成員」（pm）
+  pane="sub:$agent"; slot=$(($(grep -c . "$dir/.panes" || true) + 1))
+  [ "$(dk_fm "$rf" worktree)" = false ] || tab_no=1
+elif [ "$(dk_fm "$rf" worktree)" = false ] && dk_tabs_mode; then
   # tabs 模式的 pm：自己一個 tab，不記 DK_TABS —— tab 裡最後一個 pane 關掉時 herdr 會自己收掉 tab
   out=$(herdr tab create --workspace "$DK_WORKSPACE" --cwd "$DK_PROJECT_ROOT" --label "$agent" --no-focus "${env_args[@]}") || dk_die "tab create failed"
   pane=$(echo "$out" | dk_json '.result.root_pane.pane_id // empty')
@@ -150,7 +158,7 @@ else
 fi
 [ -n "$pane" ] || dk_die "pane split returned no pane_id"
 # shellcheck disable=SC2086
-if ! herdr agent start "$agent" --kind "$kind" --pane "$pane" -- $args >/dev/null; then
+if ! dk_sub && ! herdr agent start "$agent" --kind "$kind" --pane "$pane" -- $args >/dev/null; then
   # pane 刻意保留：agent start 失敗多半是 CLI 在啟動時跳了東西（資料夾信任詢問、升級提示、
   # 登入過期），那個畫面就在 pane 裡。關掉它等於把唯一的證據銷毀，領導只會看到「失敗」兩個字。
   dk_process "spawn $agent failed: pane $pane kept for diagnosis"
@@ -190,6 +198,18 @@ if [ -n "$missing" ]; then echo "dk-spawn: mcp missing for $kind:$missing" >&2; 
 model_mark=""
 if [ -n "$handoff" ]; then model_mark=" handoff"; elif [ "$resume" = 1 ]; then model_mark=" resume"; fi
 model_line="model ${DK_WAVE:--} $agent $group $kind $tier $spec$model_mark"
+if dk_sub; then   # 首段提示寫成檔案，Agent 工具的參數印給領導照抄；真正開工是領導呼叫 Agent 的那一刻
+  ident=$(dk_sub_identity "$dir" "$agent" "$role" "$isolated"); pf="$dir/.blocked/sub/$agent.prompt.md"
+  [ "$(dk_fm "$rf" worktree)" != false ] || mcwd="$DK_PROJECT_ROOT"
+  dk_sub_prompt "$ident" "$mcwd" "$group" "$(dk_first_prompt "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt")" "$isolated" > "$pf"
+  dk_process "spawn $agent ($kind $tier)$notes"
+  dk_process "$model_line"
+  dk_sub_warn "$agent"
+  atype=dkbo-worker; [ "$role" != reviewer ] || atype=dkbo-reviewer
+  echo "$agent $pane"
+  dk_sub_params "$agent" "$atype" "${spec%%/*}" "${spec##*/}" "$pf"
+  exit 0
+fi
 if dk_prompt_start "$agent" "$(dk_first_prompt "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt")"; then
   dk_process "spawn $agent ($kind $tier)$notes"
   dk_process "$model_line"
