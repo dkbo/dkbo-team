@@ -133,6 +133,24 @@ P
   run dk-task-close; [ "$status" -eq 0 ]; [[ "$output" == *"「## 時間」沒填"*"壞掉的原因"* ]]
   grep -qxF '（由 dk-task-close 填）' "$d/report.md"; refute_grep -F -e '半張表' -e '壞掉的原因' "$d/report.md"
 }
+# 每個裝得到的 awk 各跑一次：original-awk（macOS 那支）的 -v 不收多行值
+timeline_with_awk() { # 名稱 指令…
+  local name="$1"; shift
+  command -v "$1" >/dev/null 2>&1 || skip "這台沒裝 $name"
+  mkdir -p "$BATS_TEST_TMPDIR/awk"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v "$1")${2:+ $2}" > "$BATS_TEST_TMPDIR/awk/awk"; chmod +x "$BATS_TEST_TMPDIR/awk/awk"
+  printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' '任務 x' '| a\\nb | c&d |' '| 第三行 |'" > "$DK_ROOT/bin/dk-timeline"
+  printf '# r 結案\n結果：等人   分支：dk/login\n## 完成\nx\n## 時間\n（由 dk-task-close 填）\n## 遺留\ny\n' > "$d/report.md"
+  PATH="$BATS_TEST_TMPDIR/awk:$PATH" run dk-task-close
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  diff <(sed -n '/^## 完成$/,$p' "$d/report.md") <(printf '%s\n' '## 完成' x '## 時間' '任務 x' '| a\nb | c&d |' '| 第三行 |' '## 遺留' y)
+  grep -qE '^結果：merged [0-9a-f]{7}   分支：dk/login$' "$d/report.md"
+  grep -qE '^摘要：merged ' "$d/report.md"
+}
+@test "時間表多行：gawk" { timeline_with_awk gawk gawk; }
+@test "時間表多行：mawk" { timeline_with_awk mawk mawk; }
+@test "時間表多行：original-awk" { timeline_with_awk original-awk original-awk; }
+@test "時間表多行：busybox awk" { timeline_with_awk busybox busybox awk; }
 @test "AC9: --abandon 不附時間表" {
   echo '2026-09-19T20:39 task-new login' > "$d/process.md"
   run dk-task-close --abandon "需求改了"; [ "$status" -eq 0 ]
