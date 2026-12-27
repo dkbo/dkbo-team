@@ -8,7 +8,15 @@ dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_sett
 sub=0; if dk_subagents; then sub=1; fi   # 子代理模式：不叫 herdr，備妥派工檔、印 Agent 工具的參數給領導照抄
 role="${1:-}"; shift || true; [ -n "$role" ] || dk_die "usage: dk-spawn <role> [alias] [--tier T] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down] [--report <絕對路徑>]"
 alias=""; tier=M; kind=""; isolated=0; resume=0; notes=""; split_override=""; handoff=""; kind_explicit=0; model=""; effort=""; report_arg=""; report_set=0
-while [ $# -gt 0 ]; do case "$1" in
+while [ $# -gt 0 ]; do
+  # 放在最後忘了帶值：先在這裡講清楚。空字串不算沒帶，照各旗標自己的規矩判。
+  if [ $# -eq 1 ]; then case "$1" in
+    --tier) dk_die "--tier 要帶檔位，例：--tier M";;
+    --kind) dk_die "--kind 要帶 AI 工具名，例：--kind claude";;
+    --split) dk_die "--split 要帶方向：right 或 down";;
+    --report) dk_die "--report 要帶 $dir/state/ 底下的絕對路徑";;
+  esac; fi
+  case "$1" in
   --tier) tier="$2"; shift 2;; --kind) kind="$2"; kind_explicit=1; notes="$notes override-kind"; shift 2;;
   --model) model="${2:-}"; [ -n "$model" ] || dk_die "--model 要帶模型名，例：--model sonnet"; notes="$notes override-model $model"; shift 2;;
   --effort) effort="${2:-}"; [ -n "$effort" ] || dk_die "--effort 要帶 effort，例：--effort medium"; notes="$notes override-effort $effort"; shift 2;;

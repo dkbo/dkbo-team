@@ -190,6 +190,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級 |
 | `dk-tier [N]` | 看 diff 判審查等級 small／medium／heavy（程式行數、危險類別）；`--raise heavy "<理由>"` 往上調 |
 | `dk-wave-close` | 四道閘後關 pane，並在 worktree 內 commit 這一波 |
+| `dk-known-red add`／`list`／`report` | 登記任務開工前就紅的測試（在起點實跑確認），結波與接主分支時只放行這幾條，不算全過，`--auto` 會等人；只認 bats、單 repo |
 | `dk-process` / `dk-resume` | 記事件；印恢復包（brief、本波、裁定、未處理訊息，含任務／本波已進行時長與每位員工等了幾分鐘） |
 | `dk-timeline` | 只讀 process.md 算整張時間表（任務、計畫、每波的 dev 與審查、結案），結案時由 `dk-task-close` 附進 report.md |
 | `dk-metrics [<任務>]`、`dk-metrics --all [<dkbo 目錄>…]` | 只讀任務統計（零 token）：中斷次數（卡審批、額度、逾時、送不到、guard 擋下…）、計畫審查與波審查的輪數、結案方式與自動合併率、各階段耗時，以及每個席次（波×dev 成員）的模型與首次通過結果；`--all` 印跨任務總表、彙總與各 kind／檔位／模型的首次通過率，可再加別的專案的 `.dkbo/` 目錄 |

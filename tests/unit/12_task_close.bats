@@ -121,6 +121,18 @@ P
   m=$(git -C "$PROJECT" log --format='%H %s' | grep 'dkbo memory: task login' | tail -1 | cut -d' ' -f1)
   git -C "$PROJECT" show --stat "$m" | grep -q report.md    # 填完才 commit 任務記憶
 }
+@test "時間表：dk-timeline 成功時的 stderr 不進 report.md，照樣看得到" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "警告-STDERR" >&2' 'echo "| 任務 | stdout-only |"' > "$DK_ROOT/bin/dk-timeline"
+  printf '# r 結案\n## 完成\nx\n## 時間\n（由 dk-task-close 填）\n' > "$d/report.md"
+  run dk-task-close; [ "$status" -eq 0 ]; [[ "$output" == *"警告-STDERR"* ]]
+  grep -qxF '| 任務 | stdout-only |' "$d/report.md"; refute_grep -F '警告-STDERR' "$d/report.md"
+}
+@test "時間表：dk-timeline 失敗時印含原因的警告，「## 時間」那段不動、照常結案" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "| 半張表 |"' 'echo "壞掉的原因" >&2' 'exit 1' > "$DK_ROOT/bin/dk-timeline"
+  printf '# r 結案\n## 完成\nx\n## 時間\n（由 dk-task-close 填）\n' > "$d/report.md"
+  run dk-task-close; [ "$status" -eq 0 ]; [[ "$output" == *"「## 時間」沒填"*"壞掉的原因"* ]]
+  grep -qxF '（由 dk-task-close 填）' "$d/report.md"; refute_grep -F -e '半張表' -e '壞掉的原因' "$d/report.md"
+}
 @test "AC9: --abandon 不附時間表" {
   echo '2026-09-19T20:39 task-new login' > "$d/process.md"
   run dk-task-close --abandon "需求改了"; [ "$status" -eq 0 ]

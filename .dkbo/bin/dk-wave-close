@@ -2,7 +2,7 @@
 # dk-wave-close [--force] [-m "<commit msg>"] | dk-wave-close --agent <agent>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/workers.sh"
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/workers.sh"; . "$DK_ROOT/lib/known-red.sh"
 dk_require_host
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 sub=0; if dk_subagents; then sub=1; fi   # 子代理沒有 pane 可關，只動名單
@@ -147,7 +147,7 @@ if [ "$legacy" = 0 ] && [ -n "$n" ] && [ -f "$dir/waves/$n.diff.sums" ]; then
     fi
   fi
 fi
-tests="skipped (no DK_TEST_CMD)"
+tests="skipped (no DK_TEST_CMD)"; kr=0   # kr=1：紅的全都登記過，放行但不算全過
 if [ "$legacy" = 0 ]; then   # gate c
   mkdir -p "$dir/waves"
   if [ -n "${DK_TEST_LOCAL:-}" ]; then   # 留在 process：之後換一台或刪掉本機檔，dk-task-close --auto 照樣認得
@@ -166,7 +166,17 @@ if [ "$legacy" = 0 ]; then   # gate c
   if [ "$multi" = 0 ]; then   # 單 repo：0.9.2 的行為一字不動（本波有沒有變更都跑）
     if [ -n "${DK_TEST_CMD:-}" ]; then
       log="$dir/waves/${n:-forced}.test.log"
-      if (cd "$DK_WORKTREE" && "${clean[@]}" bash -c "$DK_TEST_CMD") > "$log" 2>&1; then tests="ok ($DK_TEST_CMD)"
+      if [ "$force" = 0 ] && [ -f "$dir/known-red" ]; then   # 有已知紅的登記：判讀與放行見 lib/known-red.sh
+        dk_kr_exec "$DK_WORKTREE" "$DK_TEST_CMD" "$log"
+        if [ "$KR_RC" = 0 ]; then tests="ok ($DK_TEST_CMD)"
+        elif dk_kr_allow "$dir" "wave ${n:-?}" "$DK_TEST_CMD" "$DK_WORKTREE"; then
+          kr=1; tests="known-red $KR_K ($DK_TEST_CMD; base ${KR_BASE:0:7})"; echo "dk-wave-close: $KR_SAY"
+        else
+          echo "dk-wave-close: tests failed ($DK_TEST_CMD); last 20 lines of $log:"; tail -n 20 "$log"
+          echo "dk-wave-close: $KR_SAY"
+          dk_process "wave-close ${n:-?} tests failed ($DK_TEST_CMD)"; exit 1
+        fi
+      elif (cd "$DK_WORKTREE" && "${clean[@]}" bash -c "$DK_TEST_CMD") > "$log" 2>&1; then tests="ok ($DK_TEST_CMD)"
       else
         echo "dk-wave-close: tests failed ($DK_TEST_CMD); last 20 lines of $log:"; tail -n 20 "$log"
         if [ "$force" = 0 ]; then dk_process "wave-close ${n:-?} tests failed ($DK_TEST_CMD)"; exit 1; fi
@@ -174,6 +184,7 @@ if [ "$legacy" = 0 ]; then   # gate c
       fi
     fi
   else
+    [ ! -f "$dir/known-red" ] || echo "dk-wave-close: 已知紅的登記不支援多 repo，紅的測試照擋" >&2
     # 多 repo：只對本波真的有變更的 repo 跑它自己的指令（決策⑨）。沒比到 diff（gate d 被
     # 跳過）時退回「全部都跑」—— 不知道誰動過的時候，少跑比多跑危險。
     if [ "$dgate" = 1 ]; then
@@ -244,6 +255,7 @@ else
   [ -z "$main_drift" ] || dk_process "main-drift $n: $(printf '%s' "$main_drift" | tr '\n' ' ')"
   [ -z "$main_commits" ] || dk_process "main-commits $n: $(printf '%s' "$main_commits" | tr '\n' ' ')"
   dk_process "wave-close ${n:-?} tests $tests $closed agents closed"
+  [ "$kr" = 0 ] || dk_kr_note_pass "wave ${n:-?}"
   # 本波耗時。dk-resume 給的是「還在跑多久」，這一行留下「跑了多久」，dk-timeline 再從
   # process.md 的既有 token 把整張表算出來 —— 三支共用 lib/common.sh 的同一份換算。
   w_open=$(dk_ts_pick "$dir/process.md" wave-open "${n:-}")

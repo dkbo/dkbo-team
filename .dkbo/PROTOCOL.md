@@ -34,6 +34,7 @@
 - 只能修改切片所有權劃給你的檔案。要動別人的檔 → 用 QUESTION 請擁有者改，或 ESCALATE。
 - 禁止使用 subagent、禁止自行開 pane 或啟動其他 agent。
 - 測試：做的過程只跑跟改動相關的測試檔；專案的完整測試只在送 `[DONE]`／`[FIXED]` 前跑一次。wave-close 會再跑一次完整測試當閘，而同波夥伴共用 worktree，每多跑一次全套就拖慢每個人。取紅（證明新測試會紅）一律 cp 到獨立目錄或 `git archive <base>` 解到暫存目錄做，不在共用 worktree 用 `git stash`／`git checkout -- <檔>`：夥伴並跑的測試會讀到舊碼而假紅，stash 堆疊也跨 worktree 共用。
+- 跑測試遇到任務開工前就紅的（在 `git archive <base>` 解開的乾淨目錄跑同一條也紅，而且跟你的改動無關）：不要改它、不要跳過它，也不要回報 blocked。自己的部分做完就照常 `status: done`、送 `[DONE]`，在 report 的「## 測試」註明哪幾條（測試檔＋名稱）起點就紅、用什麼指令確認的。登記與放行是領導的事（`dk-known-red`），員工不能跑。
 - 只有本人能寫自己的 state 與 report 檔；員工不寫 process.md、brief.md、report.md（任務結案報告）。
 - dk-msg 回傳非零（對方卡住、送不進）：把這件事寫進 state 的 `blocked_by`，繼續做別的事。
 
