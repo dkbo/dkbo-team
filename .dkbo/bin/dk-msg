@@ -85,26 +85,34 @@ wake_watch() {
 # 子代理模式：員工一有動靜就算報到（dk-resume 靠它分辨「登記了」與「真的開了」）
 relay=0
 if [ "$chore" = 0 ] && dk_subagents; then
-  if [ "$sender" != "$leader" ]; then mkdir -p "$dir/.blocked"; : > "$dir/.blocked/$sender.up"; fi
+  # 領導替他轉送的不算：那位可能已經被換掉，新的還沒開
+  if [ "$sender" != "$leader" ] && [ -z "${DK_MSG_RELAY:-}" ]; then mkdir -p "$dir/.blocked"; : > "$dir/.blocked/$sender.up"; fi
   case "${1:-}" in
     --here) [ "$sender" != "$leader" ] || dk_die "--here 是員工報到用的：你少帶了 DK_AGENT=… 那串前綴（見你的首段提示）"
       echo "$sender 報到"; exit 0;;
-    --relay) [ "$sender" = "$leader" ] || dk_die "--relay 只有領導能用"; relay=1;;
+    --relay) [ "$sender" = "$leader" ] || dk_die "--relay 只有領導能用"
+      if [ "${2:-}" = --drop ]; then
+        [ -n "${3:-}" ] || dk_die "usage: dk-msg --relay --drop \"<為什麼不用轉了>\""
+        dk_sub_relay_drop "${3//$'\n'/ }"; exit 0
+      fi
+      relay=1;;
   esac
 fi
 if [ "${1:-}" = "--ack" ]; then echo "$(dk_now) $sender [ACK]" >> "$log"; wake_watch; exit 0; fi
 if [ "$relay" = 1 ]; then   # 逐則用原寄件人的名義重跑自己；對象還沒派的留在佇列裡
-  q="$dir/.blocked/relay"; [ -s "$q" ] || { echo "沒有等轉送的訊息"; exit 0; }
-  mv "$q" "$q.now"; rc=0
-  while IFS=$'\t' read -r rfrom rto rtext; do
-    [ -n "$rtext" ] || continue
-    if ! grep -qE "^(${DK_SHORT:-}-)?$rto " "$dir/.panes"; then
-      printf '%s\t%s\t%s\n' "$rfrom" "$rto" "$rtext" >> "$q"; rc=1
-      echo "dk-msg: $rto 還沒派，這一則留著：先 dk-spawn 開他，再 dk-msg --relay（$rtext）" >&2; continue
+  q="$dir/.blocked/relay"; [ "$(dk_sub_relay_count)" -gt 0 ] || { echo "沒有等轉送的訊息"; exit 0; }
+  dk_sub_relay_take; rc=0
+  while [ -s "$q.now" ]; do
+    IFS=$'\t' read -r rfrom rto rtext < "$q.now" || true
+    if [ -z "$rtext" ]; then :   # 壞掉的一行
+    elif ! grep -qE "^(${DK_SHORT:-}-)?$rto " "$dir/.panes"; then
+      dk_sub_relay_put "$rfrom" "$rto" "$rtext"; rc=1
+      echo "dk-msg: $rto 還沒派，這一則留著：先 dk-spawn 開他，再 dk-msg --relay；不用轉了就 --relay --drop \"<理由>\"（$rtext）" >&2
+    elif ! DK_AGENT="$rfrom" DK_ISOLATED=0 DK_MSG_RELAY=1 "$0" "$rto" "$rtext" </dev/null; then
+      dk_sub_relay_put "$rfrom" "$rto" "$rtext"; rc=1
     fi
-    DK_AGENT="$rfrom" DK_ISOLATED=0 DK_MSG_RELAY=1 "$0" "$rto" "$rtext" \
-      || { printf '%s\t%s\t%s\n' "$rfrom" "$rto" "$rtext" >> "$q"; rc=1; }
-  done < "$q.now"
+    sed 1d "$q.now" > "$q.tmp"; mv "$q.tmp" "$q.now"   # 處理一則劃掉一則：中途斷掉，下次從沒處理的接著轉
+  done
   rm -f "${q:?}.now"; exit "$rc"
 fi
 target="${1:-}"; text="${2:-}"
@@ -301,8 +309,8 @@ if [ "$chore" = 0 ] && dk_subagents; then
   elif [ "$type" = DONE ] && ! in_panes "$target"; then   # 夥伴還沒開：他開工時會自己讀 state
     sent; echo "dk-msg: 已記下（$target 還沒開工，他會自己讀你的 state）"
   else   # 員工 ↔ 員工：由領導轉送，訊息才進得了紀錄、對象也由領導叫醒
-    mkdir -p "$dir/.blocked"
-    ( flock -w 5 9 || true; printf '%s\t%s\t%s\n' "$sender" "$target" "$text" >> "$dir/.blocked/relay" ) 9>"$dir/.blocked/relay.lock"
+    in_panes "$sender" || dk_die "$sender 已經收工（不在名單上），訊息沒有排進轉送：把內容寫進最後回覆，領導會看到"
+    dk_sub_relay_put "$sender" "$target" "$text"
     echo "$(dk_now) $sender -> $leader [RELAY] $target [$type] $body" >> "$log"
     echo "dk-msg: 已交給領導轉送給 $target。最後回覆領導時照抄這一句：有訊息要轉送，跑 dk-msg --relay"
   fi

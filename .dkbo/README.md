@@ -206,11 +206,14 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 | 守望、額度與審批偵測、桌面通知 | `dk-watch` | 沒有；Claude Code 自己通知領導，`dk-resume` 看進度 |
 | 審查員不能改檔 | 靠規範 | Edit 工具關掉，Write 只准寫任務的 `state/`；Bash 仍靠規範 |
 | 員工 guard | 有 | 有，但要在專案根目錄開 claude 且信任這個資料夾；`claude -p` 沒有 |
+| 怎樣算交件 | state 寫 `done`，守望與窗格看得到人在不在 | 另外要報到過，而且登記與最後一次指派之後動過 state 或回過 `[DONE]`／`[FIXED]`；沒有就擋結波、關卡①與結案 |
 | 雜務、佇列、BOSS | 可以 | 不支援，一律多窗格 |
 
 怎麼選：`settings.env` 的 `DK_WORKERS` 是專案預設；`dk-task-new … --workers subagents`（或 `panes`）只改那個任務；`--review-kinds claude` 讓多模型專案也能臨時用子代理。開任務時凍結進 `.task.env`，之後改設定不影響進行中的任務。專案預設是 `subagents` 時，佇列任務仍用多窗格並記一行 process。操作步驟：[`SUBAGENTS.md`](SUBAGENTS.md)。
 
 紀錄檔的格式兩種模式相同，`dk-timeline`、`dk-metrics` 照用。難度分檔的模型與 effort 用 Agent 工具的參數帶過去；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`、`CLAUDE_CODE_EFFORT_LEVEL` 會蓋過它們（`dk-spawn` 會警告），被蓋掉或中途換模型時 `model` 行記的仍是要求值。
+
+子代理模式另有三種 process 行：`not-delivered <員工> (原因)`（沒交件就關掉）、`accepted <員工> (理由)`（`dk-wave-close --accept`，領導代認）、`relay-dropped N (理由)`（`dk-msg --relay --drop` 或 `--force` 結波）。前兩種會讓 `dk-task-close --auto` 退回等人；計畫審查的 reviewer 例外，那一關由關卡①看。
 
 ### 子代理能做什麼（查證結果）
 「實測」是在 Claude Code 2.1.358 用 `claude -p` 真的開子代理試的；「文件」是 code.claude.com/docs/en/ 底下的頁面。版本不同結果可能不同。
@@ -385,6 +388,7 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 |---|---|
 | `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試；沒有 herdr 的機器用子代理模式。 |
 | `子代理模式的任務 … 沒有綁在這個 session` | `/clear` 或換過 session。你是它的領導就跑訊息裡的 `dk-resume <短名> --take`。 |
+| `未交件: <員工> — …`、`reviewer … 沒有交件` | 子代理模式：登記了沒開、返工沒送出，或沒報到。照 `SUBAGENTS.md`「怎樣才算交件」補。 |
 | Agent 工具說找不到 `dkbo-worker` | 沒跑 `.dkbo/install.sh`，或 `.claude/agents/` 是這個 session 開始之後才建的：重開 claude，再 `dk-resume <短名> --take`。 |
 | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
 | 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |

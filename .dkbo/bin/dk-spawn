@@ -113,7 +113,7 @@ fi
 if dk_subagents; then
   live=$(awk -v a="$agent" '$1==a{f=1} END{print f+0}' "$dir/.panes")
   [ "$live" = 0 ] || [ "$resume" = 1 ] || dk_die "$agent 已經登記了。還沒開就照 $dir/.blocked/$agent.call 呼叫 Agent 工具；要重派加 --resume，換人接手加 --handoff \"<原因>\""
-  dk_sub_override_warn
+  dk_sub_require_cc; dk_sub_override_warn; dk_sub_teams_warn dk-spawn
   tab_no=1; if [ "$(dk_fm "$rf" worktree)" = false ]; then tab_no=0; mcwd="$DK_PROJECT_ROOT"; fi
   call=$(dk_sub_callname "$agent" next); mkdir -p "$dir/.blocked"
   dk_sub_prompt "$agent" "$role" "$isolated" "$mcwd" "$(dk_first_prompt "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt")" > "$dir/.blocked/$agent.prompt.md"
@@ -126,7 +126,7 @@ if dk_subagents; then
     echo "dk-spawn: $agent 之前開的子代理若還在跑，先用 TaskStop 停掉再開新的，兩位同時改同一批檔會互相蓋掉" >&2
   fi
   dk_sub_register "$agent" "$group" "$tab_no"
-  if [ -n "${DK_WAVE:-}" ] && [ "$group" = dev ] && [ ! -f "$dir/.blocked/wave-$DK_WAVE.$sname.done" ]; then
+  if [ -n "${DK_WAVE:-}" ] && [ "$group" = dev ]; then   # 換一位做，之前那份交付與聚合都作廢
     rm -f "${dir:?}/.blocked/wave-${DK_WAVE:?}.devdone"
   fi
   if [ -f "$state" ]; then cksum < "$state"; else printf ''; fi > "$dir/.blocked/$agent.spawn"

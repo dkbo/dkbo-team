@@ -2,6 +2,7 @@
 # dk-leader <short> "<display>" [--kind claude] [--model M] [--effort E]  — open a second leader pane.
 # dk-leader <short> --run       [--kind claude] [--model M] [--effort E]  — 實體化任務（worktree＋herdr
 #   任務根 tab）並交棒給該 tab 根 pane 的執行領導。/dkbo-run 的第 0 步；見 skills/run/SKILL.md。
+#   子代理模式的任務：不開 tab、不起人，這個 session 接著跑；綁在別的 session 時要加 --take 才接手。
 # dk-leader <short> "<display>" --queue <需求檔>  — dk-queue 的執行器用：一律開新 tab 起規劃領導。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
@@ -9,8 +10,10 @@ set -euo pipefail
 if [ "${2:-}" != --run ] || [ "$(dk_workers_of_short "${1:-}")" != subagents ]; then dk_require_herdr; fi
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
-run=0; display=""
-if [ "${1:-}" = --run ]; then run=1; shift
+run=0; display=""; take=0
+if [ "${1:-}" = --run ]; then
+  run=1; shift
+  if [ "${1:-}" = --take ] && [ "$(dk_workers_of_short "$short")" = subagents ]; then take=1; shift; fi
 else
   display="${1:-}"; shift || true
   [ -n "$display" ] || dk_die "display name required"
@@ -119,7 +122,7 @@ if [ "$run" = 1 ]; then
   materialized=0
   if dk_subagents; then
     [ -z "$flags" ] || dk_die "子代理模式的 --run 不開新領導，不收 $flags：執行領導就是目前這個 session，模型用 /model 換"
-    [ -n "$(dk_session_key)" ] || dk_die "子代理模式要在 Claude Code 裡跑：這個 shell 沒有 CLAUDE_CODE_SESSION_ID，認不出領導是哪個 session"
+    dk_sub_require_cc; dk_sub_claim_check "$dir" "$take" "dk-leader $short --run --take"
     if [ -f "$dir/.repos" ] && grep -q '^[^ ]* handoff run-leader ' "$dir/process.md"; then
       dk_sub_bind "$dir"; echo "dk-leader: 任務 $short 已交棒（子代理模式），這個 session 就是執行領導"; exit 0
     fi

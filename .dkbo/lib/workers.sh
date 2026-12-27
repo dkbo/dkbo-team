@@ -63,6 +63,10 @@ dk_session_key() { # → 綁定用的鍵：herdr 的 pane id；沒有 herdr 就�
   if [ -n "${HERDR_PANE_ID:-}" ]; then echo "$HERDR_PANE_ID"; return 0; fi
   if [[ "$s" =~ ^[A-Za-z0-9_-]{1,64}$ ]]; then echo "cc-$s"; fi
 }
+dk_sub_require_cc() { # 子代理只有 Claude Code 開得了：看 session 編號，不看 HERDR_PANE_ID（codex、agy 的窗格也有）
+  [[ "${CLAUDE_CODE_SESSION_ID:-}" =~ ^[A-Za-z0-9_-]{1,64}$ ]] \
+    || dk_die "子代理模式的領導只能是 Claude Code：這個 shell 沒有 CLAUDE_CODE_SESSION_ID（codex、agy 或一般終端機都沒有）。在 claude 裡重跑，或改用多窗格"
+}
 dk_sub_hint() { # 沒綁任務時指路：只在有進行中的子代理任務時印（其他專案的訊息不變）
   local d n
   for d in "$DK_ROOT"/tasks/*/; do
@@ -86,11 +90,17 @@ dk_sub_unbind() { # TASK_DIR [留下的鍵] — 拿掉綁著這個任務的 sess
   done <<< "$(dk_sub_owner "$1")"
 }
 dk_sub_bind() { # TASK_DIR — 這個 session 接手；別的 session 的綁定拿掉，同一個任務不會有兩個領導
-  local k; k=$(dk_session_key)
-  [ -n "$k" ] || dk_die "子代理模式要在 Claude Code 裡跑：這個 shell 沒有 CLAUDE_CODE_SESSION_ID（也沒有 HERDR_PANE_ID），認不出領導是哪個 session"
+  local k; dk_sub_require_cc; k=$(dk_session_key)
   mkdir -p "$DK_ROOT/.sessions"
   dk_sub_unbind "$1" "$k"
   basename "$1" > "$DK_ROOT/.sessions/$k"
+}
+dk_sub_claim_check() { # TASK_DIR 1＝帶了--take 接手指令 — 任務綁在別的 session、又沒明講要接手，就擋
+  local o k; k=$(dk_session_key)
+  [ "$2" != 1 ] || return 0
+  while IFS= read -r o; do
+    [ -z "$o" ] || [ "$o" = "$k" ] || dk_die "這個任務綁在另一個 session，什麼都沒動。你剛 /clear 或開新 session、確定由這邊接手，就跑 $3；那邊還在跑就不要動"
+  done <<< "$(dk_sub_owner "$1")"
 }
 dk_leader_release() { # TASK_DIR — 結案：解除綁定
   if dk_subagents; then dk_sub_unbind "$1"; return 0; fi
@@ -113,17 +123,27 @@ dk_sub_tell_leader() { # TASK_DIR 寄件人 內文 — 領導叫不醒，寫進 
 
 # ── 子代理定義檔（.claude/agents/）─────────────────────────────────────────────
 dk_agents_link() { # PROJECT_ROOT — 冪等；回 3＝資料夾是這次才建的（已開著的 Claude Code session 讀不到，要重開）
-  local a d="$1/.claude/agents" new=0
+  local a t d="$1/.claude/agents" new=0
   [ -d "$d" ] || new=1
   mkdir -p "$d"
   for a in dkbo-worker dkbo-reviewer; do
-    if [ -e "$d/$a.md" ] && [ ! -L "$d/$a.md" ]; then echo "dk: $d/$a.md 已存在而且不是 dkbo 的連結，沒有動它" >&2; continue; fi
-    ln -sfn "../../.dkbo/agents/$a.md" "$d/$a.md"
+    t="../../.dkbo/agents/$a.md"
+    if [ -e "$d/$a.md" ] || [ -L "$d/$a.md" ]; then   # -L：斷掉的連結 -e 看不到，照樣是使用者的東西
+      [ "$(readlink "$d/$a.md" 2>/dev/null || true)" = "$t" ] \
+        || echo "dk: $d/$a.md 已存在而且不是 dkbo 的連結，沒有動它。子代理模式會用到它的內容；要用 dkbo 的就移走它，再跑 .dkbo/install.sh" >&2
+      continue
+    fi
+    ln -s "$t" "$d/$a.md"
   done
   [ "$new" = 0 ] || return 3
 }
+dk_sub_teams_warn() { # CMD — agent teams 開著時，帶 name 的 Agent 呼叫可能變成隊友而不是子代理
+  case "${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:-}" in ""|0|false) return 0;; esac
+  echo "$1: 這個 session 開了 agent teams（CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS）：帶 name 的 Agent 呼叫可能變成隊友，續傳訊息與完成通知都不同，dkbo 沒有支援。請人關掉它、重開 claude 再派工" >&2
+}
 dk_sub_preflight() { # 開任務時講清楚這台／這個專案少了什麼（只提醒）
   local rc=0 cfg="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" r k t
+  dk_sub_teams_warn dk-task-new
   dk_agents_link "$DK_PROJECT_ROOT" || rc=$?
   [ "$rc" != 3 ] || echo "dk-task-new: 剛建立 .claude/agents/，已開著的 Claude Code session 讀不到新資料夾裡的定義檔：重開 claude 再 dk-resume <任務> --take，否則 Agent 工具會說找不到 dkbo-worker" >&2
   if command -v jq >/dev/null 2>&1; then
@@ -151,7 +171,11 @@ dk_sub_prefix() { # AGENT ROLE ISOLATED → dk-msg 的完整前綴（Bash 的環
     "$DK_ROOT" "$DK_PROJECT_ROOT" "$DK_TASK_DIR" "$2" "$1" "$(dk_leader_name)" "$3" "$DK_ROOT/bin/dk-msg"
 }
 dk_sub_prompt() { # AGENT ROLE ISOLATED CWD 首段提示 → 子代理的首段提示檔內容
-  local p; p=$(dk_sub_prefix "$1" "$2" "$3")
+  local p tree="不要改主樹裡的程式檔。"; p=$(dk_sub_prefix "$1" "$2" "$3")
+  # --no-worktree 的任務，工作資料夾就是主樹：再叫他不要改主樹等於叫他不要做事
+  if [ "$4" = "$DK_PROJECT_ROOT" ] && [ "${DK_WORKTREE:-}" = "$DK_PROJECT_ROOT" ]; then
+    tree="這個任務沒有切 worktree，這裡就是專案主樹，人可能也在用：只改檔案所有權分給你的檔，其他一律不碰。"
+  fi
   cat <<E
 # 你是 dkbo 員工 $1（角色 $2）
 
@@ -170,7 +194,7 @@ $p leader "[DONE] 一句結果"
 少了前綴會變成用領導的名義送。角色檔、PROTOCOL 裡寫的 \`dk-msg …\` 一律換成這串；\`\$DK_ROOT\` 就是 \`$DK_ROOT\`。
 
 ## 在哪裡工作
-每次 Bash 都從領導的資料夾開始。你的工作資料夾是 \`$4\`：指令寫成 \`cd $4 && …\`，讀寫檔用這底下的絕對路徑。不要改主樹裡的程式檔。
+每次 Bash 都從領導的資料夾開始。你的工作資料夾是 \`$4\`：指令寫成 \`cd $4 && …\`，讀寫檔用這底下的絕對路徑。$tree
 
 ## 跟多窗格不同的地方（PROTOCOL.md「子代理模式」一節）
 - 你不能停著等人。要等答覆、等夥伴時：寫好 state（\`status: blocked\` 與 \`blocked_by\`）、送 dk-msg、然後結束這一輪；領導會用 SendMessage 叫醒你，你的對話都還在。
@@ -223,12 +247,87 @@ message: $2
 ── 完（to 找不到人就改用當初 Agent 工具回傳的 agentId）──
 E
 }
-dk_sub_delivered() { # AGENT SNAME — 這一波真的交了嗎。判法同 dk-watch 的 dev_delivered：不把上一波留下的 done 算進來
-  local sf="$DK_TASK_DIR/state/$2.md" snap="$DK_TASK_DIR/.blocked/$1.spawn" latch="$DK_TASK_DIR/.blocked/wave-$DK_WAVE.$2.done"
-  grep -q '^status: done' "$sf" 2>/dev/null || return 1
-  [ ! -f "$latch" ] || return 0
-  if [ -f "$snap" ] && [ "$(cksum < "$sf")" = "$(cat "$snap")" ]; then return 1; fi
-  : > "$latch"
+dk_sub_gap() { # AGENT → 還沒交件的原因；交了就印空的、回 1。結波、關人、聚合都用這一支，不各判各的
+  # 登記（.spawn）與最後一次 [TASK]／[BUG]（.redispatch）各留了當時 state 的 cksum。state 還是那一份，就是登記了沒開、
+  # 或 dk-msg 之後沒呼叫 SendMessage。看過覺得不用改的人回 [DONE]／[FIXED]，dk-msg 會撤掉快照（round_answered）。
+  local b="$DK_TASK_DIR/.blocked" sf="$DK_TASK_DIR/state/${1#"$DK_SHORT"-}.md" cur
+  if [ ! -f "$b/$1.up" ]; then echo "還沒報到，多半沒呼叫 Agent 工具（參數在 $b/$1.call）"; return 0; fi
+  if ! grep -q '^status: done' "$sf" 2>/dev/null; then echo "state 還不是 done"; return 0; fi
+  cur=$(cksum < "$sf")
+  if [ -f "$b/$1.redispatch" ] && [ "$(cat "$b/$1.redispatch")" = "$cur" ]; then
+    echo "最後一次指派之後 state 沒有動過、也沒回 [DONE]／[FIXED]，多半沒呼叫 SendMessage（內容在 messages.log）"; return 0; fi
+  if [ -f "$b/$1.spawn" ] && [ "$(cat "$b/$1.spawn")" = "$cur" ]; then
+    echo "登記之後 state 沒有動過、也沒回 [DONE]，那份 done 是以前留下的"; return 0; fi
+  return 1
+}
+dk_sub_gap_note() { # AGENT 原因 → 閘門印的那一行（含怎麼補）
+  echo "未交件: $1 — $2。補：真的呼叫一次工具、等他回報；他真的做完只是沒報到，dk-wave-close --accept $1 \"<憑什麼認定>\"；不等他了，dk-wave-close --agent $1"
+}
+dk_sub_log_gap() { # AGENT — 關人的當下還沒交件就留一行，之後關卡①、結波、結案都認得；.panes 一清就沒有別的證據了
+  local why
+  if dk_subagents && why=$(dk_sub_gap "$1"); then
+    dk_process "not-delivered $1 ($why)"
+    echo "$1 沒有交件就關掉了（$why），已記 not-delivered"
+    case "$1" in *-reviewer-*) echo "裁定行裡他要寫 skipped (<理由>)，不能算有審過";; esac
+  fi
+}
+dk_sub_accept() { # AGENT 理由 — 子代理真的做完、只是沒報到或沒回報：領導看過成果後代認，記進 process
+  local a="$1" why sf="$DK_TASK_DIR/state/${1#"$DK_SHORT"-}.md"
+  grep -q "^$a " "$DK_TASK_DIR/.panes" || dk_die "$a 不在名單上（沒派過或已關掉）：重派他，或在裁定行寫 skipped"
+  why=$(dk_sub_gap "$a") || { echo "$a 已經交件，不用代認"; return 0; }
+  grep -q '^status: done' "$sf" 2>/dev/null || dk_die "$a 的 state（$sf）不是 done，不能代認：用 SendMessage 叫他做完，或 --resume 重派"
+  dk_process "accepted $a ($2)"
+  : > "$DK_TASK_DIR/.blocked/$a.up"; rm -f "$DK_TASK_DIR/.blocked/${a:?}.spawn" "$DK_TASK_DIR/.blocked/${a:?}.redispatch"
+  echo "代認 $a 已交件（原本判定：$why）。這個任務不會自動合併，結案由人看過"
+}
+dk_sub_review_gaps() { # LABEL 裁定行… → 裁定當成有結果、實際沒交件就被關掉的 reviewer 別名（一行一個）
+  # LABEL 是「review 2」「review task」「brief-review」。spawned 名單會累加，所以只有重新 spawn 過的人才算新的一次；
+  # 同一個別名後來被別的 LABEL 用掉（例如整枝評議之後的修復波），就還原成這個 LABEL 原本的結果
+  local label="$1" v="$2" al
+  dk_subagents || return 0
+  awk -v l="$label" -v p="$DK_SHORT-reviewer-" '
+    $2 == "spawn" { was[$3] = bad[$3]; bad[$3] = 0; fresh[$3] = 1; next }
+    $2 == "not-delivered" { if (on[$3]) bad[$3] = 1; next }
+    ($2 == "review" && $4 == "spawned") || ($2 == "brief-review" && $3 == "spawned") {
+      mine = (index($0, $1 " " l " spawned ") == 1)
+      for (i = 1; i <= NF; i++) {
+        a = $i; sub(/\(.*/, "", a); if (index(a, p) != 1 || !fresh[a]) continue
+        fresh[a] = 0; on[a] = mine; if (!mine) bad[a] = was[a]
+      }
+    }
+    END { for (a in bad) if (bad[a]) print substr(a, length(p) + 1) }' "$DK_TASK_DIR/process.md" | sort | while IFS= read -r al; do
+      # 裁定根本沒提到他：交代不全由各閘自己擋；提到而且寫 skipped：領導已經說了沒審
+      if grep -qE "(^|[[:space:]/])$al:" <<< "$v" && ! grep -qE "(^|[[:space:]/])$al:[[:space:]]*skipped" <<< "$v"; then echo "$al"; fi
+    done
+}
+dk_sub_auto_gaps() { # → --auto 要退回的原因：有人沒交件就被關、或由領導代認。計畫審查的人（reviewer-pN）歸關卡①管
+  awk '$3 ~ /-reviewer-p[0-9]+$/ { next }
+    $2 == "spawn" { last[$3] = "" } $2 == "not-delivered" { last[$3] = "沒交件就關掉" } $2 == "accepted" { acc[$3] = 1 }
+    END { for (a in last) if (last[a] != "") print a " " last[a]; for (a in acc) print a " 由領導代認交件" }' "$DK_TASK_DIR/process.md" | sort
+}
+
+# ── 員工之間的訊息：由領導轉送 ────────────────────────────────────────────────
+dk_sub_relay_put() { # 寄件人 收件人 內文 — 一則一行。換行與 tab 換成空白（dk-msg 是 200 字以內的一句話），不然讀回來會斷成好幾則
+  local t="${3//$'\n'/ }"; t="${t//$'\r'/ }"; t="${t//$'\t'/ }"
+  mkdir -p "$DK_TASK_DIR/.blocked"
+  ( flock -w 5 9 || true; printf '%s\t%s\t%s\n' "$1" "$2" "$t" >> "$DK_TASK_DIR/.blocked/relay" ) 9>"$DK_TASK_DIR/.blocked/relay.lock"
+}
+dk_sub_relay_count() { # → 還沒轉送的則數（含上次轉到一半斷掉、留在 relay.now 的）
+  local b="$DK_TASK_DIR/.blocked"
+  cat "$b/relay.now" "$b/relay" 2>/dev/null | grep -c . || true
+}
+dk_sub_relay_take() { # 把等轉送的全部收進 relay.now：上次斷掉留下的在前，順序不變
+  local b="$DK_TASK_DIR/.blocked"
+  ( flock -w 5 9 || true
+    cat "$b/relay.now" "$b/relay" 2>/dev/null | grep . > "$b/relay.tmp" || true
+    mv "$b/relay.tmp" "$b/relay.now"; rm -f "${b:?}/relay" ) 9>"$b/relay.lock"
+}
+dk_sub_relay_drop() { # 理由 — 不轉了；原文在 messages.log 的 [RELAY] 行，不會不見
+  local n; n=$(dk_sub_relay_count)
+  [ "$n" -gt 0 ] || return 0
+  rm -f "${DK_TASK_DIR:?}/.blocked/relay" "${DK_TASK_DIR:?}/.blocked/relay.now"
+  dk_process "relay-dropped $n ($1)"
+  echo "丟掉 $n 則沒轉送的員工訊息，原文在 messages.log 的 [RELAY] 行"
 }
 dk_sub_aggregate() ( # 取代 dk-watch 的聚合：本波 dev 都交了就記一次 dev-done 並印那一句；沒齊就什麼都不印、回 1
   # 名單是波次表的 dev（待命的除外）加上 .panes 裡的 dev：還沒派的人也算沒齊
@@ -247,7 +346,7 @@ dk_sub_aggregate() ( # 取代 dk-watch 的聚合：本波 dev 都交了就記一
   while IFS= read -r m; do
     [ -n "$m" ] || continue
     case "$sb" in *" $m "*) waiting="${waiting:+$waiting, }$m"; continue;; esac
-    if ! grep -q "^$DK_SHORT-$m " "$DK_TASK_DIR/.panes" || ! dk_sub_delivered "$DK_SHORT-$m" "$m"; then
+    if ! grep -q "^$DK_SHORT-$m " "$DK_TASK_DIR/.panes" || dk_sub_gap "$DK_SHORT-$m" >/dev/null; then
       rm -f "${mark:?}"; return 1
     fi
     cnt=$((cnt + 1)); devs="${devs:+$devs, }$m"; sums="${sums}state=$m $(cksum < "$DK_TASK_DIR/state/$m.md")"$'\n'
@@ -260,7 +359,7 @@ dk_sub_aggregate() ( # 取代 dk-watch 的聚合：本波 dev 都交了就記一
   echo "wave $DK_WAVE dev 全員完成（$cnt 位：$devs${waiting:+；待命 $waiting 不等}）→ dk-review-pack $DK_WAVE"
 )
 dk_sub_board() { # HINT_FN — dk-resume 的員工段：誰登記了沒開、誰接不回、誰派了沒動
-  local a ep g sn b="$DK_TASK_DIR/.blocked" st note min now; now=$(date +%s)
+  local a ep g sn b="$DK_TASK_DIR/.blocked" st note min now n why; now=$(date +%s)
   if [ ! -s "$DK_TASK_DIR/.panes" ]; then echo "（無）"; return 0; fi
   while read -r a _ ep g _; do
     [ -n "$a" ] || continue
@@ -272,8 +371,11 @@ dk_sub_board() { # HINT_FN — dk-resume 的員工段：誰登記了沒開、誰
       note="⚠ 前一個對話開的，SendMessage 接不回；還在跑的完成時會通知你，要再派他：$("$1" "$a")"
     elif [ -s "$b/$a.redispatch" ] && [ "$(cat "$b/$a.redispatch")" = "$(cksum < "$DK_TASK_DIR/state/$sn.md" 2>/dev/null || true)" ]; then
       note="⚠ 指派 $min 分鐘了 state 還沒動：SendMessage 真的送了嗎？"
+    elif [ "$st" = "done" ] && why=$(dk_sub_gap "$a"); then
+      note="⚠ 還不算交件：$why"
     fi
     echo "$a（$g，${st:-還沒有 state}，$min 分鐘）${note:+ $note}"
   done < "$DK_TASK_DIR/.panes"
-  if [ -s "$b/relay" ]; then echo "⚠ 有 $(grep -c . "$b/relay") 則員工之間的訊息等你轉送：dk-msg --relay"; fi
+  n=$(dk_sub_relay_count)
+  if [ "$n" -gt 0 ]; then echo "⚠ 有 $n 則員工之間的訊息等你轉送：dk-msg --relay"; fi
 }

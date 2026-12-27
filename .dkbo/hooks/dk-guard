@@ -38,6 +38,8 @@ ESC_TAIL='做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。
 GUARD_MSG=""
 GUARD_RE=""
 GUARD_PAT=""
+GUARD_SUB=""     # 子代理模式才有值
+GUARD_WHO=0      # 1＝這條指令裡前面已經給過 DK_AGENT（export，或外層的前綴）
 
 _deny() { # 樣式名 替代做法 → 設 GUARD_MSG、GUARD_PAT、回 1
   GUARD_PAT="$1"
@@ -144,6 +146,16 @@ _tick_end() {
   _END=$n
 }
 
+_deny_bare_msg() { # 沒帶身分的 dk-msg 會變成用領導的名義送。K＝指令字之前有幾個字
+  local i=0
+  [ -n "$GUARD_SUB" ] && [ "$GUARD_WHO" -eq 0 ] || return 0
+  while [ "$i" -lt "$1" ]; do
+    case ${W[i]} in DK_AGENT=?*) return 0 ;; esac
+    i=$((i + 1))
+  done
+  _deny "沒帶前綴的 dk-msg" "照你的首段提示檔，整串 DK_ROOT=… DK_AGENT=… 前綴一起帶"
+}
+
 # 判一段。讀呼叫端（guard_line）的 W（去引號後的字）、R（原文）、G（含未加引號的 * ? [）與 DEPTH。
 judge_seg() {
   local nw=${#W[@]} k=0 are='^[A-Za-z_][A-Za-z0-9_]*='
@@ -151,6 +163,7 @@ judge_seg() {
     if [[ ${R[k]} =~ $are ]]; then k=$((k + 1)); continue; fi
     case ${W[k]} in
       if|then|else|elif|do|while|until|'!'|nohup) k=$((k + 1)); continue ;;
+      '{'|'(') [ -z "$GUARD_SUB" ] || { k=$((k + 1)); continue; } ;;   # 只有子代理模式多看這一層
       time|exec)
         k=$((k + 1))
         while [ "$k" -lt "$nw" ]; do
@@ -190,6 +203,8 @@ judge_seg() {
   local -a A=("${W[@]:k+1}") AR=("${R[@]:k+1}") AG=("${G[@]:k+1}")
   local na=${#A[@]} j=0 a sub=""
   case $cmd in
+    dk-msg|'(dk-msg') _deny_bare_msg "$k" || return 1 ;;
+    export) for a in "${A[@]}"; do case $a in DK_AGENT=?*) GUARD_WHO=1 ;; esac; done ;;
     git)
       while [ "$j" -lt "$na" ]; do
         case ${A[j]} in
@@ -282,10 +297,17 @@ judge_seg() {
           case ${A[j]} in
             --*) ;;
             -*c*)
-              [ $((j + 1)) -lt "$na" ] && { guard_line "${A[j+1]}" $((DEPTH + 1)) || return 1; }
+              if [ $((j + 1)) -lt "$na" ]; then
+                local who=$GUARD_WHO i=0
+                while [ "$i" -lt "$k" ]; do case ${W[i]} in DK_AGENT=?*) GUARD_WHO=1 ;; esac; i=$((i + 1)); done
+                guard_line "${A[j+1]}" $((DEPTH + 1)) || return 1
+                GUARD_WHO=$who
+              fi
               break ;;
+            -n) sub=n ;;   # 只檢查語法，不會真的跑
             -*) ;;
-            *) break ;;
+            *) [ "${A[j]##*/}" != dk-msg ] || [ "$sub" = n ] || _deny_bare_msg "$k" || return 1
+               break ;;
           esac
           j=$((j + 1))
         done
@@ -386,8 +408,7 @@ guard_line() {
   return 0
 }
 
-DK_MSG_CALL_RE='(^|[;&|(]|
-)[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*("?[^[:space:]"]*/)?dk-msg"?([[:space:]]|$)'
+SUBST_MSG_RE='[$][(][[:space:]]*([^[:space:])]*/)?dk-msg([[:space:])]|$)'
 subagent_env() { # INPUT_JSON — 補上這個子代理的 DK_ROOT、DK_TASK_DIR、DK_AGENT（只給本檔用）
   local s t
   [ -n "${DK_ROOT:-}" ] || DK_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || return 0
@@ -417,8 +438,10 @@ main() {
   fi
   cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null) || exit 0
   [ -n "$cmd" ] || exit 0
-  if [ -n "$sub" ] && [[ "$cmd" =~ $DK_MSG_CALL_RE ]] && [[ "$cmd" != *DK_AGENT=* ]]; then
-    _deny "沒帶前綴的 dk-msg" "照你的首段提示檔，整串 DK_ROOT=… DK_AGENT=… 前綴一起帶" || { _log_deny; printf '%s\n' "$GUARD_MSG" >&2; exit 2; }
+  GUARD_SUB="$sub"
+  # 切段不看命令替換的內容，$( … ) 裡的 dk-msg 另外看一眼
+  if [ -n "$sub" ] && [[ "$cmd" =~ $SUBST_MSG_RE ]] && [[ "$cmd" != *DK_AGENT=* ]]; then
+    _deny_bare_msg 0 || { _log_deny; printf '%s\n' "$GUARD_MSG" >&2; exit 2; }
   fi
   if [ -n "${DK_ROOT:-}" ] && [ -r "$DK_ROOT/settings.env" ]; then
     # 只取 settings.env 的值：繼承來的同名環境變數不算

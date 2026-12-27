@@ -125,6 +125,11 @@ last_after() { # ERE（不含行首時間欄）
   [ -n "$l" ] || return 1
   printf '%s\n' "$l" | sed -E "s/^[^ ]+ $1//"
 }
+sub_task_review_gap() { # 子代理模式：整枝評議的裁定當成有審、其實沒交件的 reviewer；沒有就空
+  local v
+  v=$(grep -E '^[^ ]+ review task(\([^)]*\))? (verdict|skipped:)' "$dir/process.md" 2>/dev/null | tail -1 | sed -nE 's/^[^ ]+ review task(\([^)]*\))? verdict//p') || v=""
+  [ -z "$v" ] || dk_sub_review_gaps "review task" "$v" | tr '\n' ' '
+}
 auto_check_scope() { # ①②（② 是 in-tree）；② 不成立時回 1（不再往下判）
   case "${DK_FINISH:-}" in merge|merge-close) ;; *) decline "結案方式是等人";; esac
   if [ "$DK_WORKTREE" = "$DK_PROJECT_ROOT" ]; then decline "in-tree 任務不支援自動合併"; return 1; fi
@@ -150,6 +155,10 @@ auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ �
       esac;;
     *) decline "沒有通過的整枝評議";;
   esac
+  if dk_subagents; then   # ④ 補：子代理沒有窗格可看，登記了沒開、由領導代認的都等人
+    t=$(sub_task_review_gap); [ -z "$t" ] || decline "整枝評議的 reviewer ${t% } 沒有交件"
+    while IFS= read -r t; do [ -z "$t" ] || decline "$t"; done <<< "$(dk_sub_auto_gaps)"
+  fi
   # ⑤ 審查後有改動：任何一條 review-drift 行都算，之後補的複看 verdict 不解除
   t=$(sed -nE 's/^[^ ]+ review-drift ([0-9]+).*/\1/p' "$p" 2>/dev/null | sort -un)
   for n in $t; do
@@ -663,6 +672,12 @@ while read -r rname rroot rwt _; do
 done <<< "$(repo_rows)"
 if [ -n "$dirty" ]; then
   echo "dk-task-close: 這些 worktree 有 uncommitted changes，先在 worktree 裡 commit（或 --abandon 丟掉）：${dirty# }"; exit 1
+fi
+if [ "$auto" = 0 ] && dk_subagents; then
+  gaps=$(sub_task_review_gap)
+  if [ -n "$gaps" ]; then
+    echo "dk-task-close: 整枝評議的裁定把 reviewer ${gaps% } 當成有審，但 reviewer ${gaps% } 沒有交件就關掉了。重跑 dk-review --task 補派一位，或補一條裁定寫明沒審：dk-process \"review task verdict ${gaps%% *}: skipped (<理由>)\""; exit 1
+  fi
 fi
 # 合併是合進主樹簽出的分支：detached HEAD 時會合到沒有分支指著的 commit，接著任務分支又被刪掉。
 if ! git -C "$DK_PROJECT_ROOT" symbolic-ref -q --short HEAD >/dev/null 2>&1; then

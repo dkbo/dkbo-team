@@ -53,6 +53,19 @@ running() { # → 綁好、過了關卡①、開著第 1 波的子代理任務
   dk-process "brief-review skipped: 測試" >/dev/null
   dk-task-new login --gate1 >/dev/null 2>&1; dk-leader login --run >/dev/null 2>&1; dk-wave-open 1 >/dev/null 2>&1
 }
+wave2() { sed -i '/^| 1 | 驗收/a | 2 | 實作 | backend | 改 api.txt | S | 檔案在 | 預設 |' "$D/brief.md"; }   # 補第 2 波
+rdone() { # 審查員別名 — 寫 state 與報告，再送 [DONE]
+  printf 'status: done\n' > "$D/state/reviewer-$1.md"; printf '## 結論\n要改 0 處\n' > "$D/state/reviewer-$1.report.md"
+  as "reviewer-$1" dk-msg leader "[DONE] 審完" >/dev/null
+}
+wave1_closed() { # 第 1 波老老實實跑完並結波
+  dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; deliver backend api.txt >/dev/null; deliver frontend web.txt >/dev/null
+  dk-spawn qa >/dev/null; deliver qa >/dev/null
+  dk-review-pack 1 >/dev/null; dk-review 1 >/dev/null; rdone a; dk-process "review 1 verdict a: ok"
+  dk-wave-close >/dev/null
+}
+reported() { printf '# 登入 結案\n結果：\n' > "$D/report.md"; sed -i 's/- \[ \] AC1/- [x] AC1/' "$D/brief.md"; }
+unmerged() { refute git -C "$PROJECT" cat-file -e HEAD:api.txt 2>/dev/null; }
 as() { local a="$1"; shift; DK_AGENT="login-$a" DK_ROLE="${a%%-*}" DK_TASK_DIR="$D" "$@"; }   # 員工照首段提示帶前綴
 deliver() { # 成員 [檔] — 真的寫檔、state、報告，再送 [DONE]
   [ -z "${2:-}" ] || echo hi > "$(envkey "$D" DK_WORKTREE)/$2"
@@ -69,9 +82,7 @@ deliver() { # 成員 [檔] — 真的寫檔、state、報告，再送 [DONE]
   # 計畫審查
   run dk-brief-review; [ "$status" -eq 0 ]
   [[ "$output" == *"subagent_type: dkbo-reviewer"* ]]; [[ "$output" == *"name: login-reviewer-p1"* ]]
-  printf 'status: done\n' > "$D/state/reviewer-p1.md"
-  printf '## 結論\n要改 0 處\n' > "$D/state/reviewer-p1.report.md"
-  dk-process "brief-review verdict p1: 要改 0 處"
+  rdone p1; dk-process "brief-review verdict p1: 要改 0 處"
   dk-wave-close --agent login-reviewer-p1
   run dk-task-new login --gate1; [ "$status" -eq 0 ]
   # 交棒：切 worktree、同一個 session 接著跑
@@ -89,13 +100,12 @@ deliver() { # 成員 [檔] — 真的寫檔、state、報告，再送 [DONE]
   # 波審查
   dk-review-pack 1 >/dev/null
   run dk-review 1; [ "$status" -eq 0 ]; [[ "$output" == *"name: login-reviewer-a"* ]]
-  printf 'status: done\n' > "$D/state/reviewer-a.md"; echo ok > "$D/state/reviewer-a.report.md"
-  dk-process "review 1 verdict a: 過"
+  rdone a; dk-process "review 1 verdict a: 過"
   run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]; [[ "$output" == *"closed 4"* ]]
   # 整枝評議、結案
   dk-review-pack --task >/dev/null
   run dk-review --task; [ "$status" -eq 0 ]; [[ "$output" == *"dkbo-reviewer"* ]]
-  dk-process "review task verdict a: 過"; dk-wave-close --agent login-reviewer-a
+  rdone a; dk-process "review task verdict a: 過"; dk-wave-close --agent login-reviewer-a
   printf '# 登入 結案\n結果：\n' > "$D/report.md"; sed -i 's/- \[ \] AC1/- [x] AC1/' "$D/brief.md"
   run dk-task-close; echo "$output"; [ "$status" -eq 0 ]
   git -C "$PROJECT" cat-file -e HEAD:api.txt; git -C "$PROJECT" cat-file -e HEAD:web.txt
@@ -340,4 +350,168 @@ guard() { # 角色 JSON — 子代理的 hook：環境裡沒有任何 DK_*
   guard reviewer "$(w "$PROJECT/src/a.js")"; [ "$status" -eq 2 ]
   guard reviewer "$(w "$D/state/../brief.md")"; [ "$status" -eq 2 ]
   guard worker "$(w "$PROJECT/src/a.js")"; [ "$status" -eq 0 ]
+}
+
+# ── 交件要有憑據：登記了沒開、返工沒送出，都不能過閘 ──
+@test "結波：第 2 波只登記沒呼叫 Agent，舊的 done 不算交件；補了才過" {
+  running; wave2; wave1_closed; dk-wave-open 2 >/dev/null 2>&1; dk-spawn backend >/dev/null
+  dk-review-pack 2 >/dev/null; dk-review 2 >/dev/null; dk-process "review 2 verdict a: ok"
+  run dk-wave-close; echo "$output"; [ "$status" -ne 0 ]
+  [[ "$output" == *"未交件: login-backend"*"還沒報到"*"login-backend.call"* ]]; [[ "$output" == *"未交件: login-reviewer-a"* ]]; [[ "$output" == *"--accept"* ]]
+  as backend dk-msg --here >/dev/null; run dk-resume; [[ "$output" == *"還不算交件"* ]]
+  rdone a; run dk-wave-close; [ "$status" -ne 0 ]; [[ "$output" == *"未交件: login-backend"*"登記之後 state 沒有動過"* ]]; refute_grep reviewer-a <<< "$output"
+  as backend dk-msg leader "[DONE] 核對過，不用改"; run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]
+}
+@test "結波：返工與複看只跑了 dk-msg、沒呼叫 SendMessage，擋下；對方答覆後才過" {
+  running; dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; deliver backend api.txt >/dev/null; deliver frontend web.txt >/dev/null
+  dk-review-pack 1 >/dev/null; dk-review 1 >/dev/null; rdone a; dk-process "review 1 verdict a: ok"
+  dk-msg backend "[BUG] review: 少一行" >/dev/null; dk-msg reviewer-a "[TASK] 複看" >/dev/null
+  run dk-wave-close; echo "$output"; [ "$status" -ne 0 ]
+  [[ "$output" == *"未交件: login-backend"*"SendMessage"* ]]; [[ "$output" == *"未交件: login-reviewer-a"* ]]; refute_grep 'login-frontend' <<< "$output"
+  as backend dk-msg leader "[FIXED] 補了" >/dev/null; rdone a; run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]
+}
+@test "整枝評議：審查員沒開就關掉，--auto 退回、手動結案擋下；裁定寫 skipped 才放行" {
+  running; echo 'DK_FINISH="merge"' >> "$D/.task.env"; wave1_closed; reported
+  dk-review-pack --task >/dev/null; dk-review --task >/dev/null; dk-process "review task verdict a: ok"
+  run dk-wave-close --agent login-reviewer-a; [ "$status" -eq 0 ]; [[ "$output" == *"沒有交件"* ]]; grep -q ' not-delivered login-reviewer-a ' "$D/process.md"
+  run dk-task-close --auto; echo "$output"; [ "$status" -eq 6 ]; [[ "$output" == *"整枝評議的 reviewer a 沒有交件"* ]]; unmerged
+  run dk-task-close; [ "$status" -ne 0 ]; [[ "$output" == *"reviewer a 沒有交件"*"skipped"* ]]; unmerged
+  # 之後的修復波用到同一個別名，不會把整枝評議洗白
+  cp "$D/process.md" "$D/p.bak"; printf '%s\n' "2026-01-01T00:00 spawn login-reviewer-a (claude M)" "2026-01-01T00:00 review 9 spawned login-reviewer-a(claude)" >> "$D/process.md"
+  run dk-task-close; [ "$status" -ne 0 ]; [[ "$output" == *"reviewer a 沒有交件"* ]]; mv "$D/p.bak" "$D/process.md"
+  dk-process "review task verdict a: skipped (逾時)"; run dk-task-close; echo "$output"; [ "$status" -eq 0 ]
+}
+@test "計畫審查：審查員沒開就關掉，關卡①擋下；補派的人真的審完就過" {
+  D=$(new_sub); brief "$D"; echo 需求 > "$D/request.md"; dk-brief-review >/dev/null
+  printf 'status: done\n' > "$D/state/reviewer-p1.md"; printf '## 結論\n要改 0 處\n' > "$D/state/reviewer-p1.report.md"
+  dk-process "brief-review verdict p1: 要改 0 處"; dk-wave-close --agent login-reviewer-p1 >/dev/null
+  run dk-task-new login --gate1; echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"reviewer p1 沒有交件"* ]]; refute_grep 'gate1 approved' "$D/process.md"
+  dk-brief-review --recheck >/dev/null; rdone p2; mv "$D/state/reviewer-p2.report.md" "$D/state/reviewer-p2.r2.report.md"
+  dk-process "brief-review verdict p2: 要改 0 處"; dk-wave-close --agent login-reviewer-p2 >/dev/null
+  run dk-task-new login --gate1; echo "$output"; [ "$status" -eq 0 ]
+}
+@test "波審查：審查員沒開就先 --agent 關掉，結波照樣擋" {
+  running; dk-spawn backend >/dev/null; deliver backend api.txt >/dev/null
+  dk-review-pack 1 >/dev/null; dk-review 1 >/dev/null; dk-process "review 1 verdict a: ok"; dk-wave-close --agent login-reviewer-a >/dev/null
+  run dk-wave-close; echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"reviewer a 沒有交件"* ]]
+  # 自己用 dk-spawn 重派同一位、還是沒開，也不算
+  dk-spawn reviewer a --isolated >/dev/null; dk-wave-close --agent login-reviewer-a >/dev/null; run dk-wave-close; [ "$status" -ne 0 ]; [[ "$output" == *"reviewer a 沒有交件"* ]]
+  dk-review 1 >/dev/null; rdone b; dk-process "review 1 verdict a: skipped (沒開) / b: ok"; run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]
+}
+@test "--accept：真的跑完只是沒報到，領導附理由代認；要 state done，留紀錄，--auto 改等人" {
+  running; echo 'DK_FINISH="merge"' >> "$D/.task.env"; dk-spawn backend >/dev/null
+  run dk-wave-close --accept login-backend; [ "$status" -ne 0 ]
+  run dk-wave-close --accept login-backend "通知說跑完了"; [ "$status" -ne 0 ]; [[ "$output" == *"不是 done"* ]]
+  echo hi > "$(envkey "$D" DK_WORKTREE)/api.txt"; printf 'status: done\ntouched:\n  - api.txt\n' > "$D/state/backend.md"
+  printf '## 測試\n### 紅\n不適用: x\n### 綠\n不適用: x\n' > "$D/state/backend.report.md"; dk-process "review 1 skipped: 測試"
+  run dk-wave-close; [ "$status" -ne 0 ]; [[ "$output" == *"還沒報到"* ]]
+  run dk-wave-close --accept login-backend "通知說跑完了，他漏跑報到"; [ "$status" -eq 0 ]; grep -q ' accepted login-backend (通知說跑完了，他漏跑報到)' "$D/process.md"
+  run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]
+  dk-process "review task skipped: 單波"; reported; run dk-task-close --auto; echo "$output"; [ "$status" -eq 6 ]; [[ "$output" == *"login-backend 由領導代認"* ]]
+}
+@test "結波 --force：沒交件的人照關，但留紀錄" {
+  running; dk-spawn backend >/dev/null; run dk-wave-close --force; [ "$status" -eq 0 ]; grep -q ' not-delivered login-backend (' "$D/process.md"
+}
+
+@test "重派已交件的 dev：舊交付作廢，dk-resume 與別人的 FIXED 都不再說全員完成" {
+  running; dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; deliver backend api.txt >/dev/null; deliver frontend web.txt >/dev/null
+  dk-spawn backend --resume >/dev/null
+  run dk-resume; [[ "$output" == *"還沒報到"* ]]; refute_grep 'wave 1 dev 全員完成（2 位' <<< "$output"
+  run as frontend dk-msg leader "[FIXED] 補了"; refute_grep 全員完成 <<< "$output"
+  as backend dk-msg --here >/dev/null; run dk-resume; refute_grep 'wave 1 dev 全員完成（2 位' <<< "$output"
+  run as backend dk-msg leader "[DONE] 接手核對完"; [[ "$output" == *"wave 1 dev 全員完成"* ]]
+  dk-spawn backend --handoff "修不好" >/dev/null; run dk-resume; refute_grep 'wave 1 dev 全員完成（2 位' <<< "$output"
+}
+
+@test "dk-leader --run：任務綁在別的 session 就擋，兩條路都一樣；--take 才接手" {
+  D=$(new_sub); brief "$D"; echo 需求 > "$D/request.md"; dk-process "brief-review skipped: 測試"; dk-task-new login --gate1 >/dev/null 2>&1
+  run env CLAUDE_CODE_SESSION_ID=sess-2 "$DK_ROOT/bin/dk-leader" login --run
+  [ "$status" -ne 0 ]; [[ "$output" == *"--run --take"* ]]; [ ! -e "$D/.repos" ]; [ "$(ls "$DK_ROOT/.sessions" | grep '^cc-')" = cc-sess-1 ]
+  dk-leader login --run >/dev/null
+  run env CLAUDE_CODE_SESSION_ID=sess-2 "$DK_ROOT/bin/dk-leader" login --run
+  [ "$status" -ne 0 ]; [ "$(ls "$DK_ROOT/.sessions" | grep '^cc-')" = cc-sess-1 ]
+  run env CLAUDE_CODE_SESSION_ID=sess-2 "$DK_ROOT/bin/dk-leader" login --run --take; echo "$output"
+  [ "$status" -eq 0 ]; [ "$(ls "$DK_ROOT/.sessions" | grep '^cc-')" = cc-sess-2 ]
+}
+
+@test "人在 herdr 裡但領導不是 claude（沒有 session 編號）：開任務、交棒、接手、派工都擋" {
+  herdr_env; D=$(new_sub); brief "$D"; echo 需求 > "$D/request.md"; dk-process "brief-review skipped: 測試"; dk-task-new login --gate1 >/dev/null 2>&1
+  unset CLAUDE_CODE_SESSION_ID
+  run dk-task-new cart 購物車 --workers subagents; [ "$status" -ne 0 ]; [[ "$output" == *CLAUDE_CODE_SESSION_ID* ]]; [ -z "$(compgen -G "$DK_ROOT/tasks/*-cart")" ]
+  run dk-leader login --run; [ "$status" -ne 0 ]; [[ "$output" == *CLAUDE_CODE_SESSION_ID* ]]; [ ! -e "$D/.repos" ]
+  run dk-resume login --take; [ "$status" -ne 0 ]; run dk-spawn pm; [ "$status" -ne 0 ]; [ ! -s "$D/.panes" ]
+}
+
+@test "還沒轉送的 qa [BUG] 擋結波，不會漏到下一波；轉送後返工記在本波" {
+  running; dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; deliver backend api.txt >/dev/null; deliver frontend web.txt >/dev/null
+  dk-spawn qa >/dev/null; as qa dk-msg backend "[BUG] 空白" >/dev/null; deliver qa >/dev/null; dk-process "review 1 skipped: 測試"
+  run dk-wave-close; echo "$output"; [ "$status" -ne 0 ]; [[ "$output" == *"1 則員工之間的訊息還沒轉送"*"dk-msg --relay"* ]]
+  dk-msg --relay >/dev/null; grep -q 'rework 1 backend qa' "$D/process.md"
+  as backend dk-msg leader "[FIXED] 好" >/dev/null; run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]
+  # 已收工的人再送：擋下，不會排進下一波
+  run as qa dk-msg backend "[BUG] 晚到"; [ "$status" -ne 0 ]; [ ! -s "$D/.blocked/relay" ]
+}
+@test "轉送不出去的訊息：--relay --drop 附理由丟掉並留紀錄；--force 結波也清掉" {
+  running; dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; as backend dk-msg --here >/dev/null; as backend dk-msg frontend "[QUESTION] 甲" >/dev/null
+  run dk-msg --relay --drop; [ "$status" -ne 0 ]; [ -s "$D/.blocked/relay" ]
+  run dk-msg --relay --drop 已解決; [ "$status" -eq 0 ]; [ ! -s "$D/.blocked/relay" ]; grep -q ' relay-dropped 1 (已解決)' "$D/process.md"; grep -q '甲' "$D/messages.log"
+  as backend dk-msg frontend "[QUESTION] 乙" >/dev/null; dk-wave-close --force >/dev/null; [ ! -s "$D/.blocked/relay" ]; grep -q ' relay-dropped 1 (' "$D/process.md"
+}
+@test "員工之間的訊息含換行與 tab：轉送時一個字都不少，也不會多出一則" {
+  running; dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null
+  as backend dk-msg frontend $'[QUESTION] 第一行\n第二行\t欄\n第三行' >/dev/null
+  [ "$(grep -c . "$D/.blocked/relay")" -eq 1 ]
+  run dk-msg --relay; echo "$output"; [ "$status" -eq 0 ]; [[ "$output" == *第一行*第二行*欄*第三行* ]]; [ "$(grep -c '^to: ' <<< "$output")" -eq 1 ]
+}
+@test "--relay 中途斷掉：留在 relay.now 的下次撿回，順序不變" {
+  running; dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; as backend dk-msg frontend "[QUESTION] 新" >/dev/null
+  printf 'login-backend\tlogin-frontend\t[QUESTION] 舊\n' > "$D/.blocked/relay.now"
+  run dk-resume; [[ "$output" == *"2 則員工之間的訊息等你轉送"* ]]
+  run dk-msg --relay; [ "$status" -eq 0 ]; [[ "$output" == *舊*新* ]]; [ ! -s "$D/.blocked/relay" ]; [ ! -s "$D/.blocked/relay.now" ]
+}
+
+@test "--no-worktree：首段提示不再一面說在主樹工作、一面叫人不要改主樹" {
+  D=$(new_sub --no-worktree); brief "$D"; echo 需求 > "$D/request.md"
+  dk-process "brief-review skipped: 測試"; dk-task-new login --gate1 >/dev/null 2>&1; dk-leader login --run >/dev/null 2>&1; dk-wave-open 1 >/dev/null 2>&1
+  dk-spawn backend >/dev/null; p="$D/.blocked/login-backend.prompt.md"
+  grep -qF "cd $PROJECT && " "$p"; refute_grep '不要改主樹' "$p"; grep -q '沒有切 worktree' "$p"
+}
+
+@test "install.sh：.claude/agents 裡使用者自己的連結（含斷掉的）留著並提示；自己的連結可重跑" {
+  herdr_env; mkdir -p "$PROJECT/.claude/agents"; echo mine > "$PROJECT/mine.md"
+  ln -sfn ../../mine.md "$PROJECT/.claude/agents/dkbo-worker.md"; ln -sfn /nowhere/x.md "$PROJECT/.claude/agents/dkbo-reviewer.md"
+  run "$DK_ROOT/install.sh"; echo "$output"; [ "$status" -eq 0 ]; [ "$(grep -c '不是 dkbo 的連結' <<< "$output")" -eq 2 ]
+  [ "$(readlink "$PROJECT/.claude/agents/dkbo-worker.md")" = ../../mine.md ]; [ "$(readlink "$PROJECT/.claude/agents/dkbo-reviewer.md")" = /nowhere/x.md ]
+  rm "$PROJECT/.claude/agents/dkbo-worker.md" "$PROJECT/.claude/agents/dkbo-reviewer.md"
+  "$DK_ROOT/install.sh" >/dev/null 2>&1; run "$DK_ROOT/install.sh"; refute_grep '不是 dkbo 的連結' <<< "$output"; [ -e "$PROJECT/.claude/agents/dkbo-worker.md" ]
+}
+
+@test "guard：用 bash、env、timeout 包起來的 dk-msg 也認得；heredoc 內文與字串不誤擋" {
+  D=$(new_sub); m="$DK_ROOT/bin/dk-msg"
+  for c in "bash $m leader x" "env X=1 $m leader x" "timeout 5 dk-msg leader x" "bash -c 'dk-msg leader x'" "env X=1 bash $m leader x" "(dk-msg leader x)" "{ dk-msg leader x; }" 'x=$(dk-msg leader x)'; do
+    guard worker "$(jq -nc --arg c "$c" '{tool_input:{command:$c}}')"; [ "$status" -eq 2 ] || { echo "漏抓：$c"; return 1; }; done
+  for c in $'cat > n.md <<EOF\ndk-msg leader x\nEOF' "DK_AGENT=a bash $m leader x" "env DK_AGENT=a $m leader x" "DK_AGENT=a bash -c 'dk-msg leader x'" "export DK_AGENT=a; dk-msg leader x" "echo 'x; dk-msg y'" "bash -n $m"; do
+    guard worker "$(jq -nc --arg c "$c" '{tool_input:{command:$c}}')"; [ "$status" -eq 0 ] || { echo "誤擋：$c：$output"; return 1; }; done
+}
+@test "agent teams 開著：開任務與派工都警告" {
+  export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
+  run dk-task-new login 登入 --workers subagents; [ "$status" -eq 0 ]; [[ "$output" == *CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS* ]]
+  run dk-spawn pm; [ "$status" -eq 0 ]; [[ "$output" == *CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS* ]]
+}
+
+@test "--auto：老老實實跑完的子代理任務會自動合併，全程沒碰 herdr" {
+  running; echo 'DK_FINISH="merge"' >> "$D/.task.env"; wave1_closed; reported
+  dk-review-pack --task >/dev/null; dk-review --task >/dev/null; rdone a; dk-process "review task verdict a: ok"; dk-wave-close --agent login-reviewer-a >/dev/null
+  run dk-task-close --auto; echo "$output"; [ "$status" -eq 0 ]; git -C "$PROJECT" cat-file -e HEAD:api.txt; no_herdr
+}
+@test "多 repo：在子 repo 改檔的員工拿到該 repo 的 worktree，結波、結案逐 repo 合併" {
+  setup_multirepo; printf 'DK_TEST_CMD_shared="true"\n' >> "$DK_ROOT/settings.env"
+  D=$(new_sub); brief "$D"; sed -i 's/| frontend | web.txt |/| frontend | api:web.txt |/; s/| backend | api.txt |/| backend | main:api.txt |/' "$D/brief.md"; echo 需求 > "$D/request.md"
+  dk-process "brief-review skipped: 測試"; dk-task-new login --gate1 >/dev/null; run dk-leader login --run; echo "$output"; [ "$status" -eq 0 ]
+  awt=$(awk '$1=="api"{print $3}' "$D/.repos"); [ -d "$awt" ]; dk-wave-open 1 >/dev/null
+  dk-spawn backend >/dev/null; dk-spawn frontend >/dev/null; grep -qF "$awt" "$D/.blocked/login-frontend.prompt.md"
+  deliver backend api.txt >/dev/null; echo hi > "$awt/web.txt"; deliver frontend >/dev/null
+  dk-review-pack 1 >/dev/null; dk-review 1 >/dev/null; rdone a; dk-process "review 1 verdict a: ok"
+  run dk-wave-close; echo "$output"; [ "$status" -eq 0 ]; dk-process "review task skipped: 單波，波 1 審查即整枝評議"; reported; echo 'DK_FINISH="merge"' >> "$D/.task.env"
+  run dk-task-close --auto; echo "$output"; [ "$status" -eq 0 ]; git -C "$PROJECT" cat-file -e HEAD:api.txt; git -C "$REPO_API" cat-file -e HEAD:web.txt; no_herdr
 }

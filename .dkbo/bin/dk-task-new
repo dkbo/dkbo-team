@@ -138,6 +138,8 @@ if [ "$gate1" = 1 ]; then
       [ -n "$(printf '%s\n' "$vlines" | dk_brief_mentions "$al")" ] \
         || dk_die "brief-review verdict 沒有交代 reviewer $al（第 $vr 輪；寫它的結果，或 '$al: skipped (<理由>)'）"
     done
+    gaps=$(dk_sub_review_gaps brief-review "$vlines" | tr '\n' ' ')   # 子代理模式才有：關掉時沒交件的人不能算審過
+    [ -z "$gaps" ] || dk_die "關卡①：reviewer ${gaps% } 沒有交件就被關掉（process.md 的 not-delivered 行），第 $vr 輪不能算審過：dk-brief-review --recheck 補派一位真的審完，或補一條裁定寫 '<別名>: skipped (<理由>)'"
   fi
   live=$(grep -oE "^$DK_SHORT-reviewer-p[0-9]+" "$existing/.panes" 2>/dev/null | sort -u | tr '\n' ' ' || true)
   [ -z "${live// /}" ] || dk_die "計畫審查的 pane 還開著：${live% } —— 先 dk-wave-close --agent <agent> 逐個關掉。留著它們會佔版面格子、被守望當活人算逾時，而且第一波的 dk-wave-close 會因為它們沒 done 而永遠關不掉。還沒收斂的話不要關，先 dk-brief-review --recheck（關了就只能派替補）。"
@@ -248,7 +250,7 @@ if [ -n "$rkinds" ]; then
 fi
 if [ "$workers" = subagents ]; then
   dk_sub_kinds_check "${rkinds:-$DK_REVIEW_KINDS}" "審查用的 kind（${rkinds:+--review-kinds }${rkinds:-DK_REVIEW_KINDS=\"$DK_REVIEW_KINDS\"}）" "加 --review-kinds claude 只換這個任務，或改 DK_REVIEW_KINDS"
-  [ -n "$(dk_session_key)" ] || dk_die "子代理模式要在 Claude Code 裡跑：這個 shell 沒有 CLAUDE_CODE_SESSION_ID，認不出領導是哪個 session"
+  dk_sub_require_cc
 fi
 dk_repos_check --no-clean
 date=$(dk_today); name="$date-$short"; dir="$DK_ROOT/tasks/$name"
