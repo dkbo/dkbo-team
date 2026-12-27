@@ -4,7 +4,7 @@
 ## 完成
 1. 輕量路線 `dk-chore --light`：1 位做、1 位審、測試綠才合併。必改退回原本那位修、原本那位複看。碰到 `DK_RISK_PATHS` 在開頭、派審查、收尾各擋一次。多窗格與子代理都能用，留機器紀錄。不帶 `--light` 的雜務行為不變。
 2. `backend`、`frontend` 的 M 檔改成 `opus/low`。
-3. 修必改、補漏續用原本那位；員工只跑相關測試；整套由領導在合併前跑一次。`tests/run.sh --parallel [N]` 分份同時跑。
+3. 修必改、補漏續用原本那位；員工只跑相關測試；整套由領導在合併前跑一次。同時跑用 `beta` 的 `tests/run.sh --jobs N`：原本自己做了 `--parallel`，PR 期間 #22 先合併了同樣功能，改用它的、拿掉重複的。
 4. `dk-review`、`dk-brief-review` 可指定模型與 effort；子代理超時會提醒；查得到已結束的不用再停一次。
 5. `CLOUD.md`：雲端預設子代理模式、原因、實際驗證到哪裡。
 6. `dk-task-close` 寫自由文字改走 `ENVIRON`，mawk、original-awk、busybox awk 都能跑。
@@ -35,6 +35,7 @@
   - tests/unit/39_procs.bats: dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
   - tests/unit/45_ship.bats: AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
 - PR 的 CI 第 1 次紅 1 條：61 的「不建任務」被本倉自己的任務紀錄影響（收尾整套在合併前的 worktree 跑，沒遇到）。改成比派工前後，已修。
+- 接入 `beta`（#22）後重算：2240 條、本任務新增 86 條；兩邊的測試名稱逐條核對，沒有漏或重複。整套以 PR 的 CI 為準。
 ## 自主裁定（待你複核）
 - 不帶 `--light` 的 `--code` 只留給一兩行的雜事或人指定不用審。若錯：改兩句文件。
 - `CLOUD.md` 的交代範本多一句：Agent 工具找不到 `dkbo-worker` 就停下來說，不默默改用沒有防護的子代理。若錯：刪半句。
