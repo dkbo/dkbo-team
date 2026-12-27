@@ -118,3 +118,4 @@
 2026-12-27T11:48 wave-close 3 tests skipped (no DK_TEST_CMD) 2 agents closed
 2026-12-27T11:48 wave 3 耗時 26m（dev 8m、審查 3m）
 2026-12-27T11:48 commit d306e0f wave 3
+2026-12-27T11:48 task-close merged fceca0c
