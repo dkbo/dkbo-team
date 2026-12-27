@@ -281,14 +281,14 @@ dk_sub_accept() { # AGENT 理由 — 子代理真的做完、只是沒報到或�
   echo "代認 $a 已交件（原本判定：$why）。這個任務不會自動合併，結案由人看過"
 }
 dk_sub_review_gaps() { # LABEL 裁定行… → 裁定當成有結果、實際沒交件就被關掉的 reviewer 別名（一行一個）
-  # LABEL 是「review 2」「review task」「brief-review」。spawned 名單會累加，所以只有重新 spawn 過的人才算新的一次；
+  # LABEL 是「review 2」「review task」；計畫審查分輪，走 dk_sub_round_gap。spawned 名單會累加，所以只有重新 spawn 過的人才算新的一次；
   # 同一個別名後來被別的 LABEL 用掉（例如整枝評議之後的修復波），就還原成這個 LABEL 原本的結果
   local label="$1" v="$2" al
   dk_subagents || return 0
   awk -v l="$label" -v p="$DK_SHORT-reviewer-" '
     $2 == "spawn" { was[$3] = bad[$3]; bad[$3] = 0; fresh[$3] = 1; next }
     $2 == "not-delivered" { if (on[$3]) bad[$3] = 1; next }
-    ($2 == "review" && $4 == "spawned") || ($2 == "brief-review" && $3 == "spawned") {
+    $2 == "review" && $4 == "spawned" {
       mine = (index($0, $1 " " l " spawned ") == 1)
       for (i = 1; i <= NF; i++) {
         a = $i; sub(/\(.*/, "", a); if (index(a, p) != 1 || !fresh[a]) continue
@@ -300,10 +300,22 @@ dk_sub_review_gaps() { # LABEL 裁定行… → 裁定當成有結果、實際�
       if grep -qE "(^|[[:space:]/])$al:" <<< "$v" && ! grep -qE "(^|[[:space:]/])$al:[[:space:]]*skipped" <<< "$v"; then echo "$al"; fi
     done
 }
+dk_sub_round_gap() { # DIR ROUND ALIAS — 0＝這位計畫審查員在那一輪沒交件。同一位會續看好幾輪，所以照 round 行分輪，後一輪交了補不了前一輪
+  local s; [ "$(dk_workers_of "$1" 2>/dev/null)" = subagents ] || return 1   # dk-metrics --all 會跨任務叫，只看 DIR
+  s=$(basename "$1"); s="${s#????-??-??-}"
+  awk -v n="$2" -v a="$s-reviewer-$3" '
+    $2 == "brief-review" && $3 == "round" { cur = $4 + 0; next }
+    cur == n + 0 && $3 == a { if ($2 == "not-delivered") bad = 1; else if ($2 == "spawn") bad = 0 }
+    END { exit !bad }' "$1/process.md"
+}
 dk_sub_auto_gaps() { # → --auto 要退回的原因：有人沒交件就被關、或由領導代認。計畫審查的人（reviewer-pN）歸關卡①管
-  awk '$3 ~ /-reviewer-p[0-9]+$/ { next }
-    $2 == "spawn" { last[$3] = "" } $2 == "not-delivered" { last[$3] = "沒交件就關掉" } $2 == "accepted" { acc[$3] = 1 }
-    END { for (a in last) if (last[a] != "") print a " " last[a]; for (a in acc) print a " 由領導代認交件" }' "$DK_TASK_DIR/process.md" | sort
+  # 只有同一波內重派才補得上（重派的又沒交件，關他時會再記一行）。員工與 reviewer 的名字每波重用，
+  # 所以結波、開波都是界線：過了界，前一波的缺口就定下來，後面同名的人清不掉。
+  awk 'function seal(  x) { for (x in open) { if (open[x]) kept[x] = 1; delete open[x] } }
+    $2 == "wave-open" || ($2 == "wave-close" && /agents closed$/) { seal(); next }
+    $3 ~ /-reviewer-p[0-9]+$/ { next }
+    $2 == "spawn" { open[$3] = 0 } $2 == "not-delivered" { open[$3] = 1 } $2 == "accepted" { acc[$3] = 1 }
+    END { seal(); for (x in kept) print x " 沒交件就關掉"; for (x in acc) print x " 由領導代認交件" }' "$DK_TASK_DIR/process.md" | sort
 }
 
 # ── 員工之間的訊息：由領導轉送 ────────────────────────────────────────────────

@@ -183,6 +183,7 @@ dk_brief_mentions() { # ALIAS → 讀 stdin 的 verdict 行，印錨定提到 <�
 dk_brief_alias_must() { # DIR N ALIAS → 數字｜skip｜none（沒交代）
   # 0 只能來自報告：報告有結論就以它為準；沒有才看該輪 verdict 的回退值，而回退值只認「要改 N」。
   local c v rest re='^[[:space:]]*要改[[:space:]]*([0-9]+)'
+  if dk_sub_round_gap "$1" "$2" "$3"; then printf skip; return 0; fi   # 子代理模式：那一輪根本沒開或沒送到，報告與裁定都不算
   c=$(dk_brief_conclusion "$(dk_brief_report "$1" "$2" "$3")")
   [ -z "$c" ] || { printf '%s' "$c"; return 0; }
   v=$(dk_brief_decisions "$1" "$2" | { grep '^verdict' || true; } | dk_brief_mentions "$3" | tail -1)

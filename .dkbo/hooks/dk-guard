@@ -158,7 +158,7 @@ _deny_bare_msg() { # 沒帶身分的 dk-msg 會變成用領導的名義送。K�
 
 # 判一段。讀呼叫端（guard_line）的 W（去引號後的字）、R（原文）、G（含未加引號的 * ? [）與 DEPTH。
 judge_seg() {
-  local nw=${#W[@]} k=0 are='^[A-Za-z_][A-Za-z0-9_]*='
+  local nw=${#W[@]} k=0 query=0 are='^[A-Za-z_][A-Za-z0-9_]*='
   while [ "$k" -lt "$nw" ]; do
     if [[ ${R[k]} =~ $are ]]; then k=$((k + 1)); continue; fi
     case ${W[k]} in
@@ -186,6 +186,7 @@ judge_seg() {
         k=$((k + 1))   # 時長
         continue ;;
       sudo|command|env)
+        case ${W[k]}${W[k+1]:-} in command-[vV]) query=1 ;; esac
         k=$((k + 1))
         while [ "$k" -lt "$nw" ]; do
           case ${W[k]} in
@@ -203,7 +204,7 @@ judge_seg() {
   local -a A=("${W[@]:k+1}") AR=("${R[@]:k+1}") AG=("${G[@]:k+1}")
   local na=${#A[@]} j=0 a sub=""
   case $cmd in
-    dk-msg|'(dk-msg') _deny_bare_msg "$k" || return 1 ;;
+    dk-msg|'(dk-msg') [ "$query" = 1 ] || _deny_bare_msg "$k" || return 1 ;;
     export) for a in "${A[@]}"; do case $a in DK_AGENT=?*) GUARD_WHO=1 ;; esac; done ;;
     git)
       while [ "$j" -lt "$na" ]; do

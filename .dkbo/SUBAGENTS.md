@@ -32,7 +32,7 @@
 沒有窗格可看，所以腳本只認證據：員工**報到過**，而且**登記之後、最後一次 `[TASK]`／`[BUG]` 之後**動過 state 或回過 `[DONE]`／`[FIXED]`（看過覺得不用改，回一則就算）。上一波留下的 `done` 不算。
 - `dk-wave-close` 逐位檢查，沒交件就擋，寫明是誰、為什麼、怎麼補。多半是漏了一次 Agent 或 SendMessage：補呼叫就好。
 - 他真的做完、只是沒報到或沒回報（例如完成通知到了、state 與報告都對）：看過成果後 `dk-wave-close --accept <員工> "<憑什麼認定>"`。state 要是 `done`；會記 `accepted` 一行，這個任務不會自動合併。
-- 不等他了：`dk-wave-close --agent <員工>`。沒交件就關掉會記 `not-delivered`；之後裁定行把這位 reviewer 寫成有審過，關卡①（計畫審查）、結波（波審查）、`dk-task-close`（整枝評議，含 `--auto`）都會擋。補派一位真的審完，或寫 `<別名>: skipped (<理由>)`。
+- 不等他了：`dk-wave-close --agent <員工>`。沒交件就關掉會記 `not-delivered`；之後裁定行把這位 reviewer 寫成有審過，關卡①（計畫審查）、結波（波審查）、`dk-task-close`（整枝評議，含 `--auto`）都會擋。缺口照波、照審查輪次算：同一波內重派並交件才補得上，過了結波就留著，`--auto` 會退回等人。補派一位真的審完，或寫 `<別名>: skipped (<理由>)`。
 
 ## 叫員工續做（返工、複看、答覆）
 `dk-msg <員工> "[BUG] …"` 只記錄並印出 SendMessage 的 `to` 與 `message`，**照抄再呼叫一次 SendMessage 才算送出**。已結束的子代理會帶著原本的對話醒來。`dk-brief-review --recheck` 同理。`dk-msg --ack` 照舊。

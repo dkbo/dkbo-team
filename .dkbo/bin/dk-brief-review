@@ -179,6 +179,9 @@ for a in $members; do
   # 子代理模式：上一個對話開的 reviewer 接不回，先除名，下面就會派替補
   if dk_subagents && dk_sub_lost "$agent" && grep -q "^$agent " "$dir/.panes"; then "$DK_ROOT/bin/dk-wave-close" --agent "$agent" >&2; fi
   if awk -v n="$agent" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then
+    if dk_subagents && gap=$(dk_sub_gap "$agent"); then   # 開下一輪之前先記：之後他交了件，就看不出上一輪沒審
+      dk_process "not-delivered $agent ($gap)"; echo "dk-brief-review: $agent 第 $n 輪沒有交件（$gap），那一輪不算有效輪" >&2
+    fi
     if narrow_ok "$a"; then slice=$(render_narrow "$a" "$m"); else slice=$(render_recheck "$a" "$m"); fi
     # 前景送才拿得到回傳碼（領導對 .panes 成員的 [TASK] 預設背景送、恆回 0）。dk-msg 送達時重新武裝守望的逾時。
     # 內文寫任務目錄內的相對路徑：絕對路徑在深的專案裡會撞 dk-msg 的 200 字上限，被誤判成送不出
