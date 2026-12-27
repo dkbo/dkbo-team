@@ -4,7 +4,7 @@
 # dk-watch --chores [--once] [--interval SEC] [--ensure]  — blocked watcher for the running chores (no task binding)
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/kinds.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/title.sh"
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/title.sh"; . "$DK_ROOT/lib/workers.sh"
 once=0; interval=""; ensure=0; chores=0; events=0
 while [ $# -gt 0 ]; do case "$1" in
   --once) once=1; shift;; --interval) interval="$2"; shift 2;;
@@ -66,6 +66,9 @@ fi
 
 if [ "$chores" = 0 ]; then
   dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
+  if dk_subagent_task "$dir"; then   # 沒有 pane 可看；每個 --ensure 的呼叫端都靠這裡擋
+    echo "watch: 子代理任務不起守望（沒有 [TIMEOUT]／[LIMIT]／全員完成的推播，見 .dkbo/SUBAGENT.md）"; exit 0
+  fi
   wlog="$DK_ROOT/.sessions/$(basename "$dir").watch.log"
 fi
 dk_settings
@@ -312,23 +315,10 @@ chore_tick() {   # chores have no reviewers and no waves: blocked detection only
   done
 }
 
-# 這一波的交付，不是上一波留在檔裡的 status: done。state 檔跨波共用而 `.devdone` 標記逐波，
-# 只看 `^status: done` 的話，開波到員工動筆之間的空窗就會被判成「dev 全員完成」——
-# 誤發之後標記寫成 delivered，真完成時永遠不再通知（BACKLOG 2026-09-19，flowgap 波 3／4 實測）。
-# 判準不用 state 的 `wave:` 欄：員工漏填會靜默永不通知，比誤報更糟。改比 dk-spawn 當下存的
-# 內容快照（cksum；不用 mtime，`date -r` 在 GNU 與 BSD 語義不同）。
-# 認定過就落一個逐波的 latch：重派會以當下內容重取快照，沒有 latch 的話已完成的成員會被打回
-# 未完成，同波其他人交齊了也沒人通知領導。沒有快照檔（legacy 任務、手寫的 .panes）就照舊只看
-# status，不平白讓整波啞掉。
-dev_delivered() { # AGENT SNAME — 這一波真的交了嗎
-  local agent="$1" sname="$2" sf snap latch
-  sf="$dir/state/$sname.md"; snap="$dir/.blocked/$agent.spawn"; latch="$dir/.blocked/wave-$DK_WAVE.$sname.done"
-  # latch 只豁免「內容與快照相同」那一關，不豁免 status: done 本身：交過一次之後被退回
-  # working，不能再算已交付（reviewer-a Important 1，qa 退件會重現跟開波空窗一樣的誤發）。
-  [ -f "$latch" ] && { grep -q '^status: done' "$sf" 2>/dev/null; return $?; }
-  grep -q '^status: done' "$sf" 2>/dev/null || return 1
-  if [ -f "$snap" ] && [ "$(cksum < "$sf")" = "$(cat "$snap")" ]; then return 1; fi
-  : > "$latch"
+dev_delivered() { # AGENT SNAME — 判準在 lib/workers.sh；認定過就落一個逐波的 latch
+  local latch="$dir/.blocked/wave-$DK_WAVE.$2.done"
+  dk_dev_delivered "$1" "$2" || return 1
+  [ -f "$latch" ] || : > "$latch"
 }
 
 # 0.16.0 AC2（#10）：dev 與 qa 閒置未交。它們不在 reviewer 逾時的名單上，idle 卻沒交就只剩整波
@@ -338,10 +328,6 @@ dev_delivered() { # AGENT SNAME — 這一波真的交了嗎
 # 計時起點：dev＝最後一次送達指派的 epoch；qa＝max(它的 epoch, 本波聚合的 at=)，還沒聚合不計時
 # ——qa 與 dev 同時開工，等 dev 的 [DONE] 是它的正常閒置。畫面已說話（.blocked／.limit 標記在）的
 # 不重複吵：領導已經收過 [BLOCKED]／[LIMIT]。
-standby_list() { # → 本波型態「待命」的成員短名，前後與之間各一個空白（brief 讀不到就是「 」）
-  printf ' %s ' "$(dk_brief_wave_standby "$dir/brief.md" "${DK_WAVE:-0}" 2>/dev/null | tr '\n' ' ')"
-}
-
 idle_check() { # NOW LIST
   local now="$1" list="$2" agent epoch group st start at m mins
   while read -r agent _pane epoch group _; do
@@ -355,7 +341,7 @@ idle_check() { # NOW LIST
     [ "$st" = idle ] || [ "$st" = "done" ] || continue
     [ -f "$dir/.blocked/$agent" ] || [ -f "$dir/.blocked/$agent.limit" ] && continue
     if [ "$group" = dev ]; then
-      case "$(standby_list)" in *" ${agent#"$DK_SHORT"-} "*) continue;; esac   # 待命成員閒著是在等 qa，不吵
+      case "$(dk_dev_standby)" in *" ${agent#"$DK_SHORT"-} "*) continue;; esac   # 待命成員閒著是在等 qa，不吵
       dev_delivered "$agent" "${agent#"$DK_SHORT"-}" && continue
       start="$epoch"
     else
@@ -453,7 +439,7 @@ tick() {
   # qa 與 reviewer 是 group review，不在這裡等：領導收到聚合就能去打差異包，qa 仍並行跑著。
   if [ -n "${DK_WAVE:-}" ]; then
     local devs="" cnt=0 all=1 sb waiting="" resent=0 sent was sums=""
-    sb=$(standby_list); m="$dir/.blocked/wave-$DK_WAVE.devdone"
+    sb=$(dk_dev_standby); m="$dir/.blocked/wave-$DK_WAVE.devdone"
     while read -r agent _pane _epoch group _; do
       [ "${group:-}" = dev ] || continue
       sname="${agent#"$DK_SHORT"-}"

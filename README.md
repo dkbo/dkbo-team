@@ -43,6 +43,23 @@
 
 **版面**：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
 
+## 員工怎麼開：窗格或子代理
+
+每個任務二選一，開任務時決定、之後不能換：
+
+| | `panes`（預設） | `subagent` |
+|---|---|---|
+| 員工 | herdr 窗格裡的獨立 CLI，看得到每個人的畫面 | 領導用 Claude Code 內建的子代理開，畫面只有一個 |
+| 工具 | `claude`、`codex`、`agy` | 只有 `claude`；設定到別家會擋下並說怎麼改 |
+| herdr | 必要 | 開任務到結案都不需要（安裝、雜務、佇列、BOSS 仍要） |
+| 逾時、卡審批、額度 | dk-watch 主動通知 | 沒有守望，領導每次醒來用 `dk-resume` 看 |
+| 員工 guard | claude 員工有 | 沒有，只剩文字規定與結波的真實 diff 比對 |
+
+- **專案預設**：`settings.env` 的 `DK_WORKERS="panes"` 或 `"subagent"`，沒有這個鍵就是 `panes`。
+- **單一任務臨時改**：`dk-task-new <short> "<名>" --workers subagent`（跟領導說「這個任務用子代理」即可）。
+- 計畫審查、波審查、整枝評議、所有權與測試閘門、report 與紀錄兩種都一樣；子代理模式不換領導，同一個 session 做到結案。Claude Code 太舊會被擋下（最低版本見下面那份）。
+- 人會離開很久、要多家模型互審、或要看每個人的畫面，用 `panes`；沒有 herdr、或想在一個視窗裡做完，用 `subagent`。完整限制見 [.dkbo/SUBAGENT.md](.dkbo/SUBAGENT.md)。
+
 ## 快速開始
 
 前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。
@@ -140,14 +157,14 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 指令一覽
 
-全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
+全部在 `.dkbo/bin/`，全部封裝 herdr（子代理任務不會叫到它），只有領導會用到；員工只用 `dk-msg`。
 
 | 指令 | 做什麼 |
 |---|---|
 | `dk-whoami` | 這個 pane 是領導還是員工 |
 | `dk-task-new` / `dk-brief-check` | 只建任務目錄（不切 worktree，`/dkbo-run` 交棒時才實體化）；brief 的機械檢查，並與進行中、計畫中的任務比對所有權重疊（只 WARN／INFO、不擋，熱點由 `DK_HOTSPOTS` 決定） |
 | `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看 |
-| `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
+| `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示（子代理任務改印派工單，領導照填呼叫 Agent 工具） |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` | 列出熔斷中的 kind 與恢復時間（本專案的，加上同一台機器其他專案登記的帳號層熔斷）；解除一個 kind 的熔斷；從其他來源確認額度耗盡時手動登記（沒給 `--until` 就猜現在＋5 小時） |
 | `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log |
 | `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級 |
@@ -177,9 +194,10 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
   skills/             init、add-role、auto（自動佇列）、boss（BOSS 層）、verify（實跑驗收），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+  SUBAGENT.md         子代理模式：怎麼選、派工與送訊息的做法、做不到的事
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
+  settings.env        DK_LEADER_KIND、DK_WORKERS、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
   settings.local.env  這台主機專用、不進版控的蓋寫（可省略；範本在 templates/）；DK_PRIVATE_WORDS 只能寫在這裡
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔

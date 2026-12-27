@@ -11,12 +11,13 @@
 # 多 repo（wsrepo AC1–AC3）：每個有變更的 repo 各自接主分支，接過就把有變更的 repo 全部重測，全綠、全部
 #   預檢過才合；子 repo 先、主 repo 最後。exit 4 之後排除原因重跑會接著合，已合的不重合。見 ms_* 函式。
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"; . "$DK_ROOT/lib/workers.sh"
+dk_require_task_herdr
 # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
 # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
 unset DK_FINISH
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+sub=0; if dk_subagent_task; then sub=1; fi   # 子代理任務：沒有 pane、tab 與桌面通知，其餘照舊
 multi=0; if dk_repos_multi; then multi=1; fi
 pfx() { if [ "$multi" = 1 ]; then printf '%s: ' "$1"; fi; }   # 單 repo 模式不印 repo 前綴
 repo_rows() { dk_repos_rows "$dir" 2>/dev/null || true; }     # 沒有 .repos 就是空的
@@ -203,7 +204,7 @@ auto_decline() {
   dk_process "auto-declined: $declines"
   dk_title_sync "$dir" || true   # 當場更新：人馬上看得到「等你決定」，不等守望下一輪
   set_decline_line "$declines"
-  herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
+  [ "$sub" = 1 ] || herdr notification show "dkbo: $DK_DISPLAY 等你拍板" --body "$declines" >/dev/null 2>&1 </dev/null || true
   commit_memory
   echo "auto-declined: $declines"; exit 6
 }
@@ -626,6 +627,12 @@ cleanup() {
     done <<< "$(repo_rows)"
   fi
   for t in ${DK_TABS:-}; do herdr tab close "${t#*=}" >/dev/null 2>&1 </dev/null || true; done
+  if [ "$sub" = 1 ]; then   # 領導可能換過幾次 session，每一份綁定都收
+    for t in "$DK_ROOT/.sessions/"*; do
+      if [ -f "$t" ] && [ "$(head -c 300 "$t" | head -n 1)" = "$(basename "$dir")" ]; then rm -f "$t"; fi
+    done
+    rm -rf "$dir/.panes" "$dir/.blocked"; return 0
+  fi
   rm -rf "$dir/.panes" "$dir/.blocked" "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
   herdr agent rename "$HERDR_PANE_ID" --clear >/dev/null 2>&1 || true
 }
@@ -640,6 +647,7 @@ del_branches() { # -d（合併過，安全）或 -D（放棄）
 }
 if [ "$abandon" = 1 ]; then
   printf '# %s 結案\n結果：abandoned   分支：%s\n## 原因\n%s\n' "$DK_DISPLAY" "$DK_BRANCH" "$reason" > "$dir/report.md"
+  [ "$sub" = 0 ] || dk_sub_stop_note all
   # 計畫階段就放棄時這裡沒有 worktree、沒有分支、沒有 tab 要收（AC2）：cleanup 的
   # 逐 repo 迴圈是空的，del_branches 的退路對不存在的分支是 no-op。剩下的就是標 INDEX、
   # commit 記憶、清 .sessions 與 pane 名字。
@@ -822,7 +830,7 @@ dk_process "task-close merged $sha"
 fill_timeline; set_result_line "merged $sha"; set_summary_line merged "$sha"; set_decline_line ""
 [ -z "$merges_line" ] || set_merges_line "$merges_line"
 if [ "$auto" = 1 ]; then
-  herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
+  [ "$sub" = 1 ] || herdr notification show "dkbo: $DK_DISPLAY 已自動合併 $sha" >/dev/null 2>&1 </dev/null || true
   if [ "${DK_FINISH:-}" = merge-close ] && [ -n "${DK_TASK_TAB:-}" ]; then
     dk_process "task tab close scheduled $DK_TASK_TAB"; tab_scheduled=1
   fi

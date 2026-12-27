@@ -3,7 +3,7 @@
 以 herdr 為底的多模型 AI 團隊：一位領導（Claude Code）在主 pane 審查需求、拆波、派工、決策；員工（claude / codex / agy）各佔一個 pane 實作、測試、互相傳訊；所有記憶是小型 markdown，領導失憶可一鍵恢復。設計文件見原始 repo 的 docs/。
 
 ## 前置需求
-- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。
+- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。子代理任務從 `dk-task-new` 到 `dk-task-close` 不需要 herdr（見「子代理模式」），但 `install.sh`、`/dkbo-init` 的偵測、雜務、佇列與 BOSS 仍要。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。
 - git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的就夠）。`flock` 是軟依賴：缺了 `dk_env_set` 退化成無鎖寫入，不會崩。
 - 至少一個 AI CLI：`claude` / `codex` / `agy`。領導這一側用哪個由 `settings.env` 的 `DK_LEADER_KIND` 決定（預設 `claude`，`/dkbo-init` 會問）；其餘當員工與第二、第三意見。
 - 目標專案是 git repo，且工作樹乾淨。
@@ -191,6 +191,15 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 - 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 任務（多 repo 任務逐 repo 判，差異見「產品資料夾與多倉」）；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動；只改了一般文件記 `review-docs`，不算）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
 - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
 
+## 子代理模式
+每個任務的員工有兩種開法，開任務時決定、之後不能換：`panes`（預設）是 herdr 窗格裡的獨立 CLI；`subagent` 是領導用 Claude Code 內建的 Agent 工具開的子代理，只收 claude、不需要 herdr、領導不換人。做法、差別與全部限制在 [`SUBAGENT.md`](SUBAGENT.md)。
+- 專案預設：`settings.env` 的 `DK_WORKERS`，只能寫 `panes` 或 `subagent`，其他值 `dk-task-new` 直接拒絕；沒有這個鍵＝`panes`；不能放進 `settings.local.env`。
+- 單一任務：`dk-task-new <short> "<名>" --workers panes|subagent`。建立時凍結成 `.task.env` 的 `DK_TASK_WORKERS`，特別選過的在 process 記一行 `workers …`；之後改設定不影響已經開的任務，沒有這一行的舊任務是 `panes`。
+- 固定用窗格的：佇列與 BOSS 派的任務（預設是 `subagent` 時照樣開成 `panes` 並寫明；`--workers subagent` 會被擋）、`dk-chore` 雜務。已經是子代理的任務不能排進佇列。
+- 綁定：領導在 herdr 裡照舊用 pane id，不在就用 Claude Code 的 `CLAUDE_CODE_SESSION_ID`（`.sessions/claude-<id>`）。`/clear` 或新開 session 之後要 `dk-resume <任務>` 重綁。
+- `dk-spawn`、`dk-review`、`dk-brief-review` 印派工單（一行 JSON，領導照填呼叫 Agent 工具），`dk-msg <員工>` 印要用 SendMessage 送的那一則；驗證、紀錄與閘門跟窗格一樣。
+- 沒有守望、桌面通知、任務 tab 與員工 guard；`dk-resume` 的「員工」段看誰交了。
+
 ## 每台主機自己的設定
 `settings.env` 進版控、每台機器共用。某一台要不一樣（自己的電腦、VPS、雲端 session）就放一份 `.dkbo/settings.local.env`，只寫要改的行；沒有這個檔行為完全不變。範本在 `templates/settings.local.env`，`install.sh` 會把它加進 `.gitignore`。
 
@@ -304,6 +313,7 @@ stdout 是單行 JSON，exit 0；找不到任務 exit 1，用法錯 exit 2。它
 claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`），把已知會停在權限審批的指令當場拒絕，而不是讓員工的 pane 停在沒人看的對話框。
 - 擋什麼：`git push`；`git reset --hard`、`git clean`；刪分支；`git stash`（`list`、`show` 以外）、`git checkout .`、`git restore .`、`git checkout -- <路徑>`、不帶 `--staged` 的 `git restore <路徑>`；`rm` 同時帶遞迴與強制旗標、`rm` 的參數含萬用字元或 `$(…)`；`pnpm deploy`、`pnpm cp`。指令先依 `;`、`&&`、`||`、`|`、`&`、換行切段（heredoc 內文與 `#` 註解不算指令），每段先去掉 `VAR=值`、`sudo`／`command`／`env`／`time`／`nohup`／`exec`／`timeout` 包裝與 `if`、`then`、`do`、`while` 等保留字前綴，只看指令字與參數，所以引號裡的 `git push` 字樣不會誤擋；`bash -c`、`sh -c` 的字串遞迴判一層。
 - 拒絕訊息以 `dkbo guard: 已擋下` 開頭，附替代做法，員工照做或 ESCALATE。專案自己的清單：`settings.env` 的 `DK_GUARD_DENY_RE`（一條 ERE，預設空字串＝無；對每一段比對，命中就拒絕）。
+- 子代理任務的員工沒有這層（旗標只能在啟動 CLI 時帶）。
 - 只對 claude 員工生效：`dk-spawn`、`dk-chore` 靠 `kind_guard_args` 加 `--settings $DK_ROOT/hooks/claude-employee.settings.json`；codex、agy 員工與領導（`dk-leader`）都不掛（claude 領導掛的是另一組 hook，見「清對話自動恢復」）。
 - 失敗放行：stdin 不是 JSON、沒有 `.tool_input.command`、沒有 `jq` 時整條放行（內建清單也不判）；讀不到 `DK_ROOT` 或 `settings.env`、`DK_GUARD_DENY_RE` 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。guard 是省停頓用的，不是安全邊界；邊界仍是 worktree 與 `dk-wave-close` 的 diff 比對。已知不處理：`xargs rm`、`find -delete`、`eval`、子殼 `(…)`、`{ …; }`。
 - 來源與授權：做法改編自 mattpocock/skills 的 `skills/misc/git-guardrails-claude-code`（MIT，copyright Matt Pocock），授權全文在 `hooks/LICENSE-mattpocock-skills`。`install.sh` 會讓 `hooks/dk-guard` 可執行；用 rsync 升級的專案要確認它有執行權限。
@@ -320,6 +330,7 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 |---|---|
 | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
+| `SUBAGENT.md` | 子代理模式：怎麼選、派工與送訊息、做不到的事 |
 | `skills/` | `init`、`add-role`、`auto`（自動佇列）、`boss`（BOSS 層）、`verify`（實跑驗收），與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
 | `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串）；`kind_leader_args` 給 `dk-leader` 起的領導用、一行一個參數（claude 回 `--settings` 與 `<DK_ROOT>/hooks/claude-leader.settings.json`，codex、agy 回空；沒有這支的自訂 kind 照常啟動、只是沒有清對話恢復）；claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |

@@ -489,12 +489,17 @@ watcher_pid() { # → $rd 那個 ref 活著的監看 pid；沒有回非零。比
   [[ "$p" =~ ^[0-9]+$ ]] && a=$(ps -p "$p" -o args= 2>/dev/null) || return 1
   case "$a" in *"dk-ship --watcher $(rget ref) $(rget sha) "*) echo "$p";; *) return 1;; esac
 }
+wait_hint() { # REF — 子代理任務的 PR：通知只會落盤，叫不醒領導，給他一條會結束的指令
+  local l="'$DK_ROOT/bin/dk-ship'" b="${1#refs/heads/}"
+  if [ -z "$td" ] || ! dk_subagent_task "$td"; then return 0; fi
+  echo "等監看結束的指令（用背景 Bash 跑，它結束你才會醒）：while [ -n \"\$($l | grep '^$b PR .*監看：在跑')\" ]; do sleep 60; done; $l | grep '^$b PR '"
+}
 start_watch() { # REF SHA 間隔 分 — 記下這個 ref 最近的 sha 並在背景起監看
   local ref="$rkey$1" s="$2" l=nohup i=0 p
   rd=$(ref_dir "$ref"); lock; mkdir -p "$rd"
   if [ "$(rget sha)" = "$s" ] && { [ -z "$base" ] || [ "$(rget pr)" = "$pr" ]; } && p=$(watcher_pid); then
     if [ "$auth" = words ]; then rset auth words; fi
-    unlock; echo "CI 監看已在跑（pid $p）"; return 0; fi
+    unlock; echo "CI 監看已在跑（pid $p）"; wait_hint "$1"; return 0; fi
   rset ref "$ref"; rset sha "$s"; rset remote "$remote"; rset at "$(dk_now)"; rset pid ""; rset conclusion ""; rset why ""
   rset pr "$pr"; rset task "${td##*/}"
   if [ -n "$base" ] || [ -f "$rd/base" ]; then rset base "$base"; rset auth "$auth"; fi
@@ -508,6 +513,7 @@ start_watch() { # REF SHA 間隔 分 — 記下這個 ref 最近的 sha 並在�
   while [ "$i" -lt 30 ] && ! watcher_pid >/dev/null; do sleep 0.1; i=$((i + 1)); done
   p=$(rget pid); unlock
   echo "已在背景等 CI（監看 pid $p，log：$slog）；有結論會通知"
+  wait_hint "$1"
 }
 still_mine() { # 前景查詢沒有主人；監看要還是這個 ref 現任的那一個
   [ -n "$watching" ] || return 0
@@ -791,9 +797,12 @@ watch_review() { # → verdict（ready／triage／waiting／ended）、why、ask
   done
 }
 tell_leader() { # 內文（只帶編號與指令）— 背景等領導閒下來再送，做法同 dk-pending 的 notify_leader
-  if [ "${HERDR_ENV:-}" != 1 ]; then echo "$(dk_now) undelivered leader-${td##*/????-??-??-} [DECISION]" >> "$td/process.md"; return 0; fi
+  if [ "${HERDR_ENV:-}" != 1 ] && ! dk_subagent_task "$td"; then echo "$(dk_now) undelivered leader-${td##*/????-??-??-} [DECISION]" >> "$td/process.md"; return 0; fi
   ( unset DK_MSG_BG DK_MSG_QUEUED DK_CHORE_FILE
     DK_TASK_DIR="$td" DK_MSG_TRIES="${DK_MSG_TRIES:-6}" nohup "$DK_ROOT/bin/dk-msg" leader "[DECISION] $1" </dev/null >/dev/null 2>&1 3>&- 8>&- & )
+}
+tell_human() { # 內文 給領導的一句 — 只通知人的結論。子代理任務沒有桌面通知，改落盤給領導
+  if dk_subagent_task "$td"; then tell_leader "$2"; else notify "dkbo: ${3:-PR #$pr}" "$1" request; fi
 }
 pr_conclude() { # 要在鎖內
   local s="${td##*/}" how open q; s=${s#????-??-??-}
@@ -808,12 +817,12 @@ pr_conclude() { # 要在鎖內
       if [ "$p_dec" = NONE ]; then how="此倉不要求審查，目前審查 $n_rev 則、未解決留言 $n_open 則"; else how="已核准，未解決留言 $n_open 則"; fi
       q="合併 PR #$pr（$how）"
       "$DK_ROOT/bin/dk-pending" add --auth --task "${td##*/}" "$q" >/dev/null 8>&- \
-        || { note "$watching 建不了待決項"; notify "dkbo: PR #$pr" "$q" request; };;
+        || { note "$watching 建不了待決項"; tell_human "$q" "PR #$pr 可以合併了，但待決項建不起來：看 dk-ship"; };;
     waiting) if [ "$ask" = leader ]; then
         tell_leader "PR #$pr 等複審逾時：要求修改 $n_chg_old 人、未解決留言 $n_open 則。看 dk-ship pr-findings $s；續等 dk-ship pr-watch $s"
-      else notify "dkbo: PR #$pr" "$s：$why；續等：dk-ship pr-watch $s" request; fi;;
-    ended) [ "$p_state" = MERGED ] || notify "dkbo: PR #$pr" "$s：$why" request;;
-    *) notify "dkbo: CI 不知道" "$s PR #$pr ${sha:0:7}：$why" request;;
+      else tell_human "$s：$why；續等：dk-ship pr-watch $s" "PR #$pr 等人審逾時：原因看 dk-ship，告訴人；續等 dk-ship pr-watch $s"; fi;;
+    ended) [ "$p_state" = MERGED ] || tell_human "$s：$why" "PR #$pr 的監看停了：PR 已關閉或 head 被換掉，原因看 dk-ship";;
+    *) tell_human "$s PR #$pr ${sha:0:7}：$why" "PR #$pr 的 CI 結果不明：原因看 dk-ship，再查 dk-ship ci ${sha:0:7}" "CI 不知道";;
   esac
 }
 

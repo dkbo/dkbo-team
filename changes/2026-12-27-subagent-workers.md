@@ -1,0 +1,6 @@
+- feat(workers): 員工可以改用 Claude Code 內建的子代理，不必開 herdr 窗格。`settings.env` 新鍵 `DK_WORKERS="panes"|"subagent"` 是專案預設，`dk-task-new --workers panes|subagent` 是單一任務的選擇；建立時凍結進 `.task.env`，之後不能換。沒有這個鍵＝`panes`，多窗格的行為不變。
+- feat(workers): 子代理任務從 `dk-task-new` 到 `dk-task-close` 不需要 herdr，領導不換人。`dk-spawn`、`dk-review`、`dk-brief-review` 印出 Agent 工具的派工單，`dk-msg` 印出要用 SendMessage 送的內容；計畫審查、裁定、測試、所有權等閘門與紀錄照舊。
+- feat(workers): 子代理只收 claude：角色檔、`--kind`、`--kinds`、`DK_REVIEW_KINDS`、brief 審查欄設到別家都會擋下並說怎麼改。佇列任務固定多窗格。
+- docs(workers): 新增 `.dkbo/SUBAGENT.md`：怎麼選、派工與送訊息的做法、清過對話後怎麼接，以及做不到的事（沒有守望與員工 guard、權限模式不能分開設、模型只記要求的）。
+- 升級（workers）：想改專案預設，在 `settings.env` 自己加 `DK_WORKERS="subagent"`；需要 Claude Code 2.1.292 以上。
+- 測試：+63（45_ship 2、59_workers 61）

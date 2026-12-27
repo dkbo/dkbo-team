@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/workers.sh"
+if [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_task_herdr; fi   # 雜務照舊在 herdr
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -71,6 +71,7 @@ else
   chore=0; dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   leader=$(dk_leader_name); sender="${DK_AGENT:-$leader}"; log="$dir/messages.log"
 fi
+sub=0; if [ "$chore" = 0 ] && dk_subagent_task; then sub=1; fi
 
 # 守望曾經無聲死掉整波沒人發現：事故那一波唯一還在跑的是員工的 dk-msg。所以綁著任務時，每一個
 # 寫 messages.log 的出口（含背景送的前景那一半）之後都 --ensure 一次，死了就地叫回來、process 記 watch died。
@@ -95,6 +96,9 @@ if [ "$chore" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: chore workers may only message leader" >&2; exit 2; fi
 if [ "${DK_ISOLATED:-0}" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: you are isolated; only leader may be messaged" >&2; exit 2; fi
+# 子代理跟領導共用環境變數，漏帶身分前綴就會變成「領導寄給自己」。[DECISION] 例外：dk-pending、dk-ship 這樣通知領導
+if [ "$sub" = 1 ] && [ "$sender" = "$leader" ] && [ "$target" = "$leader" ] && [ "$type" != DECISION ]; then
+  echo "dk-msg: 沒有 DK_AGENT，寄件者會被記成領導：員工每次跑 dk-* 都要帶提示檔裡那串 DK_…= 前綴" >&2; exit 2; fi
 
 # AC8：切片過期提示。寄件者是領導、對象是員工、類型是指派型訊息時，brief.md 比對方讀的那份
 # 切片新就代表他手上的是舊切片——不擋（訊息照送），只是先提醒領導自己去想清楚要不要重產。
@@ -137,6 +141,13 @@ round_answered() {
   fi
 }
 
+sub_dev_done() { # 子代理任務沒有守望：dev 回 [DONE]／[FIXED] 的當下認定交付，全員到齊就記 dev-done
+  local n="${sender#"$DK_SHORT"-}"
+  [ -n "${DK_WAVE:-}" ] && dk_dev_delivered "$sender" "$n" || return 0
+  mkdir -p "$dir/.blocked"; : > "$dir/.blocked/wave-$DK_WAVE.$n.done"
+  dk_dev_done_note
+}
+
 # dev 的 [DONE] 只落盤，不吵領導：領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息。
 # 四人波原本是四次全量喚醒（每次都要把領導整個 context 重跑一輪），聚合後剩一次。
 # 送出前 state 必須已是 done —— 否則這則 DONE 沉進 log，而 dk-watch 也因為 state 沒 done
@@ -150,6 +161,7 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
   [ -z "$err" ] || { echo "dk-msg: state 格式錯：$err" >&2; exit 2; }
   round_answered
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  [ "$sub" = 0 ] || sub_dev_done
   wake_watch; exit 0
 fi
 
@@ -249,6 +261,34 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
     printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
+
+# 子代理任務：腳本叫不動任何人，只驗格式、落盤、做簿記，再告訴領導用 SendMessage 送什麼。
+if [ "$sub" = 1 ]; then
+  entry="$(dk_now) $sender -> $target"
+  if [ "$target" = "$leader" ]; then
+    echo "$entry [$type] $body" >> "$log"   # 領導在這個子代理結束時會被 Claude Code 叫醒
+    if [ "$type" = FIXED ] && [ "$(group_of "$sender")" = dev ]; then sub_dev_done; fi
+  elif ! in_panes "$target" && [ "$sender" != "$leader" ] && [ -n "${DK_WAVE:-}" ] \
+       && m=$(dk_brief_wave_members "$dir/brief.md" "$DK_WAVE" | sed 's/(.*//') && grep -qxF -- "${target#"$DK_SHORT"-}" <<< "$m"; then
+    target="$DK_SHORT-${target#"$DK_SHORT"-}"; relay=""; [ "$type" = DONE ] || relay="[RELAY] "   # dev 照角色檔交接給 qa，而 qa 要等 dev 到齊才派
+    echo "$(dk_now) $sender -> $target ${relay}[$type] $body" >> "$log"
+    echo "dk-msg: 已落盤；$target 還沒派，派工時會寫進它的提示檔"
+  elif ! in_panes "$target"; then
+    dk_die "dk-msg: $target 不在這個任務的員工名單（.panes）裡，沒有送也沒有記"
+  elif [ "$sender" = "$leader" ]; then
+    out="$line$(delivered_note)"   # 要在 redispatch 之前判：他現在是不是已經交過
+    case "$type" in TASK|BUG) redispatch "$target";; esac   # 印出來就算重派：領導接著就會送
+    echo "$entry [$type] $body" >> "$log"
+    dk_subagent_send "$target" "$out"
+  elif [ "$type" = DONE ]; then   # 交接的 [DONE]：對方開工時自己會讀 state，不必勞動領導
+    echo "$entry [$type] $body" >> "$log"
+    echo "dk-msg: 已落盤；$target 會從你的 state 看到"
+  else
+    echo "$entry [RELAY] [$type] $body" >> "$log"; note_rework || true
+    echo "dk-msg: 子代理之間不能直接送，已落盤等領導轉（dk-resume 會列出來）；最後的回覆也提一句「請轉 $target」"
+  fi
+  exit 0
+fi
 
 # dev → qa 的 [DONE] 改背景送：qa 多半正在寫探測腳本，前景等它閒下來會把 dev 的 pane 卡住
 # 12–30 分（下游專案 A 的 autofold 22／13 分、下游專案 B 30 分），而 qa 本來就會自己看 dev 的 state 開工。

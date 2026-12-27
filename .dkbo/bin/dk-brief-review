@@ -18,6 +18,8 @@ if [ "$overcap" = 1 ]; then
   dk_brief_overcap_check "$overcap_text"
 fi
 
+dk_workers_kinds_check "$kinds" "--kinds 改成 claude"   # 續看的替補那條路會把 dk_review_kinds 的訊息收走，先在這裡擋
+
 req="$dir/request.md"
 [ -s "$req" ] || dk_die "缺需求原文 $req —— 先把人的原話逐字抄進去。reviewer 少了它只能在 brief 的自我一致性裡打轉，看不出 brief 漏掉了什麼。"
 # dk-task-new 沒給 --from 真檔時一定會 render 出這份空殼；[ -s ] 在這條最常見的路徑上恆真。

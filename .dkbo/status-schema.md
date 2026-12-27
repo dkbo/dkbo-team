@@ -194,7 +194,7 @@ state 檔是 `key: value` 行；`touched`／`todo` 收底下 `  - ` 開頭的項
 | 鍵 | 型別 | 可否 null | 來源 | 說明 |
 |---|---|---|---|---|
 | `agent` | str | 否 | `.panes` 第 1 欄 | agent 註冊名 |
-| `pane` | str | 可 | 第 2 欄 | herdr pane id，給 dashboard 對上即時狀態 |
+| `pane` | str | 可 | 第 2 欄 | herdr pane id，給 dashboard 對上即時狀態；子代理任務是 `subagent:<agent>`，不是真的 pane |
 | `since_epoch` | int | 可 | 第 3 欄 | spawn 時間（Unix 秒）；legacy 兩欄格式為 `null` |
 | `group` | str | 可 | 第 4 欄 | 角色群組（dev／review…）；legacy 為 `null` |
 | `tab` | str | 可 | 第 5 欄 | tab 序號；legacy 為 `null` |
@@ -225,7 +225,7 @@ state 檔是 `key: value` 行；`touched`／`todo` 收底下 `  - ` 開頭的項
 | `ts` | ts | 否 | 行首 | 時間 |
 | `from` | str | 否 | 寄件人 | agent 註冊名 |
 | `to` | str | 可 | 收件人 | `[ACK]` 行為 `null` |
-| `type` | str | 否 | `[TYPE]` | `DONE`、`BUG`、`ESCALATE`、`ACK`…；`[UNDELIVERED] [DONE] …` 的 `type` 是 `UNDELIVERED` |
+| `type` | str | 否 | `[TYPE]` | `DONE`、`BUG`、`ESCALATE`、`ACK`…；`[UNDELIVERED] [DONE] …` 的 `type` 是 `UNDELIVERED`；子代理任務裡員工寫給員工、要領導轉的是 `RELAY`（`text` 保留後面的 `[BUG] …`） |
 | `text` | str | 否 | `[TYPE] ` 之後 | 內文原文；`UNDELIVERED` 保留後面的 `[DONE] …`；`ACK` 為空字串 |
 
 ### `skipped_lines`

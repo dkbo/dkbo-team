@@ -517,6 +517,21 @@ leak() { # 字樣 要指出的位置
   prtask; fast; green; REV="bob:APPROVED:$OLD" prj 1 "$H" APPROVED
   prwatch 0.02; until_ok ended dk/login; until_ok told_once; [ "$(nauth)" -eq 0 ]
 }
+@test "workers: 子代理任務的 PR 監看，只通知人的結論也落盤、不叫 herdr；印得出等待的指令" {
+  prtask; echo 'DK_TASK_WORKERS="subagent"' >> "$TD/.task.env"; fast; green; prj 1 "$H" REVIEW_REQUIRED
+  run prwatch 0.02; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  local cmd; cmd=$(sed -n 's/^等監看結束的指令.*：\(while .*\)$/\1/p' <<< "$output"); [ -n "$cmd" ]
+  run bash -c "${cmd//sleep 60/sleep 0.2}"; [ "$status" -eq 0 ]; [[ "$output" == *"dk/login PR #7"*"還沒有人審查"*"監看：沒在跑"* ]]
+  until_ok told_once; grep -q 'PR #7 等人審逾時.*dk-ship pr-watch login' "$TD/messages.log"
+  again; prj 1 "$H" -; jq '.data.repository.pullRequest.state = "CLOSED"' "$FAKE_GITHUB/pr.1.json" > "$FAKE_GITHUB/pr.2.json"
+  dk-ship pr-watch login --interval 0.2; until_ok grep -q 'PR #7 的監看停了' "$TD/messages.log"
+  rm "$FAKE_GITHUB"/pr.2.json; again; runs 1; dk-ship pr-watch login --interval 0.2 --max-min 0.02
+  until_ok grep -q 'PR #7 的 CI 結果不明' "$TD/messages.log"
+  [ "$(nnote 'dkbo')" -eq 0 ]; refute_grep undelivered "$TD/process.md"
+}
+@test "workers: 多窗格任務的 PR 監看不印等待指令" {
+  prtask; fast; green; prj 1 "$H" -; run prwatch; [[ "$output" != *等監看結束的指令* ]]
+}
 @test "AC5: fork 上同名分支的 PR 不拿來沿用" {
   prtask; echo '[{"number":3,"url":"https://github.com/acme/shop/pull/3","isCrossRepository":true}]' > "$FAKE_GITHUB/open.json"
   run dk-ship pr login "$WORDS"; [ "$status" -eq 0 ]; grep -q '^pr create' "$FAKE_GITHUB/gh.log"; grep -q ' ship pr 7 ' "$TD/process.md"

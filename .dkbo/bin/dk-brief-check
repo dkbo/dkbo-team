@@ -9,6 +9,7 @@ brief="${1:-}"; [ -n "$brief" ] || brief="$(dk_task_dir)/brief.md"
 # repo 名字的來源：已實體化的任務看 brief 隔壁的 .repos，計畫階段（關卡①之前，還沒有
 # .repos）看 settings.env 的 DK_REPOS。dk_glob_check 自己處理這個退路。
 tdir=$(dirname "$brief")
+sub=0; if dk_subagent_task "$tdir"; then sub=1; fi   # 子代理任務只收 claude
 fails=0; warns=0
 fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
 warn() { echo "WARN $1: $2"; warns=$((warns+1)); }
@@ -31,6 +32,9 @@ while IFS='|' read -r m globs ro _res; do
   globs=$(unesc "$globs"); ro=$(unesc "$ro")
   [[ "$m" =~ ^[a-z][a-z0-9_-]*$ ]] || fail "所有權 $m" "成員欄須為 <角色>[-<別名>]（ascii 小寫）"
   dk_member_role "$m" >/dev/null 2>&1 || fail "所有權 $m" "找不到角色檔（用 add-role skill 建立）"
+  if [ "$sub" = 1 ] && r=$(dk_member_role "$m") && r="${r%% *}" && k=$(dk_fm "$DK_ROOT/roles/$r.md" kind) && [ "$k" != claude ]; then
+    warn "所有權 $m" "角色 $r 的 kind 是 $k，子代理只能用 claude：把 roles/$r.md 的 kind 與三檔改成 claude 的，或派工時帶 --kind claude"
+  fi
   [[ "$members" == *" $m "* ]] && fail "所有權 $m" "成員重複"
   members="$members$m "
   # qa 這類 group: review 的成員可以沒有要改的檔（探測腳本與截圖放 scratchpad），可改欄寫 —；
@@ -133,7 +137,8 @@ while IFS='|' read -r w _type m _what tier _done review; do
     kinds:\ ?*)
       read -ra ks <<< "${review#kinds:}"
       [ "${#ks[@]}" -ge 1 ] && [ "${#ks[@]}" -le 3 ] || fail "波次表 $w" "kinds 須 1 至 3 個"
-      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"; done;;
+      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"
+        [ "$sub" = 0 ] || [ "$k" = claude ] || fail "波次表 $w" "這個任務用子代理，審查欄只能寫 claude，得到 $k（要兩位就寫 kinds: claude claude）"; done;;
     *) fail "波次表 $w" "審查欄須為 預設、skip: <理由> 或 kinds: <k1> [k2] [k3]，得到 '$(unesc "$review")'";;
   esac
 done <<< "$(printf '%s\n' "$waves" | sed "s/\\\\|/$esc/g")"

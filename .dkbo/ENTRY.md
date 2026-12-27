@@ -1,5 +1,7 @@
 # dkbo 入口
 
+先看你是怎麼開始的：派工提示寫明你是 dkbo 員工的子代理（Agent 工具開的），就只照那份提示檔行事，不必跑下面這一行。
+
 執行 `.dkbo/bin/dk-whoami`。
 
 - 輸出 `employee <角色> <名字> <任務目錄>` → 讀 `$DK_ROOT/roles/<角色>.md` 與 `$DK_ROOT/PROTOCOL.md`（`DK_ROOT` 是你 pane 的環境變數，指向主工作樹的 .dkbo/），照它們行事。你不是領導。

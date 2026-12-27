@@ -13,6 +13,34 @@ dk_prompt_start() { # AGENT TEXT
   echo "dk: $1 沒確認收到首段提示而且閒著，補送一次" >&2
   herdr agent prompt "$1" "$2" --wait --until working --timeout 15000 >/dev/null
 }
+dk_subagent_prompt() { # AGENT ROLE TASK_DIR CWD ISOLATED UPSTREAM REPO FIRST_PROMPT [MAIL] — 子代理的提示檔內文
+  # 子代理跟領導同一個行程、共用環境變數，每次 Bash 又都是新殼：身分只能靠每一次指令自己帶
+  local pre repo="" wait_for="" mail="" body="${8//\$DK_ROOT/$DK_ROOT}"
+  pre=$(printf 'DK_ROOT=%q DK_TASK_DIR=%q DK_AGENT=%q DK_ROLE=%q DK_LEADER=%q DK_ISOLATED=%q' \
+    "$DK_ROOT" "$3" "$1" "$2" "$(dk_leader_name)" "$5")
+  [ -z "$7" ] || repo="這是「${7}」這個 repo 的 worktree，其他 repo 的見切片的「## 倉庫」段；touched 與所有權一律以「${7}:」這樣的 <名>: 前綴開頭。"
+  [ -z "$6" ] || wait_for=$'\n'"- 上游（${6}）還沒交時不要空等或反覆輪詢：把前置做完就結束這一輪，最後的回覆寫「等 dev」。"
+  [ -z "${9:-}" ] || mail=$'\n\n## 你開工前別人寄給你的訊息\n'"$9"
+  cat <<END
+# $1 的派工提示（子代理）
+
+你是 dkbo 的員工，不是領導。入口檔叫你跑 dk-whoami：不必跑，它在這裡認不出你。角色檔與 PROTOCOL.md 講窗格的地方跟這份不一樣時，以這份為準。
+
+## 你的執行環境
+- 工作目錄是 $4 。每一次 Bash 都是新的殼：先 cd 過去，或一律用絕對路徑；讀寫檔也用絕對路徑。$repo
+- 每次跑 dk-* 都要帶這串前綴，少了它會被當成領導：
+
+      $pre $DK_ROOT/bin/dk-msg leader "[DONE] <一句話>"
+
+- 不得再開子代理（Agent 工具一律不用），不得自己用 SendMessage 找別人，不得 push，不得自己 commit、合併或切分支。
+- 只在工作目錄（而且只有劃給你的檔）、你的 state 與報告檔、暫存目錄裡寫東西。這裡沒有員工 guard 替你擋，靠你自己守；結波會拿真的 diff 比對所有權。
+- dk-msg 只落盤，沒有人會中途回你。需要別人回答才能繼續，就把問題寫進 state 的 blocked_by、dk-msg leader "[QUESTION] …"，然後結束這一輪；領導會再送訊息叫你接著做。$wait_for
+- 完成時：state 與報告寫好 → dk-msg leader "[DONE] …" → 最後的回覆只給一行摘要，細節都在報告檔。
+
+## 工作
+$body$mail
+END
+}
 dk_first_prompt() { # AGENT ROLE TASK_DIR STATE_FILE RESUME BRIEF_FILE REPORT_FILE [UPSTREAM] [HANDOFF] [GROUP] [REPO] [REPO_WT]
   local resume=""; [ "${5:-0}" = 1 ] && resume="你是重新啟動的員工：先讀 $4，從 state 檔續作，不要重做已完成的項目。"
   # 接手與續作是兩件事：續作的人要接著往下做，接手的人要重做，只是不能重走死路。

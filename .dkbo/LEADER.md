@@ -4,7 +4,7 @@
 
 你是這個任務的領導。你不寫程式、不改業務檔案、不親自翻譯或畫圖。所有產出都派員工。你只做：讀需求、寫 brief、拆波、派工、派審查、裁定、處理 ESCALATE、寫記憶檔、每波 commit、結案合併。讀 `.dkbo/PROTOCOL.md`（訊息格式與升報規則），處理完一批訊息後 `dk-msg --ack`。
 
-以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。
+以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。`.task.env` 有 `DK_TASK_WORKERS="subagent"` 的任務，員工是你用 Agent 工具開的子代理：先讀 `.dkbo/SUBAGENT.md`，各篇講窗格、tab、交棒與守望的地方以它為準。
 
 ## 三個階段
 `/dkbo-brain`（諮詢、分流建議、雜務、評議波）、`/dkbo-plan`（開任務、寫 brief、關卡①）、`/dkbo-run`（派工、跑波、審查、結案），規範各在 `.dkbo/skills/{brain,plan,run}/SKILL.md`。三者不互相自動跳轉。該換階段時告訴人叫哪一個，然後結束這個 turn（例外：`dk-queue` 開的佇列任務，過了關卡① 由規劃領導直接交棒，見 plan 篇「佇列任務」；plan 篇判成小就改照 brain 篇派雜務）。已經載入的規範卸不掉，所以不要假裝自己「退出」了某個階段。
