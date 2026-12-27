@@ -1,0 +1,27 @@
+# lightroute-backend-subs 報告（波 1）
+## 做了什麼
+- AC9：`dk-review`、`dk-brief-review` 收 `--model`、`--effort`，傳到 `dk-spawn`，model 行記指定值。派人之前由 `lib/review.sh` 的 `dk_review_spec_check` 對每個 kind 驗一次，有一個不合法就一位都不派、不留紀錄。`--recheck` 續看的人印警告不換，替補才用；替補的值在送續看之前就驗。
+- AC10：`dk_task_env` 載入子代理任務時叫 `dk__overdue`（common.sh）→ `dk_overdue_report`、`dk_overdue_line`（workers.sh）。同一次指令靠 `DK_OVERDUE_DONE` 只印一次。
+- AC11：新 hook `hooks/dk-subagent-mark`，定義檔的 `PreToolUse *` 與 `Stop` 都掛它；`dk_sub_stopped`、`dk_worker_ended`（workers.sh）。`dk_stop_old_note` 在確定已結束時不印，`dk-wave-close` 因此一行都不用改；`dk-spawn` 在改名單與快照之前先判。`install.sh` 補 chmod。
+- `SUBAGENTS.md`：新增「已結束的判準」「超時提醒」「輕量雜務」三節，審查指定模型寫在「派工」，舊句子一起改。
+
+## 測試
+### 紅
+實作之前跑 `tests/run.sh tests/unit/62_subagents_gap.bats`：19 條紅 18 條（唯一綠的是「壞標記不算」，函式不存在也會回非 0）
+not ok 1 AC11 hook：停下留標記、再用任何工具就清掉；不輸出、exit 0
+not ok 19 AC10 dk_overdue_line：剛好到上限不印、過了才印；0、空、不是數字都安靜回 0
+AC9 的測試是實作之後補取紅：`git archive d918d56` 解到暫存目錄，放進新測試，跑 `tests/run.sh tests/unit/20_review.bats tests/unit/28_brief_review.bats`
+not ok 28 lightroute AC9: --model／--effort 傳到派工，model 行是指定值；兩種模式都一樣（dk: unknown flag --model）
+### 綠
+@@GREEN@@
+## 自我審查
+- 官方文件寫明 `background_tasks`、`session_crons` 是整個 session 的，不是那位子代理的。所以只忽略 type 是 `subagent` 的，其他任何一項都不留標記。代價：領導自己開著背景指令時，會照舊被要求先停人。
+- 「已交件」比 AC 字面多要求一件：領導最後一次傳話（含 DECISION、ANSWER）之後他回過 `[DONE]`／`[FIXED]`。只看 `.redispatch` 快照會漏掉 `[DECISION]`。
+- 超時的「審查類」只算 reviewer（同 `dk-watch` 的認法）；qa 用 `DK_WAVE_TIMEOUT_MIN`。顧問與沒被指派過的待命成員不提醒。
+- `dk-process` 平常不載入任務，所以不提醒（照 AC10「會載入任務的」）。
+- AC9 驗的是「實際會派的名單」：已熔斷而跳過的 kind 不驗。
+- `25_docs_subworker.bats` 有一條期望字串跟著 misc 改過的 CLOUD.md 換：「可以不裝 herdr」→「不用裝 herdr」，意思沒變。
+## 疑慮
+- 這台沒有 shellcheck：`37_shellcheck.bats` 前三條與 62 裡掃新 hook 那一段都是 skip，**沒有驗到**，要靠 CI。新 hook 不在 CI 的清單裡，所以 CI 也只會在 test job 有裝 shellcheck 時經由 62 掃到它。
+- AC11 的 Agent 工具實測還沒做（brief 指定領導做）。SUBAGENTS.md 現在寫「尚未實測」，測完請改那一行。用 `claude -p --agent` 派的人沒有 `agent_id`，測不出這個功能。
+- 改過定義檔，要開新 session 才確定載入。
