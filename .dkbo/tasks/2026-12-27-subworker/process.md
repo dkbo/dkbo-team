@@ -45,3 +45,4 @@
 2026-12-27T03:17 wave-close 1 tests 2022 ok 8 not ok（與起點相同） 4 agents closed（手動，不起 herdr）
 2026-12-27T03:17 commit 36b5d54 wave 1
 2026-12-27T03:17 task-close merged 291250d（手動）
+2026-12-27T03:19 rework ci 1 backend: shellcheck SC2034（common.sh DK_WORKERS）

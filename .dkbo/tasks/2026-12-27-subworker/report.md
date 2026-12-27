@@ -13,6 +13,7 @@
 - `dk-brief-review` 沒有 `--effort` 旗標，跟既有窗格模式一樣。
 ## 驗證
 - `tests/run.sh --changed 04a619a` 分 4 份：2022 ok、8 not ok；同樣 8 條在乾淨的 04a619a 也紅（09_watch 兩條、12_task_close 無 flock、26_watch_events 兩條都收、39_procs 三條、45_ship pushurl）。shellcheck 零警告（員工回報）。
+- CI 第一次 shellcheck 紅（0.11.0 報 SC2034，本機 0.12.0 不報），修 1 輪：`DK_WORKERS` 加進 `export`；用 CI 同一條指令跑 0.9.0–0.12.0 零警告（員工回報）。
 - 新測試 52 條：59_subagents 41、25_docs_subworker 11。
 - AC18 實跑（暫存專案、PATH 無 herdr、真的子代理）：
 
