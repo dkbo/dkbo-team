@@ -16,7 +16,7 @@ p="$dir/process.md"; [ -f "$p" ] || dk_die "no process.md in $dir"
 # `model N <名字> review …`；`review N r3:` 這種複看行當 verdict。只在記憶體裡改，不動 process.md。
 view=$(awk '
   NR == FNR { if ($2 == "review" && $4 == "spawned") has[$3] = 1; next }
-  $2 == "model" && $3 ~ /^[0-9]+$/ && $5 == "review" && !has[$3] && !made[$3]++ { print; print $1, "review", $3, "spawned", $4; next }
+  $2 == "model" && $3 ~ /^[0-9]+$/ && $5 == "review" && $4 ~ /-reviewer-/ && !has[$3] && !made[$3]++ { print; print $1, "review", $3, "spawned", $4; next }
   $2 == "review" && $4 ~ /^r[0-9]+:$/ { sub(/ review [^ ]+ /, "&verdict ") }
   { print }' "$p" "$p")
 pick() { dk_ts_pick <(printf '%s\n' "$view") "$@"; }
@@ -53,7 +53,7 @@ row "結案" "$last_close" "$t_close" "$(dk_span "$last_close" "$t_close")" "—
 # 一段缺任何一筆來源，整段就是「—」：部分加總看起來像量到了。
 add() { # 累計值 起 迄 → 新累計；任一端缺就「—」
   local s; s=$(dk_span "$2" "$3")
-  if [ "$1" = "—" ] || [ "$s" = "—" ]; then echo "—"; else echo "$(($1 + ${s%m}))"; fi
+  if [ "$1" = "—" ] || [ "$s" = "—" ] || [ "${s%m}" -lt 0 ]; then echo "—"; else echo "$(($1 + ${s%m}))"; fi
 }
 mins() { if [ "$1" = "—" ]; then echo "—"; else echo "$1m"; fi; }
 
@@ -61,29 +61,37 @@ code=0; review=0; wait_=0
 [ -n "$waves" ] || { code="—"; review="—"; wait_="—"; }
 for n in $waves; do
   w_open=$(pick wave-open "$n"); w_dev=$(dev_at "$n")
-  # 這裡的關波只認關成的那次：`tests failed (…)` 那行之後波還開著
-  w_close=$(printf '%s\n' "$view" | awk -v n="$n" '$2 == "wave-close" && $3 == n && $4 == "tests" && $5 != "failed" { t = $1 } END { print t }')
-  # 審查段的終點＝這一波關掉之前的最後一則 verdict（照行序）
-  r_end=$(printf '%s\n' "$view" | awk -v n="$n" '
-    $2 == "wave-open" && $3 == n { t = ""; closed = 0 }
-    $2 == "wave-close" && $3 == n && $4 == "tests" && $5 != "failed" { closed = 1 }
-    $2 == "review" && $3 == n && $4 == "verdict" && !closed { t = $1 }   # 關波之後才補的不算
-    END { print t }')
+  # 三個時間點（照行序）：
+  #   tried＝第一次跑結波測試（不論紅綠）。之後的修測試與複看算「等測試與結波」，不算審查
+  #   end＝tried 之前的最後一則 verdict
+  #   closed＝關成的那次：行尾 `agents closed`（--force 關的帶 `tests failed (…, forced)`，一樣算關成）
+  read -r r_end tried w_close <<< "$(printf '%s\n' "$view" | awk -v n="$n" '
+    $2 == "wave-open" && $3 == n { e = ""; t = ""; c = "" }
+    $2 == "wave-close" && $3 == n && $4 == "tests" { if (t == "") t = $1; if ($NF == "closed") c = $1 }
+    $2 == "review" && $3 == n && $4 == "verdict" && t == "" { e = $1 }
+    END { print (e == "" ? "-" : e), (t == "" ? "-" : t), (c == "" ? "-" : c) }')"
+  # 沒有派審查的紀錄時，dev 的終點取最後一次交件；它比裁定還晚＝混了返工，兩段都算不出來
+  if [ "$r_end" != "-" ] && [[ "$w_dev" > "$r_end" ]] && [ -z "$(pick review "$n" spawned)" ]; then
+    code="—"; review="—"; wait_=$(add "$wait_" "$r_end" "$w_close"); continue
+  fi
   code=$(add "$code" "$w_open" "$w_dev")
-  if [ -n "$r_end" ]; then
+  if [ "$tried" = "-" ]; then review="—"; wait_="—"   # 還沒跑到結波：審查可能還沒完
+  elif [ "$r_end" != "-" ]; then
     review=$(add "$review" "$w_dev" "$r_end"); wait_=$(add "$wait_" "$r_end" "$w_close")
   elif [ -n "$(pick review "$n" "skipped:")" ]; then
     wait_=$(add "$wait_" "$w_dev" "$w_close")
   else review="—"; wait_="—"; fi
 done
-# 整枝評議（不屬於任何波）：每段從 spawned 到下一個開波之前的最後一則 verdict
+# 整枝評議（不屬於任何波）：每段從派出到下一個開波之前的最後一則 verdict。派出時有波還開著，
+# 那段時間已算在該波裡，從關波起算。派了還沒回（含重派）→「—」。
 while read -r a b; do
   [ -z "$a" ] || review=$(add "$review" "$a" "$b")
 done <<< "$(printf '%s\n' "$view" | awk '
-  function close_() { if (s != "") print s, (e == "" ? "-" : e); s = ""; e = "" }
-  $2 == "wave-open" { close_() }
-  $2 == "review" && $3 == "task" && $4 == "spawned" && s == "" { s = $1 }
-  $2 == "review" && $3 == "task" && $4 == "verdict" && s != "" { e = $1 }
+  function close_() { if (s != "" || pend) print (s == "" ? "-" : s), (pend || e == "" ? "-" : e); s = ""; e = ""; pend = 0 }
+  $2 == "wave-open" { close_(); open = 1 }
+  $2 == "wave-close" && $4 == "tests" && $NF == "closed" { open = 0; if (pend && s == "") s = $1 }
+  $2 == "review" && $3 ~ /^task/ && $4 == "spawned" { pend = 1; if (!open && s == "") s = $1 }
+  $2 == "review" && $3 ~ /^task/ && $4 == "verdict" { pend = 0; if (s != "") e = $1 }
   END { close_() }')"
 
 plan=$(dk_span "$t_new" "$gate1")

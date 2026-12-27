@@ -155,3 +155,39 @@ T=2026-01-01T
   has_line '| 審查來回（含修必改） | — |'
   has_line '| 寫程式 | 30m |'
 }
+
+@test "分段：--force 關波算關成；紅了之後的複看算等測試；qa 的派工行不是派審查" {
+  split_task "${T}00:00 task-new split" "${T}00:10 gate1 approved" "${T}00:11 wave-open 1 base a" \
+    "${T}00:11 model 1 x-qa review claude M" "${T}00:41 dev-done wave 1 (1: a)" "${T}00:42 review 1 spawned b" "${T}00:50 review 1 verdict a: important 1" \
+    "${T}00:55 wave-close 1 tests failed (x)" "${T}01:05 dev-done wave 1 (1: a)" "${T}01:10 review 1 verdict a: ok" \
+    "${T}01:20 wave-close 1 tests failed (x, forced) 3 agents closed" "${T}01:20 task-close merged abc"
+  has_line '| 審查來回（含修必改） | 9m |'
+  has_line '| 等測試與結波 | 30m |'
+  split_task "${T}00:00 task-new split" "${T}00:11 wave-open 1 base a" "${T}00:11 model 1 x-qa review claude M" \
+    "${T}00:41 dev-done wave 1 (1: a)" "${T}01:41 dev-done wave 1 (1: a)" "${T}01:42 review 1 skipped: docs" \
+    "${T}01:45 wave-close 1 tests ok (x) 1 agents closed"
+  has_line '| 寫程式 | 90m |'
+  # 有裁定、沒有任何派審查的紀錄、裁定後又交件：寫程式與審查都算不出來
+  split_task "${T}00:00 task-new split" "${T}00:11 wave-open 1 base a" "${T}00:41 dev-done wave 1 (1: a)" \
+    "${T}00:50 review 1 verdict a: important 1" "${T}01:05 dev-done wave 1 (1: a)" "${T}01:20 wave-close 1 tests ok (x) 1 agents closed"
+  has_line '| 寫程式 | — |'
+  has_line '| 審查來回（含修必改） | — |'
+}
+
+@test "分段：波還沒關、整枝評議重派還沒回 → 審查印 —" {
+  split_task "${T}00:00 task-new split" "${T}00:11 wave-open 1 base a" "${T}00:41 dev-done wave 1 (1: a)" \
+    "${T}00:50 review 1 verdict a: important 1"
+  has_line '| 審查來回（含修必改） | — |'
+  split_task "${T}00:00 task-new split" "${T}00:11 wave-open 1 base a" "${T}00:41 dev-done wave 1 (1: a)" \
+    "${T}00:42 review 1 verdict a: ok" "${T}00:45 wave-close 1 tests ok (x) 1 agents closed" "${T}00:46 review task spawned b" \
+    "${T}00:56 review task verdict b: important 1" "${T}01:10 review task spawned b"
+  has_line '| 審查來回（含修必改） | — |'
+}
+
+@test "分段：整枝評議在波還開著時派出，重疊的時間只算一次" {
+  split_task "${T}00:00 task-new split" "${T}00:10 gate1 approved" "${T}00:11 wave-open 1 base a" \
+    "${T}00:41 dev-done wave 1 (1: a)" "${T}00:42 review task spawned b" "${T}00:50 review 1 verdict a: ok" \
+    "${T}01:00 wave-close 1 tests ok (x) 1 agents closed" "${T}01:07 review task(2nd) verdict b: ok" "${T}01:10 task-close merged abc"
+  has_line '| 審查來回（含修必改） | 16m |'
+  has_line '| 其他（結案與空檔） | 4m |'
+}

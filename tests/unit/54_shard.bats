@@ -152,6 +152,7 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   printf '# 夾具自己寫的 >> "$DK_ROOT/settings.env"\n' > "$u/70_fixture.bats"
   printf '# grep x "$REPO_ROOT/.dkbo/settings.env"\n' > "$u/71_repo.bats"
   printf '# 只是講到 PROTOCOL.md\n' > "$u/72_word.bats"
+  printf '# for f in README.md x; do\nfor f in README.md x; do\n  : "$REPO_ROOT/$f"\ndone\n' > "$u/75_loop.bats"
   printf '# grep x "$DK_ROOT/PROTOCOL.md"\n' > "$u/73_read.bats"
   printf '# dk-title 與 settings.env\n' > "$u/74_script.bats"
   echo x > "$R/.dkbo/settings.env"; echo x > "$R/.dkbo/PROTOCOL.md"; rc_commit seed; BASE=$(git -C "$R" rev-parse HEAD)
@@ -167,6 +168,9 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   git -C "$R" checkout -q -- .; echo y > "$R/.dkbo/bin/dk-title"
   "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
   grep -qx 'tests/unit/74_script.bats' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" checkout -q -- .; echo y > "$R/README.md"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/75_loop.bats' "$BATS_TEST_TMPDIR/l"
 }
 @test "--changed：base 不是 commit 就 exit 2，不會退回跑整套" {
   local a

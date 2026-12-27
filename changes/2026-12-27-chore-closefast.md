@@ -2,4 +2,4 @@
 - test: `tests/run.sh --changed` 對常被提到的檔收窄：`settings.env` 只選讀本倉那一份的測試；README、CHANGELOG、SKILL 與 `.dkbo/` 的說明檔只選文件測試與真的讀它的測試。`bin`、`lib`、`hooks`、`tools` 的腳本照舊提到就選。漏掉的由 CI 整套補上。
 - feat(timeline): `dk-timeline` 多一張「花在哪」的表：計畫與審計畫、寫程式、審查來回（含修必改）、等測試與結波、其他、合計；缺紀錄的印 `—`。
 - fix(timeline): 沒走 `dk-review` 派審查的波（沒有 `review N spawned` 行）改認 `model N … review` 行，`review N r3:` 這種複看行也算；這類任務的審查時間不再是「—」，dev 時間也不再把返工算進去。
-- 測試：+5（32_timeline 4、54_shard 1）
+- 測試：+8（32_timeline 7、54_shard 1）
