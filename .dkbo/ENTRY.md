@@ -1,6 +1,8 @@
 # dkbo 入口
 
-執行 `.dkbo/bin/dk-whoami`。
+例外：派你的提示寫明你是領導用 Claude Code 子代理開的員工，就不要跑 `dk-whoami`（你沒有自己的環境變數，它會把你認成 leader），照派你的提示做。
+
+其他人執行 `.dkbo/bin/dk-whoami`。
 
 - 輸出 `employee <角色> <名字> <任務目錄>` → 讀 `$DK_ROOT/roles/<角色>.md` 與 `$DK_ROOT/PROTOCOL.md`（`DK_ROOT` 是你 pane 的環境變數，指向主工作樹的 .dkbo/），照它們行事。你不是領導。
 
