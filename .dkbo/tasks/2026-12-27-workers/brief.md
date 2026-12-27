@@ -35,8 +35,7 @@ BOSS、佇列、雜務（dk-chore）照舊用 herdr，不改。
 - [ ] AC12 員工身分與防護：`install.sh` 冪等地裝一份 `.claude/agents/dkbo-worker.md`（`disallowedTools: Agent`、PreToolUse 接 `dk-guard`）；同名檔不是 dkbo 產生的就不動並警告；`dk-spawn` 找不到這份定義時改印 `general-purpose` 並警告少了哪兩層防護。沒有任何 `DK_*` 環境變數時 `dk-guard` 從自己的路徑找到 settings.env，`DK_GUARD_DENY_RE` 照擋（既有「失敗放行」的情況不變）。`install.sh` 冪等地把 `.dkbo/tasks/*/.workers/` 加進 `.gitignore`，`dk-spawn` 另在 `.workers/` 放內容為 `*` 的 `.gitignore`（檢查：bats 含 `git check-ignore`、`env -i` 跑 guard）
 - [ ] AC13 員工誤改主樹的偵測：`dk-wave-open` 記下主樹 `.dkbo/tasks`、`.dkbo/decisions.md`、`.worktrees` 以外的 git 狀態與內容摘要，`dk-wave-close` 比到變了就印檔名警告並記 `main-tree-changed N: …`，不擋（檢查：bats）
 - [ ] AC14 文件：README.md、README.en.md、.dkbo/README.md、plan／run／brain／init 篇、LEADER.md、PROTOCOL.md、CLOUD.md 寫清楚怎麼選、差別對照表、限制（守望與逾時沒有、撞額度怎麼辦、權限詢問、巢狀、續傳、/clear 後接回、實際 effort 無法由 dkbo 核對、CLAUDE_CODE_EFFORT_LEVEL 會蓋過、Agent effort 參數要 2.1.292 以上、`.claude/agents/` 剛建立時要重開 session、資料夾未信任時 hook 略過、子代理的擋下紀錄不進 guard.log、只支援 claude、雜務／佇列／BOSS 仍要 herdr 及原因）；`changes/2026-12-27-workers.md` 照格式（檢查：25_docs_workers.bats 斷言關鍵句）
-- [ ] AC15 實測：qa 在暫存專案全新安裝這個 worktree 的 `.dkbo/`，在一個真的互動式 claude（opus/low）裡當領導，用子代理模式跑完一個小任務到 dk-task-close 合併，report 附 process.md 與實際子代理對話檔裡的 model；通過的證據：process.md 有 task-close 合併行、每個子代理對話檔的 model 與 process.md 的 `model` 行一致。並實測：子代理能不能再開子代理（一般與 dkbo-worker 各一）、完成後 SendMessage 續傳、對還在跑的子代理 SendMessage、TaskStop 後能不能續傳、/clear 後 `CLAUDE_CODE_SESSION_ID` 會不會變與舊 agent id 能不能續傳、權限詢問（測不了就寫原因）（檢查：qa report 有證據；沒跑成要明說）。領導授權 qa 為此在自己的 herdr 另開一個 tab、在暫存專案（自己 scratchpad 下）起這一個互動式 claude（`--model opus --effort low --permission-mode auto`），它派的子代理也一律 opus/low；信任詢問在該 tab 按 Enter 接受；做完只關自己開的 tab。這是 PROTOCOL「不得啟動其他 agent」的唯一例外
-
+- [ ] AC15 實測：qa 在暫存專案全新安裝這個 worktree 的 `.dkbo/`，在一個真的互動式 claude（opus/low）裡當領導，用子代理模式跑完一個小任務到 dk-task-close 合併，report 附 process.md 與實際子代理對話檔裡的 model；通過的證據：process.md 有 task-close 合併行、每個子代理對話檔的 model 與 process.md 的 `model` 行同一系列（別名對得上即可）。並實測：子代理能不能再開子代理（一般與 dkbo-worker 各一）、完成後 SendMessage 續傳、對還在跑的子代理 SendMessage、用 agent id 能不能 TaskStop、停了之後能不能續傳、/clear 後 `CLAUDE_CODE_SESSION_ID` 會不會變與舊 agent id 能不能續傳、權限詢問（測不了就寫原因）（檢查：qa report 有證據；沒跑成要明說）。領導授權 qa 為此在自己的 herdr 另開一個 tab、在暫存專案（自己 scratchpad 下）起這一個互動式 claude（`--model opus --effort low --permission-mode auto`），它派的子代理也一律 opus/low；信任詢問在該 tab 按 Enter 接受；做完只關自己開的 tab。這是 PROTOCOL「不得啟動其他 agent」的唯一例外
 - [ ] AC16 多窗格行為不變：整套 `tests/unit/*.bats` 在起點 04a619a 的乾淨副本與本分支各跑一次，本分支沒有起點沒有的紅（檢查：波 1 結波前領導核對一次；波 2 qa report 附兩邊紅測試清單與差集）
 
 ## 檔案所有權
@@ -65,4 +64,4 @@ BOSS、佇列、雜務（dk-chore）照舊用 herdr，不改。
 | 2 | 實作 | backend-disp | AC5 的 61_workers_e2e.bats；跑出的 bug 屬自己的檔就修，屬 backend-core 的檔就 dk-msg 它；另修 qa 回報的 BUG | M | e2e 過 | 預設 |
 | 2 | 待命 | backend-core | 只修 qa 或 backend-disp 回報的 BUG | M | 回報的都修完 | |
 | 2 | 實作 | backend-doc | AC14；行為以波 1 的程式為準，實測結果等 qa 回報後補進限制段 | M | 25_docs_workers 與既有 25_docs_*、04_docs 過 | |
-| 2 | 驗收 | qa | 逐條驗 AC1–AC16，AC15 的實跑與四項實測；四項實測可先做，結果 dk-msg 給 backend-doc | L | 每條 AC 有證據 | |
+| 2 | 驗收 | qa | 逐條驗 AC1–AC16，AC15 的實跑與 AC15 列的各項實測；實測可先做，結果 dk-msg 給 backend-doc | L | 每條 AC 有證據 | |
