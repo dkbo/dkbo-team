@@ -35,6 +35,12 @@
 - 只有本人能寫自己的 state 與 report 檔；員工不寫 process.md、brief.md、report.md（任務結案報告）。
 - dk-msg 回傳非零（對方卡住、送不進）：把這件事寫進 state 的 `blocked_by`，繼續做別的事。
 
+## 子代理模式
+首段提示寫明你是領導用 Agent 工具開的子代理時，以下取代本篇講 pane 的地方，其餘照舊：
+- `DK_*` 環境變數不在你的 shell 裡，每次 dk-msg 都帶首段提示給的整串前綴。員工之間的訊息由領導轉送，你照樣用 dk-msg 送。
+- 沒有守望、也沒有背景排隊：領導在你結束這一輪時才看得到你。要等答覆就寫好 state、送訊息、結束這一輪，他會叫醒你，不要停著等。
+- `[BLOCKED]`、`[LIMIT]`、`[TIMEOUT]` 不會出現；「dev 全員完成」由最後交件那位的 dk-msg 印出，照抄回覆領導。
+
 ## 停止條件（碰到就停手並 ESCALATE，不要自行變通）
 不 push、不改寫歷史（rebase/amend 已推送的 commit、force）、不刪分支、不動所有權外的檔、不裝依賴（it 角色除外）、不改 `.dkbo/` 下的規則檔。
 claude 員工的 Bash 指令會先過 PreToolUse hook（guard）：會讓人停在審批的危險指令（push、`reset --hard`、`git clean`、刪分支、`git stash` 與還原整批檔案、`rm -rf`、帶萬用字元或 `$(…)` 的 rm、部署類 `pnpm deploy`／`pnpm cp`）當場被拒絕，訊息以 `dkbo guard:` 開頭並附替代做法。收到就照訊息做，做不到就 ESCALATE，不要換寫法繞過。scratchpad 不用清；worktree 內刪檔用 `rm -r <一個寫明的路徑>`，不帶 `-f`、不用萬用字元、不用 `$(…)`；工具自帶的清理指令（如 `vite --force`）可用。codex、agy 員工沒有這層 guard，同樣不碰上列指令。

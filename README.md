@@ -43,9 +43,11 @@
 
 **版面**：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
 
+**兩種員工**：預設是上面講的 herdr 多窗格。沒有 herdr、或只想在一個 Claude Code session 裡做完，可以改用**子代理模式**：領導用內建的 Agent 工具開員工與審查員，流程與紀錄都一樣。`settings.env` 的 `DK_WORKERS="subagents"` 設成專案預設，或 `dk-task-new … --workers subagents` 只改一個任務；開任務時就固定，中途不混用。代價：只支援 claude（設成 codex、agy 的角色會被擋下）、沒有守望與逾時提醒、看不到員工的畫面、`/clear` 之後要自己跑 `dk-resume <短名> --take` 接回；雜務、佇列與 BOSS 仍要 herdr。完整比較與限制見 [.dkbo/README.md](.dkbo/README.md) 的「子代理模式」。
+
 ## 快速開始
 
-前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。
+前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。沒有 herdr 就跳過下面第一行檢查，裝完只能用子代理模式。
 
 把下面整段貼給在 herdr 內、目標專案根目錄開啟的 Claude Code：
 
@@ -177,9 +179,10 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   ENTRY.md            唯一入口：dk-whoami 認身分；領導要自己叫 skill 才啟動
   LEADER.md           領導共同規範（硬邊界、settings.env、裁定格式）
   skills/             init、add-role、auto（自動佇列）、boss（BOSS 層）、verify（實跑驗收），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
+  SUBAGENTS.md  agents/   子代理模式：領導步驟；員工與審查員的定義檔
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WORKERS、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
   settings.local.env  這台主機專用、不進版控的蓋寫（可省略；範本在 templates/）；DK_PRIVATE_WORDS 只能寫在這裡
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔

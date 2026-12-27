@@ -1,0 +1,49 @@
+# 子代理模式
+
+員工與審查員改由領導用 Claude Code 的 Agent 工具開，不用 herdr。流程（brief、計畫審查、派工、波審查、整枝評議、結案）與紀錄檔都跟多窗格一樣，plan、run 兩篇照讀；**只有本篇寫到的地方不同**。`dk-resume` 有「員工模式：子代理」那一行才適用。
+
+## 怎麼選
+- 專案預設：`settings.env` 的 `DK_WORKERS`（`panes`｜`subagents`；某台主機專用就寫 `settings.local.env`）。
+- 只改這一個任務：`dk-task-new <short> "<顯示名>" --workers subagents`（或 `panes`）。開任務時凍結，中途不能改；要換就 `dk-task-close --abandon` 重開。
+- 只支援 claude。`DK_REVIEW_KINDS` 有別的 kind 就加 `--review-kinds claude`；角色檔是別的 kind，派工時明寫 `--kind claude`。
+- 一律多窗格、沒有子代理模式的：`dk-chore` 雜務、佇列（`dk-queue`）與 BOSS 派的任務。沒有 herdr 又判成「小」的事：人同意就自己改，或開一個級別中的任務。
+
+## 開始之前（每個專案一次）
+1. 在專案根目錄開 `claude`（不是子資料夾），信任這個資料夾。沒信任或用 `claude -p` 時員工 guard 不會動。
+2. `.dkbo/install.sh` 會把 `dkbo-worker`、`dkbo-reviewer` 連進 `.claude/agents/`。這個資料夾是剛剛才建的話，已開著的 session 讀不到：重開 claude。
+3. 權限詢問會跳到你這個 session，並標明是哪位子代理問的。子代理沿用你的權限模式；想少跳詢問，由人決定要不要換模式，你不要自己改設定。
+
+## 派工
+`dk-spawn`、`dk-review`、`dk-brief-review` 登記好之後，每位印一段「現在呼叫 Agent 工具，參數照抄」。
+1. **每一段都要真的呼叫一次 Agent 工具**，欄位逐字照抄（`name`、`subagent_type`、`model`、`effort`、`description`、`run_in_background`、`prompt`）。同一批可以在同一個回合一起呼叫。工具沒有某個欄位（`effort` 要 2.1.292 以上）就略過它，記一條 `ruling:`。
+2. 腳本只能登記、開不了人。漏開的人 `dk-resume` 會標「還沒報到」，參數留在 `.blocked/<員工>.call`。
+3. 先派 dev。**qa 等 dev 全員完成再開**：子代理不能停著等人。
+4. 工具說找不到 `dkbo-worker`：照「開始之前」第 2 點重開；趕時間可改用 `general-purpose`，代價是 guard、禁止再開子代理、reviewer 不得改檔都沒了，記 `ruling:`。
+5. 呼叫完就結束這個回合，子代理完成或失敗時你會收到通知。不要輪詢，也不要讀子代理的對話檔。
+
+## 收件
+- 每位完成的通知只看那幾句；細節讀 `state/` 與 report。通知裡有「dev 全員完成」就往下走 `dk-review-pack N`；沒把握就跑 `dk-resume`，全員交齊時它也印這一句。這取代 `dk-watch`。
+- 「有訊息要轉送」：跑 `dk-msg --relay`，照它印的呼叫 SendMessage。員工之間（qa 退 `[BUG]` 給 dev）都經你轉，返工照樣自動記。
+- 通知說失敗、撞額度，或結束了但 state 不是 `done`：讀 state 決定用 SendMessage 叫他續做，或 `dk-spawn <角色> [別名] --resume` 重派。claude 額度用完就停下，沒有別的 kind 可換；`dk-kind down claude` 會連多窗格一起擋。
+- 報告開頭寫換過模型（`⚠ This agent switched to …`）：`dk-process` 記一行實際用的模型，`model` 紀錄行記的是要求值。
+
+## 叫員工續做（返工、複看、答覆）
+`dk-msg <員工> "[BUG] …"` 只記錄並印出 SendMessage 的 `to` 與 `message`，**照抄再呼叫一次 SendMessage 才算送出**。已結束的子代理會帶著原本的對話醒來。`dk-brief-review --recheck` 同理。`dk-msg --ack` 照舊。
+要停掉一位：TaskStop，再 `dk-wave-close --agent <員工>`。`--resume`、`--handoff` 重派前，舊的還在跑也先 TaskStop。重派的名字會多 `-r2`，照印出來的用。
+
+## 交棒
+關卡①過了，`dk-leader <short> --run` 只切 worktree、記 base，**不開新領導**：目前這個 session 直接接著跑波，不用結束回合。它提示 worktree 在專案外面時，請人打 `/add-dir <路徑>`。
+
+## 清上下文、換 session
+- `/clear` 或開新 session 之後，任務綁定跟著舊 session，不會自動接上：跑 `dk-resume <short> --take`。不帶 `--take` 只看不接手，另一個 session 還在用時不會被搶走。
+- `/clear` 前開的子代理，SendMessage 接不回。還在跑的會跑完，通知送到新的對話；要再派工就照 `dk-resume` 給的 `--resume` 指令重派，state 與 report 都在，他會接著做。
+- 所以挑兩波之間清最省事。`claude --resume` 回到同一個 session 就不受影響。
+
+## 跟多窗格比少了什麼
+- 沒有守望：審批、額度由 Claude Code 自己通知你；整波逾時、reviewer 逾時沒人提醒，`dk-resume` 看得到等了幾分鐘。
+- 沒有窗格可看，也沒有桌面通知、任務 tab 標題與自動補回進度的 `/clear` hook。
+- 只有 claude 的意見，沒有第二家模型。
+- 員工跟你共用同一份額度、MCP 連線與環境變數；`CLAUDE_CODE_EFFORT_LEVEL`、`CLAUDE_CODE_SUBAGENT_MODEL_FORCE` 會蓋過難度分檔。
+- 身分靠首段提示裡的前綴，不是環境變數；guard 會擋沒帶前綴的 `dk-msg`。
+
+能力是怎麼查證的、文件出處與測過的版本：`.dkbo/README.md`「子代理模式」。
