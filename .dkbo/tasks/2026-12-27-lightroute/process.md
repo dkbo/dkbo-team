@@ -61,3 +61,5 @@
 2026-12-27T15:18 rework 1 backend-light minor
 2026-12-27T15:18 rework 1 backend-subs minor
 2026-12-27T15:18 ruling: 採納 reviewer-b 的 3 條必改與 4 條 Minor — 都能重現而且修法小 — 若錯多一輪修正
+2026-12-27T15:29 dev-done wave 1 (3: backend-light, backend-subs, backend-misc)
+2026-12-27T15:29 ruling: 不補「INDEX 被還原＋記錄檔不見＋雜務檔也沒有輕量行」三件同時發生的情況 — 三處紀錄都沒了就無從分辨舊雜務，再補會改到舊雜務行為 — 若錯會有一件沒審的雜務被舊路徑合併；列進遺留

@@ -1,6 +1,6 @@
-status: working
+status: done
 wave: 1
-current: 修波 1 審查 I1–I3、Minor 2–4
+current: 波 1 審查退回六項修好，等複看
 touched:
   - .dkbo/bin/dk-chore
   - .dkbo/bin/dk-chore-close
@@ -15,4 +15,4 @@ touched:
   - tests/unit/61_light.bats
 todo: []
 report: state/backend-light.report.md
-notes: shellcheck 警告已修（我的檔零警告）；09_watch 有 2 條起點就紅（見報告）
+notes: 61 共 40 條；鎖與暫存檔在 .sessions/light/；09_watch 有 2 條起點就紅（見報告）

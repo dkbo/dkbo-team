@@ -55,3 +55,35 @@ $ bats tests/unit/61_light.bats
 ## 返工：shellcheck 警告
 - 根因：`dk_light_overlap` 的區域陣列叫 `a`，同檔其他函式的 `a` 是字串，shellcheck 跨函式當成同一個變數（SC2178／SC2128）；陣列改名 `risks`。`dk-chore` 的 `tpl=light-chore` 沒加引號被看成減法（SC2100），加引號。行為不變，沒用 disable。
 - 改完重跑 `tests/run.sh tests/unit/61_light.bats`：32／32 綠。其他檔沒重跑。
+
+## 返工：波 1 審查（reviewer-b）I1–I3、Minor 2–4
+| 項 | 根因 | 修法 |
+|---|---|---|
+| I1 | 認輕量雜務靠 INDEX 的絕對路徑，收尾卻會把它換成 `<專案根>` 或 `~` | 只比 `_chores/` 之後的尾段。雜務檔對不上（被改寫、改名、搬到根層、補了假的「關閉：」）時，INDEX 上只要還有找不到記錄的輕量雜務，就只准 `--abandon` |
+| I2 | 挑編號到寫好記錄之間沒有鎖 | 整段用 `.sessions/light/new.lock` 包起來，只給 `--light` |
+| I3 | 暫存檔同名、沒有鎖，`grep … \|\| true` 把讀不到當成空的 | 每件雜務一把鎖、暫存檔用 `mktemp`（放 `.sessions/light/`）、grep 只容許 exit 1；送不到人時只換回那幾個鍵，不再整份還原 |
+| M2 | `[` 只配到最近的 `]` | 第一個 `[` 到最後一個 `]` 整段當成 `*`（沒有照建議拒收 `[:`，因為 `DK_RISK_PATHS` 那邊也可能這樣寫） |
+| M3 | 記錄不見就查不到 `rpane` | 照名字問 herdr 再關；找不到就提醒 |
+| M4 | `tests=紅` 沒有綁 commit | 多記 `tsha`，worktree 還在那個 commit 才附 log |
+
+鎖的做法：先寫好 pid 再用 `ln` 佔位，不用 flock。持有的行程不在了、或鎖放超過 10 分鐘就清掉；等不到就印鎖的路徑並 exit 1，什麼都不寫。
+### 紅
+```
+$ bats -f '^(I1|I2|I3|M2|M3|M4)' tests/unit/61_light.bats     （修之前）
+not ok 1 I1 …  # 不該成功：merged ade6f18
+not ok 3 I2 …  not ok 4 I3 …  not ok 5 I2、I3 …  not ok 6 M2 …  not ok 7 M3 …  not ok 8 M4 …
+```
+8 條裡 7 條紅；第 2 條「有別的輕量雜務在跑時，真的舊雜務照常關」是防修過頭的，本來就綠。
+### 綠
+```
+$ bats tests/unit/{61_light,11_chore,24_portability,37_shellcheck}.bats     （四檔同時跑）
+61：40／40　11：103／103（測試檔沒動）　24：2／2　37：8／8（沒有 skip）
+```
+另外對 4 支 bin 與 `lib/light.sh` 跑 shellcheck，零警告。61 原有的 AC4 有一行斷言從逐字比對記錄檔改成排序後比對：鍵值要求一樣，只是還原後行的順序會變。
+
+### 還剩的
+- 員工把雜務檔的「成員：」行也拿掉：找不到雜務檔，收尾 exit 1，不會合併，要手動清。
+- INDEX 沒 commit 就被還原、記錄檔也不見、雜務檔又沒有「輕量：」：三處都沒有跡象，仍會走舊路徑合併。要三件同時發生。
+- 有找不到記錄的輕量雜務時，沒有記錄檔的舊雜務也只能 `--abandon`（分不清就擋）。
+- 不帶 `--light` 的 `dk-chore` 照要求沒加鎖：它跟同角色的 `--light` 子代理雜務剛好同時起跑，仍可能撞名。
+- 沒有在 macOS 上實跑；檔案系統不支援硬連結的話，`ln` 會失敗，輕量指令會等到逾時後報錯。
