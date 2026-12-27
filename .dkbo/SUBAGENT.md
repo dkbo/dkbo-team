@@ -12,24 +12,26 @@
 
 怎麼選：`settings.env` 的 `DK_WORKERS` 是新任務的預設（只能寫 `panes` 或 `subagent`，不能放進 `settings.local.env`）；單一任務用 `dk-task-new <short> "<名>" --workers subagent` 臨時改。建立時記進 `.task.env` 的 `DK_TASK_WORKERS`，之後改設定不影響已經開的任務。佇列與 BOSS 派的任務一律多窗格；`dk-chore` 雜務不屬於任務，也照舊用 herdr。
 
-brief、計畫審查、關卡、波、裁定、report、整枝評議、process 紀錄與全部閘門都跟多窗格一樣。不一樣的只有下面這些。已用真的 Agent 工具實跑過一個單波小任務（沒有返工），從計畫審查走到自動合併；返工、多波、`/clear` 後接回、走 PR 都還沒有實跑過，只有單元測試。
+brief、計畫審查、關卡、波、裁定、report、整枝評議、process 紀錄與全部閘門都跟多窗格一樣。不一樣的只有下面這些。已用真的 Agent 工具實跑過兩個小任務到自動合併：一個單波；一個兩波，含返工、同一位 reviewer 複看與整枝評議。`/clear` 後接回、走 PR、待命成員、多 repo 都還沒有實跑過，只有單元測試。
 
 ## 派人
 `dk-spawn`、`dk-review`、`dk-brief-review` 只做驗證與記錄，然後對每一位印一張派工單：一行說明，下一行是 JSON。**印出派工單時人還沒開工**，你要馬上照單呼叫 Agent 工具：
 
 - `name`、`description`、`subagent_type`、`model`、`effort`、`prompt` 逐欄照填，**`model` 與 `effort` 一定要帶**（這是 dkbo 的明確要求），不自己加交代：要補充的寫進 brief 或 `dk-msg`。
 - 開完記下 Agent 工具回的 agent ID（`dk-process "agent-id <員工> <ID>"`）：名字之後可能指到別人，ID 不會。
+- **每一波都照新的派工單用 Agent 工具重開一位**，名字跟上一波一樣也是，不要送訊息給上一波那位。同一波裡的返工、複看才用 `dk-msg`。
 - 多張派工單可以在同一則訊息裡一起開。開完就結束這個 turn；子代理結束時 Claude Code 會自己叫醒你。不輪詢、不讀它的 transcript。
 - `Agent` 工具沒有 `effort` 這一欄，或這個 session 比 `claude --version` 舊：重開 session 再派，不要省略 effort。
 - 派工單沒用到（例如工具拒絕）：`dk-wave-close --agent <員工>` 收掉那一筆，或原因排除後用同一張單再開一次。
 - 先派 dev；qa 等「dev 全員完成」再派，跟 reviewer 一起。dev 在這之前寄給 qa 的 `[DONE]` 會落盤，派 qa 時寫進它的提示檔。這一波沒有 qa，審查裁定完就可以 `dk-wave-close`。子代理不能停著等人，太早派只會空等。待命成員也是需要時才派。
+- 整枝評議裁定後，那位 reviewer 還登記在案：先 `dk-wave-close --agent <reviewer>`，再 `dk-task-close`（含 `--auto`），不然會被擋下。
 
 ## 送訊息
 `dk-msg <員工> "[TASK] …"` 照舊驗格式、寫 messages.log、算成重新指派，然後印一行 `{"to": …, "message": …}`：馬上用 SendMessage 照填送出。跑完的子代理會帶著原本的 context 接著做，模型與 effort 不變。`dk-brief-review --recheck` 請同一位續看也是這樣。
 
 送出被拒、錯誤說這個名字現在指到別的代理（同一個名字後來又派過）：**照錯誤訊息用 agent ID 重送，不要重派**。沒記下 ID，就在 `~/.claude/projects/<專案>/<session ID>/subagents/` 的 `agent-<ID>.meta.json` 裡找那個名字。用 TaskStop 停掉的，停穩之後送訊息會接著做；只有人自己停掉的（在 `/tasks` 按 `x`）才會拒收，那才要重派。
 
-員工送你的訊息只落盤，它結束時你才會醒：醒來先看 messages.log 或 `dk-resume`。員工之間不能直接送，`dk-resume` 會列「等你轉的訊息」，用 `dk-msg` 轉給對方；qa 給 dev 的 `[BUG]` 已經自動記過返工，轉的時候不要再記 `rework`。
+員工送你的訊息只落盤，它結束時你才會醒：醒來先看 messages.log 或 `dk-resume`。員工之間不能直接送，`dk-resume` 會列「等你轉的訊息」，用 `dk-msg` 轉給對方；qa 給 dev 的 `[BUG]` 已經自動記過返工，轉的時候不要再記 `rework`。例外是寄給還沒派的待命成員的 `[BUG]`：不會自動記，你自己記 `dk-process "rework <波> <成員> qa"`。
 
 ## 清過對話或重開之後
 - **`/clear` 之後**：對話換新、綁定也沒了，但**背景子代理會繼續跑**，不是跟著消失。先 `dk-resume <任務>` 重綁，再看 `/tasks`：還在跑的用 TaskStop 停掉，才照「員工」段印的指令 `dk-spawn … --resume` 換一位從 state 續作（reviewer 是 `dk-wave-close --agent` 後補派）。不先停，會有兩個人改同一份檔。清掉之後能不能從新對話送訊息給舊的那位，未查證，不要靠它。

@@ -618,6 +618,21 @@ second_wave() { # 波 1 全員交過並結了，波 2 開著，成員跟波 1 �
   [[ "$output" == *TaskStop*login-backend* ]]
 }
 
+@test "整枝評議的 reviewer 還在名單上：結案擋下並列出名字與收掉的指令，照做就過這一關" {
+  sub_task; dk-wave-close --force >/dev/null 2>&1 || true
+  dk-spawn reviewer a --isolated >/dev/null; sed -i 's/^DK_WAVE=.*/DK_WAVE=""/' "$d/.task.env"; echo '# 報告' > "$d/report.md"
+  run dk-task-close; [ "$status" -eq 1 ]
+  [[ "$output" == *"dk-wave-close --agent login-reviewer-a"* ]]; [[ "$output" != *"live panes remain"* ]]
+  dk-wave-close --agent login-reviewer-a >/dev/null
+  run dk-task-close; [[ "$output" != *"還在名單上"* ]]
+  herdr_untouched
+}
+
+@test "多窗格任務的同一句訊息不變" {
+  d=$(fixture_task login 使用者登入); echo '# 報告' > "$d/report.md"; echo 'login-reviewer-a wB:p9 1 review 1 1' > "$d/.panes"
+  run dk-task-close; [ "$status" -eq 1 ]; grep -qxF 'dk-task-close: live panes remain; run dk-wave-close first' <<< "$output"
+}
+
 @test "dk-msg 印的送訊指示寫明名字被拿走時改用 agent ID" {
   sub_task; dk-spawn backend >/dev/null
   run dk-msg backend "[DECISION] 用 A"; [[ "$output" == *"agent ID"*"不要重派"* ]]
@@ -629,7 +644,8 @@ second_wave() { # 波 1 全員交過並結了，波 2 開著，成員跟波 1 �
   for t in 'DK_WORKERS' '--workers subagent' '`model` 與 `effort` 一定要帶' 'SendMessage' 'dk-spawn … --resume' '沒有守望' '[LIMIT]' \
            '員工 guard 沒有接上' 'CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH' 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS' \
            'CLAUDE_CODE_SUBAGENT_MODEL_FORCE' 'CLAUDE_CODE_EFFORT_LEVEL' '2.1.292' '權限模式不能分開設' 'dk-chore' \
-           '用 agent ID 重送，不要重派' '背景子代理會繼續跑' '`claude --continue` 或不帶 ID' '等監看結束的指令' '漏帶身分前綴' '這三個'; do
+           '用 agent ID 重送，不要重派' '背景子代理會繼續跑' '`claude --continue` 或不帶 ID' '等監看結束的指令' '漏帶身分前綴' '這三個' \
+           '整枝評議裁定後' '每一波都照新的派工單' '還沒派的待命成員'; do
     grep -qF -- "$t" "$f" || { echo "缺：$t"; false; }
   done
 }

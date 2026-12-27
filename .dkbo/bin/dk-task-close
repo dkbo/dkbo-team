@@ -608,6 +608,10 @@ if [ "$abandon" = 0 ] && [ -n "$(dk_minor_lines "$dir/process.md")" ]; then
   rbody=$(grep -v '^（' "$dir/report.md" 2>/dev/null) && grep -qi 'minor' <<< "$rbody" \
     || echo "dk-task-close: process.md 有 $mn 條 minor，但 report.md 沒提到 —— 整枝評議 triage 過的話，把沒修的寫進「未完成 / 遺留」段" >&2
 fi
+if [ "$sub" = 1 ] && [ -s "$dir/.panes" ]; then
+  echo "dk-task-close: 這些員工還在名單上，先收掉再結案（波還開著就改跑 dk-wave-close）："
+  awk '{print "  dk-wave-close --agent " $1}' "$dir/.panes"; exit 1
+fi
 [ ! -s "$dir/.panes" ] || { echo "dk-task-close: live panes remain; run dk-wave-close first"; exit 1; }
 
 legacy=0; if dk_legacy_task; then legacy=1; echo "dk-task-close: legacy task (no DK_BASE); removing the worktree via herdr" >&2; fi

@@ -3,4 +3,4 @@
 - feat(workers): 子代理只收 claude：角色檔、`--kind`、`--kinds`、`DK_REVIEW_KINDS`、brief 審查欄設到別家都會擋下並說怎麼改。佇列任務固定多窗格。
 - docs(workers): 新增 `.dkbo/SUBAGENT.md`：怎麼選、派工與送訊息的做法、清過對話後怎麼接，以及做不到的事（沒有守望與員工 guard、權限模式不能分開設、模型只記要求的）。
 - 升級（workers）：想改專案預設，在 `settings.env` 自己加 `DK_WORKERS="subagent"`；需要 Claude Code 2.1.292 以上。
-- 測試：+63（45_ship 2、59_workers 61）
+- 測試：+65（45_ship 2、59_workers 63）
