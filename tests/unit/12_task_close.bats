@@ -977,3 +977,39 @@ hand_resolved() {
   auto_fixture; echo '2026-09-19T10:31 tests-local: DK_TEST_CMD' >> "$d/process.md"
   run dk-task-close --auto; auto_declined "測試指令被本機設定換過"
 }
+
+# --- subworker AC8：子代理任務結案不需要 herdr ------------------------------------------
+sub() { # setup 的任務換成子代理模式、沒有 herdr、綁在 cc-sess-a，另一個 session 也綁過
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"; rm -f "$DK_ROOT/.sessions/wB:p1"
+  no_herdr; claude_host sess-a; unset DK_ROLE
+  basename "$d" > "$DK_ROOT/.sessions/cc-sess-a"; basename "$d" > "$DK_ROOT/.sessions/cc-old"; echo 2026-01-01-other > "$DK_ROOT/.sessions/cc-else"
+}
+unbound() { [ ! -e "$DK_ROOT/.sessions/cc-sess-a" ]; [ ! -e "$DK_ROOT/.sessions/cc-old" ]; [ -f "$DK_ROOT/.sessions/cc-else" ]; }
+@test "subworker: 沒有 herdr 結案合併，清掉這個任務的所有 cc-* 綁定、別的任務不動" {
+  sub; echo '# r' > "$d/report.md"
+  run dk-task-close; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"merged "* ]]; [[ "$output" != *herdr* ]]; [ -f "$PROJECT/f.txt" ]; [ ! -d "$WORKTREE_PATH" ]; unbound
+  refute_grep 'herdr-degraded' "$d/process.md"; [ -z "$(stub_calls)" ]
+}
+@test "subworker: --abandon 沒有 herdr 也走得完" {
+  sub; run dk-task-close --abandon 不做了; [ "$status" -eq 0 ] || { echo "$output"; false; }; [[ "$output" == *abandoned* ]]; unbound
+}
+@test "subworker: --auto 退回等人不叫通知；merge-close 當成 merge，沒有 tab 可關" {
+  auto_fixture; sub; sed -i 's/^DK_FINISH=.*/DK_FINISH="wait"/' "$d/.task.env"
+  run dk-task-close --auto; [ "$status" -eq 6 ] || { echo "$output"; false; }; [[ "$output" == *"結案方式是等人"* ]]; [ -f "$DK_ROOT/.sessions/cc-sess-a" ]
+  sed -i 's/^DK_FINISH=.*/DK_FINISH="merge-close"/' "$d/.task.env"
+  run dk-task-close --auto; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"merged "* ]]; refute_grep 'tab close' "$d/process.md"; unbound; [ -z "$(stub_calls)" ]
+}
+@test "subworker: 在 herdr 裡的子代理任務結案也不叫 herdr" {
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"; echo '# r' > "$d/report.md"; : > "$HERDR_STUB_LOG"
+  run dk-task-close; [ "$status" -eq 0 ]; [ -z "$(stub_calls)" ] || { stub_calls; false; }; [ ! -e "$DK_ROOT/.sessions/wB:p1" ]
+}
+@test "subworker fix2: 結案清掉綁這個任務的 .sessions/none；綁別的任務不動" {
+  sub; echo '# r' > "$d/report.md"; basename "$d" > "$DK_ROOT/.sessions/none"
+  run dk-task-close; [ "$status" -eq 0 ]; [ ! -e "$DK_ROOT/.sessions/none" ]
+}
+@test "subworker fix2: .sessions/none 綁別的任務 → 結案不動它" {
+  sub; echo '# r' > "$d/report.md"; echo 2026-01-01-other > "$DK_ROOT/.sessions/none"
+  run dk-task-close; [ "$status" -eq 0 ]; [ "$(cat "$DK_ROOT/.sessions/none")" = 2026-01-01-other ]
+}

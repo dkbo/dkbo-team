@@ -511,3 +511,95 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
   done
   refute_grep '^pane split' "$HERDR_STUB_LOG"; refute_grep '^agent start' "$HERDR_STUB_LOG"
 }
+
+# ── 子代理模式（.task.env 的 DK_TASK_WORKERS=subagents）─────────────────────────
+sub_mode() { # 把 setup 建好的任務改成子代理模式：沒裝 herdr、HERDR_* 全 unset、在 Claude Code 裡
+  no_herdr; claude_host sess-a; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+}
+sub_wave() { sub_mode; fixture_brief "$d"; sed -i 's/^DK_WAVE=.*/DK_WAVE="1"/' "$d/.task.env"; }   # 波 1：backend、qa
+
+@test "subworker AC4: 沒有 herdr 也派得出去——派工檔、名單、紀錄、快照、Agent 工具參數" {
+  sub_wave; printf 'status: done\n' > "$d/state/backend.md"; mkdir -p "$d/.blocked"; : > "$d/.blocked/wave-1.devdone"
+  out=$(dk-spawn backend --tier L 2>"$BATS_TEST_TMPDIR/err"); stderr=$(cat "$BATS_TEST_TMPDIR/err")
+  [ "$out" = "login-backend subagent" ]
+  grep -Eq '^login-backend subagent [0-9]{10} dev 0 0$' "$d/.panes"
+  grep -Eq '^[^ ]+ spawn login-backend \(claude L\)$' "$d/process.md"
+  grep -Eq '^[^ ]+ model 1 login-backend dev claude L opus/medium$' "$d/process.md"
+  [ "$(cat "$d/.blocked/login-backend.spawn")" = "$(cksum < "$d/state/backend.md")" ]; [ ! -e "$d/.blocked/wave-1.devdone" ]
+  f="$d/briefs/backend.dispatch.md"; [ -s "$f" ]
+  for s in 'subagent_type: dkbo-worker' 'description: login-backend' 'model: opus' 'effort: medium' 'run_in_background: true' \
+           "prompt: 讀 $f 並照做" 'dk-process "agent-id login-backend <'; do
+    grep -qF -- "$s" <<< "$stderr" || { echo "缺：$s"; echo "$stderr"; false; }
+  done
+  [ -z "$(stub_calls)" ]; refute_grep 'watch restarted\|herdr-degraded' "$d/process.md"
+}
+@test "subworker AC4: --kind/--tier/--model/--effort/--isolated/--report/--handoff/--resume 照樣有效" {
+  sub_wave
+  run dk-spawn qa --kind claude --tier S --model opus --effort high --isolated --report "$d/state/qa.r2.report.md"; [ "$status" -eq 0 ]
+  [[ "$output" == *"model: opus"* ]]; [[ "$output" == *"effort: high"* ]]
+  grep -q ' spawn login-qa (claude S) override-kind override-model opus override-effort high isolated$' "$d/process.md"
+  grep -q "DK_ISOLATED='1'" "$d/briefs/qa.dispatch.md"; grep -q "$d/state/qa.r2.report.md" "$d/briefs/qa.dispatch.md"
+  run dk-spawn qa; [ "$status" -eq 1 ]; [[ "$output" == *"--resume"* ]]   # 已在名單上：不會多出第二列
+  run dk-spawn qa --resume; [ "$status" -eq 0 ]; [ "$(grep -c '^login-qa ' "$d/.panes")" -eq 1 ]
+  grep -q '從 state 檔續作' "$d/briefs/qa.dispatch.md"; grep -q ' model 1 login-qa review claude M sonnet/high resume$' "$d/process.md"
+  run dk-spawn qa --handoff "修兩次沒好"; [ "$status" -eq 0 ]; [ "$(grep -c '^login-qa ' "$d/.panes")" -eq 1 ]
+  grep -q '換人原因：修兩次沒好' "$d/briefs/qa.dispatch.md"; grep -q ' ruling: 換 claude/M 接手 login-qa 的修復 — 修兩次沒好' "$d/process.md"
+}
+@test "subworker AC4: 會蓋掉指定模型的環境變數有設 → 警告並記 model-override" {
+  sub_wave
+  run dk-spawn backend; refute_grep ' model-override ' "$d/process.md"
+  CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low run dk-spawn qa; [ "$status" -eq 0 ]
+  [[ "$output" == *CLAUDE_CODE_SUBAGENT_MODEL_FORCE* ]]
+  grep -q ' model-override CLAUDE_CODE_SUBAGENT_MODEL_FORCE$' "$d/process.md"; grep -q ' model-override CLAUDE_CODE_EFFORT_LEVEL$' "$d/process.md"
+}
+@test "subworker AC3(b): 角色 kind 不是 claude 沒帶 --kind，或明寫 --kind codex → exit 1、什麼都沒寫" {
+  sub_wave; sed -i 's/^kind: claude/kind: codex/' "$DK_ROOT/roles/backend.md"
+  run dk-spawn backend; [ "$status" -eq 1 ]
+  for s in backend codex '--kind claude' '--workers panes'; do [[ "$output" == *"$s"* ]] || { echo "缺 $s：$output"; false; }; done
+  run dk-spawn qa --kind codex; [ "$status" -eq 1 ]; [[ "$output" == *codex* ]]
+  [ ! -s "$d/.panes" ]; refute_grep ' spawn ' "$d/process.md"; [ ! -e "$d/briefs/backend.dispatch.md" ]
+  run dk-spawn backend --kind claude --tier L; [ "$status" -eq 0 ]; [[ "$output" == *"model: opus"* ]]
+}
+@test "subworker AC5: qa 的派工檔叫它寫完 state 就結束等續傳訊，不提「送來 [DONE]」；dev 的有 TDD" {
+  sub_wave; dk-spawn backend 2>/dev/null; dk-spawn qa 2>/dev/null
+  f="$d/briefs/qa.dispatch.md"
+  grep -q '前置做完、上游還沒交就寫 state 後結束，等領導續傳訊' "$f"; refute_grep -F '送來 [DONE]' "$f"; refute_grep '先寫一條會失敗的測試' "$f"
+  g="$d/briefs/backend.dispatch.md"; grep -q '先寫一條會失敗的測試' "$g"; refute_grep '等領導續傳訊' "$g"; grep -q '續傳訊叫' "$g"
+  for s in "$WORKTREE_PATH" "$DK_ROOT/roles/backend.md" "$DK_ROOT/PROTOCOL.md" "$d/state/backend.md" '不得再開子代理' '一律傳給 leader' dk-whoami '每次 Bash'; do
+    grep -qF -- "$s" "$g" || { echo "缺：$s"; cat "$g"; false; }
+  done
+  refute_grep 'pane' "$g"
+}
+@test "subworker AC5: 照派工檔的環境變數真的跑得動 dk-whoami 與 dk-msg" {
+  sub_wave; dk-spawn qa 2>/dev/null
+  envs=$(grep '^export DK_ROOT=' "$d/briefs/qa.dispatch.md"); [ -n "$envs" ]
+  for v in DK_ROOT DK_TASK_DIR DK_ROLE DK_AGENT DK_LEADER DK_ISOLATED; do [[ "$envs" == *"$v="* ]]; done
+  run env -u DK_ROOT -u CLAUDE_CODE_SESSION_ID bash -c "$envs"$'\n''"$DK_ROOT/bin/dk-whoami"; "$DK_ROOT/bin/dk-msg" leader "[QUESTION] 測試帳號在哪"'
+  [ "$status" -eq 0 ]; [ "${lines[0]}" = "employee qa login-qa $d" ]
+  grep -q ' login-qa -> leader-login \[QUESTION\] 測試帳號在哪$' "$d/messages.log"
+}
+@test "subworker AC5: 計畫階段（還沒有 worktree）與顧問 pm 的工作目錄是主樹；多 repo 說明在哪個 worktree" {
+  sub_mode; dk-spawn pm 2>/dev/null; grep -q "cd '*$PROJECT'*\$" "$d/briefs/pm.dispatch.md"
+  teardown_project; setup_project; setup_multirepo; d=$(fixture_task login 使用者登入); fixture_brief "$d"; sub_mode
+  sed -i 's#^| backend | src/api/\*\* | src/web/\*\* |#| backend | api:src/** | - |#' "$d/brief.md"; sed -i 's/^DK_WAVE=.*/DK_WAVE="1"/' "$d/.task.env"
+  dk-spawn backend 2>/dev/null; f="$d/briefs/backend.dispatch.md"
+  grep -q '你的工作目錄是「api」的 worktree' "$f"; grep -q "cd '*$PROJECT/.worktrees/login/api'*\$" "$f"
+}
+@test "subworker fix2: 重派時先叫領導停掉舊的 agent-id，印在參數段之前；process 不說關了 pane" {
+  sub_wave; dk-spawn backend 2>/dev/null; run dk-spawn backend --resume; [[ "$output" != *TaskStop\ 停掉舊的* ]]; [[ "$output" == *"沒有記 agent-id"* ]]
+  dk-process "agent-id login-backend a1"
+  for f in --resume "--handoff 修不好"; do
+    # shellcheck disable=SC2086
+    run dk-spawn backend $f; [ "$status" -eq 0 ]; [[ "$output" == *"先用 TaskStop 停掉舊的 a1，確認停了再派"*"subagent_type:"* ]]
+  done
+  refute_grep 'closed old pane' "$d/process.md"; grep -q ' resume login-backend: replaced subagent a1$' "$d/process.md"
+}
+@test "subworker fix2: 假 herdr 還在 PATH、HERDR_* 都在時，開波＋派工＋傳訊＋結波一次都沒叫 herdr" {
+  claude_host sess-a; sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"; fixture_brief "$d"
+  unset DK_NO_WATCH; command -v herdr; : > "$HERDR_STUB_LOG"
+  dk-wave-open 1; dk-spawn backend; dk-spawn qa; dk-spawn qa --resume; dk-process "agent-id login-backend a1"
+  DK_AGENT=login-qa dk-msg leader "[QUESTION] x"; dk-msg backend "[TASK] y"; dk-watch --ensure
+  dk-wave-close --agent login-qa; dk-wave-close --force
+  [ -z "$(stub_calls)" ] || { stub_calls; false; }
+}

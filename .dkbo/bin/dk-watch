@@ -4,7 +4,7 @@
 # dk-watch --chores [--once] [--interval SEC] [--ensure]  — blocked watcher for the running chores (no task binding)
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/kinds.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/title.sh"
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/title.sh"; . "$DK_ROOT/lib/workers.sh"
 once=0; interval=""; ensure=0; chores=0; events=0
 while [ $# -gt 0 ]; do case "$1" in
   --once) once=1; shift;; --interval) interval="$2"; shift 2;;
@@ -66,6 +66,8 @@ fi
 
 if [ "$chores" = 0 ]; then
   dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
+  # 沒有 pane 可看，也不必叫醒領導：每位子代理結束時領導自己會收到
+  if dk_subagents; then echo "watch: 子代理模式不用守望"; exit 0; fi
   wlog="$DK_ROOT/.sessions/$(basename "$dir").watch.log"
 fi
 dk_settings
@@ -244,13 +246,6 @@ handle_limit() { # agent txt — 撞額度。不必等 DK_REVIEW_TIMEOUT_MIN：�
   if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" "$msg"; then echo delivered >> "$m"; fi
 }
 
-round_done() { # agent — 這一輪真的交了嗎（畫面判定、reviewer 逾時、qa 閒置共用的判準）
-  # 快照不在＝沒被重新指派過，或 dk-msg 已因他回覆 leader 而撤掉（見 dk-msg 的 round_answered）
-  local sf="$dir/state/${1#"$DK_SHORT"-}.md" rd="$dir/.blocked/$1.redispatch"
-  grep -q '^status: done' "$sf" 2>/dev/null || return 1
-  [ ! -f "$rd" ] || [ "$(cksum < "$sf")" != "$(cat "$rd" 2>/dev/null)" ]
-}
-
 # agent_status 前提（highfix BACKLOG）：正在工作時畫面上的字是它的工作內容，不是卡住的證據 ——
 # 自己編輯、cat 出來的內容含 usage limit／Requesting permission 之類字樣都會被誤判。working 就
 # 不看畫面；agent_status 拿不到（不在名單裡、herdr 失敗）時寧可誤報也不可漏掉真卡住，照舊判定。
@@ -312,25 +307,6 @@ chore_tick() {   # chores have no reviewers and no waves: blocked detection only
   done
 }
 
-# 這一波的交付，不是上一波留在檔裡的 status: done。state 檔跨波共用而 `.devdone` 標記逐波，
-# 只看 `^status: done` 的話，開波到員工動筆之間的空窗就會被判成「dev 全員完成」——
-# 誤發之後標記寫成 delivered，真完成時永遠不再通知（BACKLOG 2026-09-19，flowgap 波 3／4 實測）。
-# 判準不用 state 的 `wave:` 欄：員工漏填會靜默永不通知，比誤報更糟。改比 dk-spawn 當下存的
-# 內容快照（cksum；不用 mtime，`date -r` 在 GNU 與 BSD 語義不同）。
-# 認定過就落一個逐波的 latch：重派會以當下內容重取快照，沒有 latch 的話已完成的成員會被打回
-# 未完成，同波其他人交齊了也沒人通知領導。沒有快照檔（legacy 任務、手寫的 .panes）就照舊只看
-# status，不平白讓整波啞掉。
-dev_delivered() { # AGENT SNAME — 這一波真的交了嗎
-  local agent="$1" sname="$2" sf snap latch
-  sf="$dir/state/$sname.md"; snap="$dir/.blocked/$agent.spawn"; latch="$dir/.blocked/wave-$DK_WAVE.$sname.done"
-  # latch 只豁免「內容與快照相同」那一關，不豁免 status: done 本身：交過一次之後被退回
-  # working，不能再算已交付（reviewer-a Important 1，qa 退件會重現跟開波空窗一樣的誤發）。
-  [ -f "$latch" ] && { grep -q '^status: done' "$sf" 2>/dev/null; return $?; }
-  grep -q '^status: done' "$sf" 2>/dev/null || return 1
-  if [ -f "$snap" ] && [ "$(cksum < "$sf")" = "$(cat "$snap")" ]; then return 1; fi
-  : > "$latch"
-}
-
 # 0.16.0 AC2（#10）：dev 與 qa 閒置未交。它們不在 reviewer 逾時的名單上，idle 卻沒交就只剩整波
 # 逾時一個出口。門檻刻意沿用 DK_REVIEW_TIMEOUT_MIN：這裡只算 idle／done 的時間，工作中的不算。
 # 只提醒、永不熔斷 kind —— 閒著不是額度問題。標記 .idle 存當時的 .panes 第 3 欄，同一個 epoch
@@ -338,10 +314,6 @@ dev_delivered() { # AGENT SNAME — 這一波真的交了嗎
 # 計時起點：dev＝最後一次送達指派的 epoch；qa＝max(它的 epoch, 本波聚合的 at=)，還沒聚合不計時
 # ——qa 與 dev 同時開工，等 dev 的 [DONE] 是它的正常閒置。畫面已說話（.blocked／.limit 標記在）的
 # 不重複吵：領導已經收過 [BLOCKED]／[LIMIT]。
-standby_list() { # → 本波型態「待命」的成員短名，前後與之間各一個空白（brief 讀不到就是「 」）
-  printf ' %s ' "$(dk_brief_wave_standby "$dir/brief.md" "${DK_WAVE:-0}" 2>/dev/null | tr '\n' ' ')"
-}
-
 idle_check() { # NOW LIST
   local now="$1" list="$2" agent epoch group st start at m mins
   while read -r agent _pane epoch group _; do
@@ -451,38 +423,14 @@ tick() {
   # 而領導在收齊之前做不了下一步（dk-review-pack 要的是整波的差異）。真相來源跟 dk-wave-close
   # 的 gate 0 同一個：各自的 state 檔，不是員工自報的訊息 —— 員工那側的 [DONE] 只落盤。
   # qa 與 reviewer 是 group review，不在這裡等：領導收到聚合就能去打差異包，qa 仍並行跑著。
-  if [ -n "${DK_WAVE:-}" ]; then
-    local devs="" cnt=0 all=1 sb waiting="" resent=0 sent was sums=""
-    sb=$(standby_list); m="$dir/.blocked/wave-$DK_WAVE.devdone"
-    while read -r agent _pane _epoch group _; do
-      [ "${group:-}" = dev ] || continue
-      sname="${agent#"$DK_SHORT"-}"
-      case "$sb" in *" $sname "*) waiting="${waiting:+$waiting, }$sname"; continue;; esac
-      cnt=$((cnt+1))
-      # 推過之後他又送了一則 [DONE]：送出時的內容跟推的當時不同，就是返工後又交。先 mv 認領再讀，
-      # 每一則只算一次。舊版留下的 devdone 沒有 state= 行，比不出來就不重推。
-      sent="$dir/.blocked/wave-$DK_WAVE.$sname.sent"
-      if mv "$sent" "$sent.claim" 2>/dev/null; then
-        was=$(sed -n "s/^state=$sname //p" "$m" 2>/dev/null | head -1 || true)
-        if [ -n "$was" ] && [ "$was" != "$(cat "$sent.claim")" ]; then resent=1; fi
-        rm -f "$sent.claim"
-      fi
-      if dev_delivered "$agent" "$sname"; then
-        devs="${devs:+$devs, }$sname"; sums="${sums}state=$sname $(cksum < "$dir/state/$sname.md")"$'\n'
-      else all=0; break; fi
-    done < "$dir/.panes"
-    # 有人把 state 改離 done（自己返工、被退件），上一則「全員完成」就不成立了：標記不清的話，他再交時
-    # 不會再推（shipci 波 1）。還沒送到的那一則也跟著作廢。各人的 .done latch 不動。
-    if [ "$cnt" -gt 0 ] && { [ "$all" = 0 ] || [ "$resent" = 1 ]; }; then rm -f "$m"; fi
-    if [ "$cnt" -gt 0 ] && [ "$all" = 1 ]; then
-      if ! { [ -f "$m" ] && grep -q '^delivered$' "$m"; }; then
-        # at= 是 qa 閒置計時的起點（AC2）；不用 mtime，delivered 行的追加會改掉它
-        if [ ! -f "$m" ]; then dk_process "dev-done wave $DK_WAVE ($cnt: $devs)${waiting:+ standby: $waiting}"; printf 'notified\nat=%s\n%s' "$now" "$sums" > "$m"; fi
-        if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" \
-             "[DONE] from dk-watch: wave $DK_WAVE dev 全員完成（$cnt 位：$devs${waiting:+；待命 $waiting 不等}）→ dk-review-pack $DK_WAVE"; then
-          # 送的這幾秒內 dk-msg 可能重派了人、把標記刪了：不能用 >> 憑空造一個 delivered 出來
-          marker_add "$m" delivered || true; fi
-      fi
+  # 判定、latch 與 dev-done 那一行在 lib/workers.sh 的 dk_dev_done_note（子代理模式的 dk-msg 也用它）。
+  if [ -n "${DK_WAVE:-}" ] && dk_dev_done_note "$now"; then
+    m="$dir/.blocked/wave-$DK_WAVE.devdone"
+    if ! grep -q '^delivered$' "$m" 2>/dev/null; then
+      if notify_leader "$(dk_leader_name)" "${DK_LEADER_PANE:-${DK_ROOT_PANE:-}}" \
+           "[DONE] from dk-watch: wave $DK_WAVE dev 全員完成（$DD_CNT 位：$DD_DEVS${DD_WAITING:+；待命 $DD_WAITING 不等}）→ dk-review-pack $DK_WAVE"; then
+        # 送的這幾秒內 dk-msg 可能重派了人、把標記刪了：不能用 >> 憑空造一個 delivered 出來
+        marker_add "$m" delivered || true; fi
     fi
   fi
 

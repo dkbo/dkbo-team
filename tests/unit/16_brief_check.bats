@@ -583,3 +583,19 @@ break_tier()    { sed -i 's#^| 1 | 實作 | backend | POST /login | M |#| 1 | �
   level_brief 大; sed -i 's/^- \[ \] POST.*$/'"$(grep '^- \[ \] AC1' "$t")"'/' "$b"
   run dk-brief-check; [ "$status" -eq 1 ]; [[ "$output" == *"FAIL 驗收標準 第 1 條"* ]]
 }
+
+# --- subworker AC3(d) ------------------------------------------------------------------
+@test "subworker: 子代理任務的 brief 有非 claude 的成員或審查欄 → 各印 WARN，仍 exit 0；多窗格任務不印" {
+  sed -i 's/^kind: claude/kind: codex/' "$DK_ROOT/roles/backend.md"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$output" = OK ] || { echo "$output"; false; }
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "${#lines[@]}" -eq 2 ] || { echo "$output"; false; }
+  [[ "${lines[0]}" == "WARN 波次表 1 backend: "*codex*"--kind claude"*"--workers panes"* ]]
+  [[ "${lines[1]}" == "WARN 波次表 2: 審查欄"*codex*"--kinds claude"* ]]
+}
+@test "subworker: 審查欄是預設時看專案的 DK_REVIEW_KINDS" {
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"; sed -i 's/kinds: claude codex/預設/' "$b"
+  run dk-brief-check; [ "$output" = OK ]
+  echo 'DK_REVIEW_KINDS="claude agy"' >> "$DK_ROOT/settings.env"
+  run dk-brief-check; [ "$status" -eq 0 ]; [ "$(grep -c '^WARN 波次表 [12]: 審查欄.*agy' <<< "$output")" -eq 2 ]
+}

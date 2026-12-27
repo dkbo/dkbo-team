@@ -516,3 +516,66 @@ blocked() { # 訊息片段… — exit 1、沒放行、沒記 level
   g1; [ "$status" -eq 0 ]; [[ "$output" == *"p1#2: 補了檢查方法"* ]]
   grep -Eq '^[^ ]+ level 中$' "$d/process.md"; grep -Eq '^[^ ]+ gate1 approved$' "$d/process.md"
 }
+
+# --- subworker：--workers 與凍結 ---------------------------------------------------------
+td() { echo "$DK_ROOT/tasks/$(date +%F)-${1:-login}"; }
+set_workers() { sed -i '/^DK_WORKERS=/d' "$DK_ROOT/settings.env"; echo "DK_WORKERS=\"$1\"" >> "$DK_ROOT/settings.env"; }
+
+@test "subworker AC1: 預設 panes；設定沒有這個鍵也是；凍結進 .task.env 並記 process" {
+  sed -i '/^DK_WORKERS=/d' "$DK_ROOT/settings.env"
+  DK_WORKERS=subagents run dk-task-new login x; [ "$status" -eq 0 ]; [ "$output" = "$(td)" ]
+  grep -qx 'DK_TASK_WORKERS="panes"' "$(td)/.task.env"; grep -Eq '^[^ ]+ workers panes$' "$(td)/process.md"
+}
+@test "subworker AC1/AC8: 設定是 subagents → 沒有 herdr 也開得了題，綁在 cc-<session>，之後改設定不影響" {
+  no_herdr; claude_host sess-a; set_workers subagents
+  run dk-task-new login x; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = "$(td)" ]; [ "$(cat "$DK_ROOT/.sessions/cc-sess-a")" = "$(basename "$(td)")" ]
+  grep -qx 'DK_TASK_WORKERS="subagents"' "$(td)/.task.env"; grep -Eq '^[^ ]+ workers subagents$' "$(td)/process.md"
+  grep -q '| x | task | planning |' "$DK_ROOT/tasks/INDEX.md"
+  set_workers panes; . "$DK_ROOT/lib/common.sh"; dk_subagents
+  dk-process "brief-review skipped: 測試"
+  run dk-task-new login --gate1; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -Eq '^[^ ]+ gate1 approved$' "$(td)/process.md"
+}
+@test "subworker AC1: 旗標蓋過設定；在 herdr 裡開子代理任務不叫 herdr、不起守望" {
+  claude_host; unset DK_NO_WATCH
+  run dk-task-new login x --workers subagents; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'DK_TASK_WORKERS="subagents"' "$(td)/.task.env"; [ ! -s "$HERDR_STUB_LOG" ] || { stub_calls; false; }
+  grep -qx 'DK_WATCH_PID=""' "$(td)/.task.env"; [ "$(cat "$DK_ROOT/.sessions/wB:p1")" = "$(basename "$(td)")" ]
+  export DK_NO_WATCH=1; set_workers subagents
+  run dk-task-new pay y --workers panes; [ "$status" -eq 0 ]; grep -qx 'DK_TASK_WORKERS="panes"' "$(td pay)/.task.env"
+}
+@test "subworker AC1: 值不合法（設定或旗標）→ exit 1、不留任務資料夾" {
+  claude_host
+  local a
+  for a in pane "" 'subagents x'; do
+    run dk-task-new login x --workers "$a"; [ "$status" -eq 1 ]; [[ "$output" == *"panes"*"subagents"* ]]; [ ! -e "$(td)" ]
+  done
+  run dk-task-new login x --workers; [ "$status" -eq 1 ]; [ ! -e "$(td)" ]
+  set_workers tabs; run dk-task-new login x; [ "$status" -eq 1 ]; [[ "$output" == *DK_WORKERS* ]]; [ ! -e "$(td)" ]
+}
+@test "subworker: --workers 不能跟 --gate1 一起用（模式開了就凍結）" {
+  dk-task-new login x >/dev/null
+  run dk-task-new login --gate1 --workers subagents; [ "$status" -eq 1 ]; [[ "$output" == *"--workers"* ]]
+}
+@test "subworker: 多窗格任務沒有 herdr 照舊擋下" {
+  no_herdr; claude_host
+  run dk-task-new login x; [ "$status" -eq 1 ]; [[ "$output" == "dk: not running inside herdr"* ]]; [ ! -e "$(td)" ]
+}
+@test "subworker AC2: 佇列任務固定多窗格：預設是 subagents 時印一行說明；明寫旗標 exit 1" {
+  claude_host; set_workers subagents; mkdir -p "$DK_ROOT/.sessions/queue/login"
+  run dk-task-new login x --workers subagents; [ "$status" -eq 1 ]; [[ "$output" == *"佇列"* ]]; [ ! -e "$(td)" ]
+  dk-task-new login x >"$PROJECT/out" 2>"$PROJECT/err"
+  [ "$(cat "$PROJECT/out")" = "$(td)" ]; [ "$(grep -c '佇列' "$PROJECT/err")" -eq 1 ]
+  grep -qx 'DK_TASK_WORKERS="panes"' "$(td)/.task.env"; grep -q '^agent rename wB:p1 leader-login$' "$HERDR_STUB_LOG"
+}
+@test "subworker AC3a: 不在 Claude Code、版本太舊或讀不到、沒有定義檔 → exit 1、說怎麼補、不留資料夾" {
+  no_herdr; claude_host
+  no() { [ "$status" -eq 1 ] || { echo "$output"; false; }; [[ "$output" == *"$1"* ]] || { echo "$output"; false; }; [ ! -e "$(td)" ]; [ ! -e "$DK_ROOT/.sessions/cc-sess-a" ]; }
+  CLAUDECODE="" run dk-task-new login x --workers subagents; no "Claude Code"
+  FAKE_CLAUDE_VERSION="2.1.291 (Claude Code)" run dk-task-new login x --workers subagents; no "2.1.292"
+  FAKE_CLAUDE_VERSION="" run dk-task-new login x --workers subagents; no "claude --version"
+  FAKE_CLAUDE_VERSION="2.1.292 (Claude Code)" run dk-task-new ok x --workers subagents; [ "$status" -eq 0 ]
+  rm "$DK_ROOT/.sessions/cc-sess-a" "$PROJECT/.claude/agents/dkbo-worker.md"
+  run dk-task-new login x --workers subagents; no ".dkbo/install.sh"; [[ "$output" == *"新 clone"* ]]
+}

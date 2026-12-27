@@ -2,14 +2,15 @@
 # dk-wave-close [--force] [-m "<commit msg>"] | dk-wave-close --agent <agent>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/workers.sh"
+dk_require_host
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+sub=0; if dk_subagents; then sub=1; fi   # 子代理沒有 pane 可關，只動名單
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
   a="${2:-}"; [ -n "$a" ] || dk_die "usage: dk-wave-close --agent <agent>"
   line=$(awk -v a="$a" '$1==a' "$dir/.panes" | tail -1); [ -n "$line" ] || dk_die "no live pane for $a"
   read -r _ pane _ _ tab _ <<< "$line"
-  herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+  [ "$sub" = 1 ] || herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
   mkdir -p "$dir/.blocked"   # 與 dk-msg redispatch、dk-spawn 同一把鎖：背景送達的 redispatch 可能同時改寫 .panes
   ( flock -w 5 9 || true
     grep -v "^$a " "$dir/.panes" > "$dir/.panes.tmp" || true; mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
@@ -19,6 +20,7 @@ if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewe
   rm -f "$dir/.blocked/wave-${DK_WAVE:-0}.devdone" "$dir/.blocked/wave-${DK_WAVE:-0}.${a#"$DK_SHORT"-}.done"
   dk_process "pane-close $a"
   if [ "${tab:-0}" -ge 1 ] 2>/dev/null; then dk_layout_even "$tab" || true; fi
+  [ "$sub" = 0 ] || dk_stop_old_note "$a" dk-wave-close
   echo "closed $a"; exit 0
 fi
 force=0; cmsg=""
@@ -105,6 +107,21 @@ if [ "$legacy" = 0 ]; then
         dk_process "unreported $p (owner $owner)"
       fi
     done <<< "$changed"
+  fi
+fi
+# 子代理的起始目錄是主樹，忘了 cd 就會寫進主樹、不在 worktree 的 diff 裡。只警告：也可能是領導或別的任務改的。
+# 放在閘之前印：檔寫錯地方，往往就是下面某道閘沒過的原因。
+main_drift=""; main_commits=""
+if [ "$sub" = 1 ] && [ -n "$n" ]; then
+  main_drift=$(dk_main_drift "$repo_rows" "$dir/.blocked/wave-$n.main")
+  if [ -n "$main_drift" ]; then
+    echo "dk-wave-close: 警告：開波之後主樹多出來或內容變了的檔（可能是子代理寫錯地方；是你自己或別的任務改的就不用管）："
+    printf '%s\n' "$main_drift" | sed 's/^/  /'
+  fi
+  main_commits=$(dk_main_commits "$repo_rows" "$dir/.blocked/wave-$n.main")
+  if [ -n "$main_commits" ]; then
+    echo "dk-wave-close: 警告：開波之後主樹有新 commit，動到這些檔（是你自己或別的任務合併的就不用管）："
+    printf '%s\n' "$main_commits" | sed 's/^/  /'
   fi
 fi
 if [ -n "$problems" ] && [ "$force" = 0 ]; then printf 'dk-wave-close: refused (use --force to close anyway):%b\n' "$problems"; exit 1; fi
@@ -201,7 +218,8 @@ while read -r agent pane _epoch _group tab _; do
     [ "$(awk '/^touched:/{t=1; n++; next} t && /^  - /{next} {t=0; n++} END{print n+0}' "$sf")" -le 20 ] \
       || echo "dk-wave-close: state too long: $sf"
   fi
-  herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1))
+  if [ "$sub" = 1 ] && [ "$force" = 1 ]; then dk_stop_old_note "$agent" dk-wave-close; fi
+  { [ "$sub" = 1 ] || herdr pane close "$pane" >/dev/null </dev/null; } && closed=$((closed+1))
   if [ -n "${tab:-}" ] && [[ " $tabs " != *" $tab "* ]]; then tabs="$tabs $tab"; fi
 done < "$dir/.panes"
 mkdir -p "$dir/.blocked"; ( flock -w 5 9 || true; : > "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
@@ -222,6 +240,9 @@ else
   dk_env_set DK_WAVE ""; dk_env_set DK_WAVE_STARTED ""
   rm -f "$dir/.blocked/wave-${n:-0}.timeout" "$dir/.blocked/wave-${n:-0}.devdone"
   for m in ${members:-}; do rm -f "$dir/.blocked/wave-${n:-0}.$m.done"; done   # 逐成員的交付 latch
+  rm -f "$dir/.blocked/wave-${n:-0}.main"
+  [ -z "$main_drift" ] || dk_process "main-drift $n: $(printf '%s' "$main_drift" | tr '\n' ' ')"
+  [ -z "$main_commits" ] || dk_process "main-commits $n: $(printf '%s' "$main_commits" | tr '\n' ' ')"
   dk_process "wave-close ${n:-?} tests $tests $closed agents closed"
   # 本波耗時。dk-resume 給的是「還在跑多久」，這一行留下「跑了多久」，dk-timeline 再從
   # process.md 的既有 token 把整張表算出來 —— 三支共用 lib/common.sh 的同一份換算。

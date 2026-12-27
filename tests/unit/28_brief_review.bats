@@ -513,3 +513,31 @@ level_line() { # 切片比範本多出來的內容（只准多、不准少）
   have_request; dk-brief-review --kinds claude >/dev/null
   run level_line; [ -z "$output" ]; refute_grep '流程級別' "$d/briefs/reviewer-p1.md"
 }
+
+# ── 子代理模式 ────────────────────────────────────────────────────────────────
+sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR_* 全 unset、在 Claude Code 裡
+  no_herdr; claude_host sess-a; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+}
+sub_plan() { sub_mode; echo '登入要擋空密碼' > "$d/request.md"; }
+@test "subworker AC7: 沒有 herdr 時開得了計畫審查；--recheck 在名單上印續傳訊、不在就派替補" {
+  sub_plan; run dk-brief-review --kinds "claude claude"; [ "$status" -eq 0 ]; [ "$(grep -c '^subagent_type: ' <<< "$output")" -eq 2 ]
+  grep -q ' brief-review spawned login-reviewer-p1(claude) login-reviewer-p2(claude)$' "$d/process.md"; grep -q ' brief-review round 1 p1 p2$' "$d/process.md"
+  dk-process "agent-id login-reviewer-p1 a1"; printf '## 結論\n要改 1 處\n' | tee "$d/state/reviewer-p1.report.md" > "$d/state/reviewer-p2.report.md"
+  dk-process "brief-review verdict p1: 要改 1 處 / p2: 要改 1 處"; dk-wave-close --agent login-reviewer-p2 2>/dev/null
+  run dk-brief-review --recheck; [ "$status" -eq 0 ]
+  [[ "$output" == *"to: a1"* ]]; [[ "$output" == *"[TASK] from leader-login: 第 2 輪複看，見 briefs/reviewer-p1.r2.md"* ]]
+  [[ "$output" == *"description: login-reviewer-p3"* ]]; grep -q ' brief-review round 2 p1 p3$' "$d/process.md"
+  grep -q "$d/state/reviewer-p3.r2.report.md" "$d/briefs/reviewer-p3.dispatch.md"; [ -z "$(stub_calls)" ]
+}
+@test "subworker AC3(c): 計畫審查的名單含非 claude → exit 1、一位都不派；--recheck 的 --kinds 也是" {
+  sub_plan; run dk-brief-review --kinds "claude codex"; [ "$status" -eq 1 ]; [[ "$output" == *"--kinds claude"* ]]
+  echo 'DK_REVIEW_KINDS="codex"' >> "$DK_ROOT/settings.env"; run dk-brief-review; [ "$status" -eq 1 ]
+  [ ! -s "$d/.panes" ]; refute_grep 'spawn' "$d/process.md"; [ ! -e "$d/briefs/brief.r1.md" ]
+  dk-brief-review --kinds claude >/dev/null 2>&1; dk-process "brief-review verdict p1: 要改 1 處"
+  run dk-brief-review --recheck --kinds codex; [ "$status" -eq 1 ]; [[ "$output" == *"--kinds claude"* ]]; refute_grep 'round 2' "$d/process.md"; refute_grep TASK "$d/messages.log"
+}
+@test "subworker fix2: 子代理模式一位都沒派出時不說 check herdr" {
+  sub_plan; sed -i 's/^  L: .*/  L: bogus\/medium/' "$DK_ROOT/roles/reviewer.md"
+  run dk-brief-review --kinds claude; [ "$status" -eq 1 ]; [[ "$output" == *"no reviewer spawned"* ]]; [[ "$output" != *"check herdr"* ]]
+}

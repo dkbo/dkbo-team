@@ -45,7 +45,7 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
 
 ## Quick start
 
-Prerequisites: herdr ≥ 0.9.0 and a shell inside one of its panes (`echo $HERDR_ENV` prints `1`; the version is enforced by every dk-* command and by `install.sh` — older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test), git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo.
+Prerequisites: herdr ≥ 0.9.0 and a shell inside one of its panes (`echo $HERDR_ENV` prints `1`; the version is enforced by every dk-* command and by `install.sh` — older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test), git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo. If you only use subagent mode, herdr is not required: drop the first line of the snippet below (see "Dispatch mode").
 
 Paste this into a Claude Code session running inside herdr at the project root:
 
@@ -60,6 +60,44 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 ```
 
 Then run `/dkbo-init`. It detects installed AI CLIs, lets you pick the leader kind (`DK_LEADER_KIND`) and the workers' primary model plus second/third-opinion kinds, writes `settings.env`, wires the entry files, pre-fills `PROJECT.md`, and scans your existing CLAUDE.md / AGENTS.md for rules that conflict with dkbo's. Manual install and upgrade steps are in [.dkbo/README.md](.dkbo/README.md).
+
+## Dispatch mode: panes or subagents
+
+The leader can dispatch workers in two ways, fixed once a task is opened. The process is the same (brief, gates, review, the four wave-close gates, close-out).
+
+- **panes** (default): each worker gets its own herdr pane.
+- **subagents**: the leader dispatches workers and reviewers with Claude Code's Agent tool. herdr is not needed at all.
+
+How to choose: `DK_WORKERS="panes"` or `"subagents"` in `settings.env` is the project default (no key means `panes`); a flag overrides it for one task.
+
+```bash
+.dkbo/bin/dk-task-new pay "Payments" --workers subagents   # this task uses subagents
+.dkbo/bin/dk-task-new pay "Payments" --workers panes       # this task uses panes
+```
+
+| Topic | panes | subagents |
+|---|---|---|
+| herdr | required | not needed |
+| AI CLI | `claude`, `codex`, `agy` | `claude` only |
+| Where workers run | their own panes, screens visible | background subagents inside the leader's session |
+| Handoff | a task tab with an execution leader | the same session carries on |
+| Worker messages | directly to each other | to the leader only, which relays |
+| Waking the leader | once when every dev is done | once per finished worker |
+| Watcher | notifies on timeout, approval stall, quota | none |
+| New session | `dk-resume` and carry on | workers must be re-dispatched |
+
+Limits of subagent mode:
+- Claude only, Claude Code 2.1.292 or newer. A role whose kind is not claude is refused.
+- The folder must be trusted, otherwise the guard does not run, and a subagent can then run commands that only you or the leader may run (push, authorization, close-out).
+- There is no watcher: no automatic notice for a timeout, an approval stall or exhausted quota, no automatic breaker, and no automatic switch kind.
+- Workers cannot message each other directly.
+- After a new session or `/clear`, run `dk-resume <name>`, then re-dispatch with `--resume`.
+- Every finished worker wakes the leader.
+- The auto queue, the BOSS layer and chores always use panes.
+- Model records hold the requested value; `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_EFFORT_LEVEL` override it.
+- Without herdr there is no progress restore after `/clear` and no reminder that the conversation is too long.
+
+Details, dispatch steps and the verified versions are in [.dkbo/SUBAGENTS.md](.dkbo/SUBAGENTS.md) (in Chinese).
 
 ## Roles and kinds
 
@@ -140,12 +178,12 @@ Optional, Claude Code cloud sessions only for now: one cloud session coordinates
 
 ## Commands
 
-All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use `dk-msg` and nothing else.
+All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls herdr). Only the leader uses them; workers use `dk-msg` and nothing else.
 
 | Command | What it does |
 |---|---|
 | `dk-whoami` | Is this pane the leader or a worker |
-| `dk-task-new` / `dk-brief-check` | Create the task directory only (no worktree — `/dkbo-run` materializes it at handoff); mechanical brief check, including an ownership-overlap comparison against running and planned tasks (WARN/INFO only, never blocks; hotspots come from `DK_HOTSPOTS`) |
+| `dk-task-new` / `dk-brief-check` | Create the task directory only (no worktree — `/dkbo-run` materializes it at handoff); `--workers panes\|subagents` picks the dispatch mode; mechanical brief check, including an ownership-overlap comparison against running and planned tasks (WARN/INFO only, never blocks; hotspots come from `DK_HOTSPOTS`) |
 | `dk-brief-review` | Before work starts, dispatch 1 to 3 reviewers to review the brief and the raw request (an AI gate, the second one before gate 1); `--recheck` asks the same batch to look again |
 | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
@@ -167,7 +205,7 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
 | `dk-verify` | Live check of dkbo: `setup`, `start "<your words>"`, `wait`, `check`, `clean` (see `/dkbo-verify`) |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
 | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side; the task watcher also refreshes the tab title on each pass |
-| `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane; print the version |
+| `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane (a subagent task opens no tab; the same session carries on); print the version |
 | `dk-title` | `dk-title [<short>]` shows the task's tab and session titles and whether the tab was renamed by hand; `set [<short>] "<name>"` renames the task and updates the tab at once; `auto [<short>]` goes back to the automatic name |
 
 ## Layout of the repo
@@ -177,9 +215,10 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
   skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), verify (live check), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+  SUBAGENTS.md        subagent mode (dispatch without herdr)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE, DK_WORKERS
   settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
@@ -214,6 +253,7 @@ CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on
 ## Documents
 
 - [.dkbo/README.md](.dkbo/README.md): install, verify, daily use, upgrade, troubleshooting (Traditional Chinese)
+- [.dkbo/SUBAGENTS.md](.dkbo/SUBAGENTS.md): subagent mode (Chinese)
 - [.dkbo/CLOUD.md](.dkbo/CLOUD.md): the optional Claude cloud coordinator (Chinese)
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
 - Design documents are not version-controlled (`docs/` is gitignored): settled conclusions go into `.dkbo/decisions.md`, and work still to be done becomes a task's `plan.md`.

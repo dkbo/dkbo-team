@@ -179,3 +179,27 @@ code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN 
   open_wave 1; code 1; dk-tier 1 --raise heavy "第一次動結帳" >/dev/null
   run dk-review; [[ "$output" == *"login-reviewer-b(claude)" ]]; grep -q ' tier 1 heavy lines 1 .*第一次動結帳' "$d/process.md"
 }
+
+# ── 子代理模式 ────────────────────────────────────────────────────────────────
+sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR_* 全 unset、在 Claude Code 裡
+  no_herdr; claude_host sess-a; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+}
+@test "subworker AC7: 沒有 herdr 時打包、照等級派、分工、補派、整枝評議都走得完" {
+  sub_mode; dk-wave-open 1 >/dev/null; code 131; run dk-review-pack 1; [ "$status" -eq 0 ]
+  run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"review 1: login-reviewer-a(claude)"* ]]; [[ "$output" == *"subagent_type: dkbo-worker"* ]]; [[ "$output" == *"等級 medium"* ]]
+  grep -q ' review 1 spawned login-reviewer-a(claude)$' "$d/process.md"; grep -Eq '^login-reviewer-a subagent [0-9]+ review 0 0$' "$d/.panes"
+  grep -q "$d/briefs/reviewer-a.md" "$d/briefs/reviewer-a.dispatch.md"; grep -q "DK_ISOLATED='1'" "$d/briefs/reviewer-a.dispatch.md"
+  mkdir -p "$WORKTREE_PATH/src/auth"; echo 'x = 1' > "$WORKTREE_PATH/src/auth/login.ts"; dk-wave-close --agent login-reviewer-a 2>/dev/null
+  run dk-review --kinds "claude claude"; [ "$status" -eq 0 ]; [[ "$output" == *"login-reviewer-a(claude) login-reviewer-b(claude) login-reviewer-c(claude)"* ]]
+  [ "$(grep -c '^subagent_type: ' <<< "$output")" -eq 2 ]; grep -q '你的分工' "$d/briefs/reviewer-b.md"; grep -q '你的分工' "$d/briefs/reviewer-c.md"
+  dk-review-pack --task >/dev/null; run dk-review --task; [ "$status" -eq 0 ]; grep -q ' review task spawned ' "$d/process.md"; [[ "$output" == *"effort: high"* ]]
+  [ -z "$(stub_calls)" ]
+}
+@test "subworker AC3(c): 名單（設定、審查欄、--kinds）含非 claude → exit 1、一位都不派、指 --kinds claude" {
+  sub_mode; open_wave 1; none() { [ "$status" -eq 1 ]; [[ "$output" == *"--kinds claude"* ]]; [[ "$output" == *codex* ]]; [ ! -s "$d/.panes" ]; refute_grep ' spawned \| spawn ' "$d/process.md"; }
+  run dk-review --kinds "claude codex"; none
+  echo 'DK_REVIEW_KINDS="claude codex"' >> "$DK_ROOT/settings.env"; run dk-review; none
+  echo 'DK_REVIEW_KINDS="claude"' >> "$DK_ROOT/settings.env"; sed -i 's/^\(| 1 | 實作 | backend .*\)| 預設 |$/\1| kinds: codex |/' "$d/brief.md"; run dk-review; none
+  run dk-review --kinds claude; [ "$status" -eq 0 ]
+}
