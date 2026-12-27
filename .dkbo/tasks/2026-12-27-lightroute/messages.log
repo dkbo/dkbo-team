@@ -4,3 +4,5 @@
 2026-12-27T13:58 leader-lightroute -> lightroute-reviewer-p2 [TASK] 第 2 輪複看，見 briefs/reviewer-p2.r2.md
 2026-12-27T13:59 lightroute-reviewer-p1 -> leader-lightroute [DONE] brief-review r2: 要改 1 處，見 report
 2026-12-27T13:59 lightroute-reviewer-p2 -> leader-lightroute [DONE] brief-review r2: 可以開工，見 report
+2026-12-27T14:55 lightroute-backend-subs -> leader-lightroute [DONE] AC9–AC11 與 SUBAGENTS.md 完成，相關測試綠。兩件沒驗到：shellcheck（這台沒裝）、AC11 用 Agent 工具的實測（要領導做），見 report 的疑慮
+2026-12-27T14:56 leader-lightroute -> lightroute-backend-subs [TASK] AC11 已由領導實測通過，把結果寫進 SUBAGENTS.md（細節在續傳訊）

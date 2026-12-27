@@ -1,6 +1,6 @@
-status: working
+status: done
 wave: 1
-current: 實作與文件已寫，跑完成條件的測試
+current: AC9–AC11 與 SUBAGENTS.md 完成
 touched:
   - .dkbo/bin/dk-review
   - .dkbo/bin/dk-brief-review
@@ -17,9 +17,8 @@ touched:
   - tests/unit/28_brief_review.bats
   - tests/unit/14_install.bats
   - tests/unit/25_docs_subworker.bats
-todo:
-  - AC9 dk-review／dk-brief-review 的 --model/--effort
-  - AC10 超時提醒
-  - AC11 停下標記 hook
-  - SUBAGENTS.md
+todo: []
 report: state/backend-subs.report.md
+notes: |
+  AC11 的 Agent 工具實測要領導做，測完改 SUBAGENTS.md「已結束的判準」最後一條「尚未實測」。
+  這台沒有 shellcheck，零警告沒驗到。

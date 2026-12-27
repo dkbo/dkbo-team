@@ -1,6 +1,6 @@
 status: working
 wave: 1
-current: 實作完成、61 全綠；跑完成條件列的其他測試檔
+current: 61、06 綠；等 09、11、24、37、04、25_docs 跑完，再寫報告
 touched: []
 todo:
   - 61_light.bats 先紅

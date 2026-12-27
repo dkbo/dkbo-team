@@ -13,7 +13,15 @@ not ok 19 AC10 dk_overdue_line：剛好到上限不印、過了才印；0、空�
 AC9 的測試是實作之後補取紅：`git archive d918d56` 解到暫存目錄，放進新測試，跑 `tests/run.sh tests/unit/20_review.bats tests/unit/28_brief_review.bats`
 not ok 28 lightroute AC9: --model／--effort 傳到派工，model 行是指定值；兩種模式都一樣（dk: unknown flag --model）
 ### 綠
-@@GREEN@@
+`tests/run.sh tests/unit/{62_subagents_gap,08_wave_close,25_docs_subworker,59_workers_e2e,24_portability}.bats`
+1..96，96 條 ok（62 是 19 條；其中掃新 hook 的 shellcheck 那一段 skip）
+`tests/run.sh tests/unit/{20_review,28_brief_review,14_install}.bats`
+1..133，132 條 ok；紅的 1 條在 14_install（見下），改好後單跑 14_install：1..30，30 條 ok
+`tests/run.sh tests/unit/37_shellcheck.bats`
+沒有紅，但要 shellcheck 的 3 條 skip（這台沒裝）
+另外跑了會用到共用函式庫的 `{07_spawn,06_msg,01_common,10_resume}`：1..218，217 條 ok；紅的 1 條是 07_spawn 的「--model 只換模型」，那時 misc 正在改角色檔與這條測試，之後重跑 07_spawn 72 條全 ok
+14_install 那條紅的根因：測試把定義檔的所有 command 抓出來串著跑，以前只有 guard 一條，多了新 hook 之後 exit code 變成最後一條的。改成只取 dk-guard 那條，斷言沒放寬
+整套沒跑（照全域約束）
 ## 自我審查
 - 官方文件寫明 `background_tasks`、`session_crons` 是整個 session 的，不是那位子代理的。所以只忽略 type 是 `subagent` 的，其他任何一項都不留標記。代價：領導自己開著背景指令時，會照舊被要求先停人。
 - 「已交件」比 AC 字面多要求一件：領導最後一次傳話（含 DECISION、ANSWER）之後他回過 `[DONE]`／`[FIXED]`。只看 `.redispatch` 快照會漏掉 `[DECISION]`。
