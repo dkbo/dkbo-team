@@ -1,0 +1,11 @@
+2026-12-27T01:20 subworkers-backend-dispatch -> leader-subworkers [DONE] 60 全綠，請裁定 23_leader_kind 鍵數
+2026-12-27T01:36 subworkers-backend-task -> leader-subworkers [DONE] 59 全綠
+2026-12-27T01:42 subworkers-reviewer-a -> leader-subworkers [DONE] review 波 1: Important 2 條，見 report
+2026-12-27T01:42 subworkers-reviewer-b -> leader-subworkers [DONE] review 波 1: Important 2 條，見 report
+2026-12-27T01:42 leader-subworkers -> subworkers-backend-dispatch [BUG] 波 1 審查 3 條 Important
+2026-12-27T01:55 subworkers-backend-dispatch -> leader-subworkers [FIXED] 三條
+2026-12-27T01:58 subworkers-reviewer-b -> leader-subworkers [DONE] review 波 1 複看: Important 1 條
+2026-12-27T01:58 leader-subworkers -> subworkers-backend-dispatch [BUG] 結波閘漏比 .spawn
+2026-12-27T02:00 subworkers-reviewer-a -> leader-subworkers [DONE] review 波 1 複看: Important 0 條
+2026-12-27T02:03 subworkers-backend-dispatch -> leader-subworkers [FIXED] 結波閘也比 .spawn
+2026-12-27T02:04 subworkers-reviewer-b -> leader-subworkers [DONE] review 波 1 複看 2: Important 0 條

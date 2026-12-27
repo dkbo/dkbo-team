@@ -1,0 +1,57 @@
+2026-12-27T00:34 task-new subworkers
+2026-12-27T00:35 ruling: 本台不起 herdr，dk-task-new、dk-leader、dk-spawn、dk-msg、dk-wave-close 改手動，用 Agent 工具派一般子代理，紀錄手寫 — 總管交辦的比較條件 — 少了守望與機械閘，由領導手動核對
+2026-12-27T00:35 ruling: 所有子代理一律 opus（使用者指定「都 Opus」），effort 照檔位（L medium、M high）— 角色檔 M 檔的 sonnet 不採用 — 成本比預設高
+2026-12-27T00:35 ruling: 任務層級的選擇凍結在 .task.env、佇列固定用窗格、雜務不支援子代理 — 最保守、不碰 BOSS／佇列 — 想在這些地方用子代理要另開任務
+2026-12-27T00:35 spawn subworkers-reviewer-p1 (claude L) isolated
+2026-12-27T00:35 model - subworkers-reviewer-p1 review claude L opus/medium
+2026-12-27T00:35 spawn subworkers-reviewer-p2 (claude L) isolated
+2026-12-27T00:35 model - subworkers-reviewer-p2 review claude L opus/medium
+2026-12-27T00:35 brief-review spawned subworkers-reviewer-p1(claude) subworkers-reviewer-p2(claude)
+2026-12-27T00:35 brief-review round 1 p1 p2
+2026-12-27T00:38 brief-review verdict p1: 要改 3 處 / p2: 要改 5 處
+2026-12-27T00:38 ruling: 計畫審查 8 處必改全部採納（種子檔、session id 不進版控、dev-done 判準、kind 警告不擋 brief、交棒行沿用行首、install.sh 缺 herdr 只警告） — 都查證成立 — install.sh 放寬後，沒裝 herdr 又用預設窗格的人要到開任務才被擋
+2026-12-27T00:38 brief-review round 2 p1 p2
+2026-12-27T00:39 brief-review verdict p1: 可以開工 / p2: 可以開工
+2026-12-27T00:39 level 大
+2026-12-27T00:39 gate1 approved
+2026-12-27T00:39 finish wait
+2026-12-27T00:39 ruling: 關卡①不停下等人 — 總管交辦寫明由使用者授權涵蓋，已讀總管對話核對原話 — 方向不合使用者意時結案後才看得到
+2026-12-27T00:39 materialize repos main（手動，沒有 tab）
+2026-12-27T00:39 wave-open 1 repo main base 04a619a
+2026-12-27T00:39 wave-open 1 base 04a619a members backend-task(L) backend-dispatch(L)
+2026-12-27T00:39 spawn subworkers-backend-task (claude L)
+2026-12-27T00:39 model 1 subworkers-backend-task dev claude L opus/medium
+2026-12-27T00:39 spawn subworkers-backend-dispatch (claude L)
+2026-12-27T00:39 model 1 subworkers-backend-dispatch dev claude L opus/medium
+2026-12-27T00:40 wave-refresh 1 members backend-task(L) backend-dispatch(L)
+2026-12-27T01:20 ruling: 准許 23_leader_kind.bats 的鍵數 20 改 21，由 backend-task 改 — 新增 DK_WORKERS 必然結果、斷言意思不變 — 無
+2026-12-27T01:20 wave-refresh 1 members backend-task(L) backend-dispatch(L)
+2026-12-27T01:36 dev-done wave 1
+2026-12-27T01:36 tier 1 heavy: 碰到危險類別
+2026-12-27T01:36 spawn subworkers-reviewer-a (claude L) isolated
+2026-12-27T01:36 model 1 subworkers-reviewer-a review claude L opus/medium
+2026-12-27T01:36 spawn subworkers-reviewer-b (claude L) isolated
+2026-12-27T01:36 model 1 subworkers-reviewer-b review claude L opus/medium
+2026-12-27T01:36 review 1 spawned subworkers-reviewer-a(claude) subworkers-reviewer-b(claude)
+2026-12-27T01:42 review 1 verdict a: 需先修 2 Important, 4 Minor
+2026-12-27T01:42 review 1 verdict b: 需先修 2 Important, 6 Minor
+2026-12-27T01:42 ruling: 波 1 三條 Important 全採納（整波結波沒提醒停掉舊子代理會冒充下一波；dk-msg 給 reviewer 錯的重派指示，a b 都提；worktree:false 角色拿到錯的工作目錄） — 都有實測重現 — 否則會認錯交件、蓋掉報告、改錯目錄
+2026-12-27T01:42 ruling: 結波閘多擋兩種：指派後沒再交件、第二欄還是 sub:-（--force 可略過） — 不另做每次派工的記號，改動最小 — 舊子代理若真的沒停仍可能寫檔，寫進限制
+2026-12-27T01:42 minor 1: dk-resume 沒登記的成員 stderr 漏 No such file
+2026-12-27T01:42 minor 1: 子代理模式沒派成時訊息仍叫人 check herdr（review.sh、dk-brief-review）
+2026-12-27T01:42 minor 1: hooks/dk-session 在 herdr 內 /clear 或對話太長仍呼叫 herdr
+2026-12-27T01:42 minor 1: 員工忘了 --as 寄給別的員工會被當成領導送的
+2026-12-27T01:42 minor 1: 員工忘了 --as 跑 --ack 會記成領導的 ACK
+2026-12-27T01:42 minor 1: dev 送 [FIXED] 時 state 還是 working 沒提示，漏記 dev-done
+2026-12-27T01:42 minor 1: dk-leader --run 安裝中再跑一次會誤報上次中斷並教人刪 worktree
+2026-12-27T01:42 minor 1: dk-leader 先寫 DK_WORKTREE 後寫 DK_BASE，斷在中間會誤判已交棒
+2026-12-27T01:42 rework 1 backend-dispatch important
+2026-12-27T01:55 dev-done wave 1
+2026-12-27T01:55 review 1 spawned subworkers-reviewer-a(claude) subworkers-reviewer-b(claude) 複看
+2026-12-27T01:58 review 1 verdict b: 複看，原 3 條修好，新增 1 Important（結波閘漏比 .spawn），2 Minor
+2026-12-27T01:58 ruling: 採納 R1，結波閘也比 .blocked/<agent>.spawn — 與已裁定的「指派後沒再交件」同一件事 — 否則半成品會進 commit
+2026-12-27T01:58 minor 1: 沒登記的審查員不擋結波，上一波同名審查員可能蓋掉下一波報告（寫進限制）
+2026-12-27T01:58 rework 1 backend-dispatch important
+2026-12-27T02:00 review 1 verdict a: 複看可以結波，Important 0
+2026-12-27T02:03 dev-done wave 1
+2026-12-27T02:04 review 1 verdict b: 複看 2 可以結波，Important 0
