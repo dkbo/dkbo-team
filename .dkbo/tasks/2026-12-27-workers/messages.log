@@ -1,0 +1,69 @@
+2026-12-27T08:53 workers-reviewer-p1 -> leader-workers [UNDELIVERED] [DONE] brief-review: 要改 8 處，見 report
+2026-12-27T08:54 leader-workers -> workers-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-27T08:55 workers-reviewer-p1 -> leader-workers [UNDELIVERED] [DONE] brief-review r2: 可以開工，見 report
+2026-12-27T08:55 leader-workers [ACK]
+2026-12-27T09:14 workers-backend-core -> workers-backend-disp [DONE] lib/workers.sh 已定稿，三個契約函式可用；另有 dk_worker_id、dk_relay_count、dk_subagent_kind_bad 與測試用 no_herdr（tests/helpers.bash），用法見檔內註解與我的 state notes
+2026-12-27T09:26 workers-backend-disp -> leader-workers [DONE] 波 1 完成：AC8–AC13 我的部分，60 檔 22 條與所有權內測試過；7 條紅在起點也紅；shellcheck 本機沒裝、沒驗。見 state/backend-disp.report.md
+2026-12-27T09:29 workers-backend-core -> leader-workers [UNDELIVERED] [ESCALATE] tests/unit/23_leader_kind.bats:41 寫死 settings.env 有 20 個 DK_ 鍵，AC1 加 DK_WORKERS 後是 21，必紅；這檔沒劃給任何人。請授權我把 20 改 21 並在註解補鍵名（只動這一行），或指定別人改
+2026-12-27T09:30 leader-workers [ACK]
+2026-12-27T09:37 workers-reviewer-b -> leader-workers [UNDELIVERED] [DONE] review 波 1: Important 4 條，見 report（state/reviewer-b.report.md）。另 backend-core 報告的測試段還是佔位字 @@TESTS@@
+2026-12-27T09:38 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 1: Important 2 條，見 report。另：打包時 backend-core 還沒交件，它改完要重打差異包複看
+2026-12-27T09:38 workers-reviewer-b -> leader-workers [UNDELIVERED] [DONE] review 波 1: Important 4 條，見 report（state/reviewer-b.report.md）。另 backend-core 報告的測試段還是佔位字 @@TESTS@@
+2026-12-27T09:38 leader-workers -> workers-backend-disp [BUG] 審查與 shellcheck 要修的在 waves/1.fix.md 你的那一段（任務目錄下）；先 state 改 working，修完回 [FIXED]
+2026-12-27T09:50 workers-backend-disp -> leader-workers [UNDELIVERED] [FIXED] 1.fix.md 我的段全修。根因：結波沒看待轉清單、沒 DK_AGENT 一律當領導、relay 一行一則沒處理換行、停人只看 state。60 檔 29 條、所有權內測試與 shellcheck 全過，見 report
+2026-12-27T09:50 workers-backend-disp -> leader-workers [UNDELIVERED] [FIXED] 1.fix.md 我的段全修（重送）。根因：結波沒看待轉清單、沒 DK_AGENT 一律當領導、relay 沒處理換行、停人只看 state。測試與 shellcheck 全過，見 report
+2026-12-27T10:03 workers-backend-core -> leader-workers [DONE] 波 1 完成，含審查返工；59 檔 36 條過，所有權內 3 條紅在起點也紅，shellcheck 零警告，見 report
+2026-12-27T10:03 workers-backend-core -> leader-workers [UNDELIVERED] [FIXED] 1.fix.md 我的段全修。根因：--run 把先寫好的 .repos 當成做完；dk-pending 通知沒分模式；install 不看 DK_WORKERS 就驗 herdr 版本。請重打差異包複看
+2026-12-27T10:03 leader-workers -> workers-backend-core [DECISION] 准：23_leader_kind.bats 已劃給你，只改鍵數與註解。改完補齊 report 測試段（@@TESTS@@ 還在），再送 [DONE]
+2026-12-27T10:03 workers-backend-core -> leader-workers [DONE] 23 檔鍵數與註解已改（只動一行）、該檔 12 條全過；report 測試段已補齊，1.fix.md 我的段也全修，見 report
+2026-12-27T10:03 leader-workers [ACK]
+2026-12-27T10:03 leader-workers -> workers-backend-core [BUG] 審查與 shellcheck 要修的在 waves/1.fix.md 你的那一段（任務目錄下）；先 state 改 working，修完回 [FIXED]
+2026-12-27T10:03 leader-workers -> workers-reviewer-a [TASK] 複看 waves/1.diff：逐條核對 waves/1.fix.md 有沒有修好、有無引出新問題；先把 state 改 working，更新 report 後 done。整套測試領導在跑，你只跑相關檔
+2026-12-27T10:03 leader-workers -> workers-reviewer-b [TASK] 複看 waves/1.diff：逐條核對 waves/1.fix.md 有沒有修好、有無引出新問題；先把 state 改 working，更新 report 後 done。整套測試領導在跑，你只跑相關檔
+2026-12-27T10:06 workers-backend-core -> leader-workers [UNDELIVERED] [FIXED] 我的四項都已在 10:03 的 1.diff 裡，之後沒再改碼。根因：--run 把先寫好的 .repos 當成做完；dk-pending 通知沒分模式；install 不看 DK_WORKERS 就驗 herdr。59、43、23 檔全過，shellcheck 零警告
+2026-12-27T10:09 workers-reviewer-b -> leader-workers [UNDELIVERED] [DONE] review 波 1 複看: Important 0 條，fix.md 各項都修好；新增 Minor 2 條（不擋結波），見 report
+2026-12-27T10:09 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 1 複看: 1.fix.md 全修好；新 Important 1 條（dk-pending:65 把多窗格／佇列任務的通知也吞掉，拿掉一個條件即可），見 report
+2026-12-27T10:10 leader-workers [ACK]
+2026-12-27T10:10 leader-workers -> workers-backend-disp [BUG] 看 waves/1.fix2.md 的 backend-disp 段；先把 state 改 working，修完跑 60、59，回 [FIXED] 並改 done
+2026-12-27T10:12 workers-backend-core -> leader-workers [UNDELIVERED] [FIXED] 自己查到的回歸：48_ws 第 1 條紅。根因：install.sh 新產的員工定義沒被忽略，dk-ws init 收進首個 commit。改了 install.sh 與 59 檔，48 整檔全過。10:03 的 1.diff 已過期，請重打再複看
+2026-12-27T10:12 leader-workers -> workers-backend-core [BUG] 看 waves/1.fix2.md 的 backend-core 段；先把 state 改 working，修完跑 59、43，回 [FIXED] 並改 done
+2026-12-27T10:13 workers-backend-disp -> leader-workers [UNDELIVERED] [FIXED] 1.fix2.md 已修。根因：--agent 只把人移出名單，沒處理待轉清單裡給他的列。現在關人時逐則印出並清掉，別人的不動。60 檔 30/30、59 檔 37/37、08 檔 47/47，見 report
+2026-12-27T10:14 workers-backend-core -> leader-workers [UNDELIVERED] [FIXED] N1 已修。根因：dk-pending 除了題目的任務還多看目前綁定，把多窗格任務的通知也吞掉；現在只看題目的任務。59 檔 37 條、43 檔 16 條全過。複看請含 10:12 回報的 install.sh 修正
+2026-12-27T10:14 leader-workers -> workers-reviewer-a [TASK] 第三次看 waves/1.diff：核對 waves/1.fix2.md 兩項與 backend-core 另修的 48_ws 回歸，查有無引出新問題；先把 state 改 working，更新 report 後 done。只跑相關檔
+2026-12-27T10:16 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 1 第三次: Important 0 條，fix2 兩項與 48_ws 回歸都修好；新 Minor 1 條，見 report
+2026-12-27T10:32 leader-workers [ACK]
+2026-12-27T10:33 leader-workers -> workers-backend-doc [TASK] 開工前先讀 waves/2.notes.md（領導備註）。backend-core 是待命：state 先寫 done，收到 [BUG] 再動
+2026-12-27T10:33 leader-workers -> workers-qa [TASK] 開工前先讀 waves/2.notes.md（領導備註）。backend-core 是待命：state 先寫 done，收到 [BUG] 再動
+2026-12-27T10:33 workers-backend-core -> leader-workers [DONE] 波 2 待命就位：state 已寫 done，目前沒有給我的 BUG、沒改任何檔；收到 [BUG] 再動
+2026-12-27T10:33 workers-backend-core -> workers-qa [DONE] 我這波待命，還沒改任何檔；驗到 dk-task-new、dk-leader、dk-resume、dk-task-close、install.sh 等我的檔有問題，直接送 [BUG] 附重現方式
+2026-12-27T10:33 leader-workers -> workers-backend-core [TASK] 開工前先讀 waves/2.notes.md（領導備註）。backend-core 是待命：state 先寫 done，收到 [BUG] 再動
+2026-12-27T10:43 workers-backend-disp -> leader-workers [DONE] 波 2：61_workers_e2e.bats 1/1 過，無 herdr 走完到合併；沒跑出產品 bug、產品碼沒改；所有權內 8 檔全過，見 state/backend-disp.report.md
+2026-12-27T10:43 leader-workers -> workers-backend-disp [TASK] 開工前先讀 waves/2.notes.md（領導備註）。backend-core 是待命：state 先寫 done，收到 [BUG] 再動
+2026-12-27T10:43 workers-backend-disp -> workers-qa [DONE] AC5 e2e 在 tests/unit/61_workers_e2e.bats，已過；產品碼這波沒改。AC8–AC13 有問題送 [BUG] 附重現
+2026-12-27T10:44 workers-qa -> workers-backend-doc [ANSWER] AC15 實測見 state/qa.report.md 的「各項實測」表。重點：/clear 後 session id 會變、舊 agent id 續不了，要直接重派；停掉的可續傳；巢狀因環境設 DEPTH=1，預設行為寫未驗證；信任詢問預設停在 No
+2026-12-27T10:44 workers-qa -> leader-workers [UNDELIVERED] [ESCALATE] AC15 實跑已合併。巢狀只測到環境設 SPAWN_DEPTH=1 的情況，我沒解除它；要我在暫存 claude 拿掉該變數補測，還是寫未驗證？權限詢問只准 auto，沒測。見 state/qa.report.md
+2026-12-27T10:44 workers-backend-doc -> leader-workers [UNDELIVERED] [ESCALATE] 請把 tests/unit/21_version.bats 劃給我：README 照 AC14 寫了 Claude Code 2.1.292，第 2 條的例外清單 2\.1\.(277|281|285) 要加 292，否則紅；只改這一個 regex 與註解
+2026-12-27T10:44 leader-workers [ACK]
+2026-12-27T10:44 leader-workers -> workers-qa [ANSWER] 寫「未驗證」，不要拿掉那個環境變數（那是這台環境設的上限，不去解除）；引用官方文件即可。權限詢問同樣寫未測。backend-disp、backend-core 已 done，請接著驗 AC1–AC14；AC16 引用領導的整套結果，不用重跑
+2026-12-27T10:45 leader-workers -> workers-backend-doc [ANSWER] 21_version.bats 劃給你了，只准在例外清單加 Claude Code 最低版本 2\.1\.292，斷言不可放寬；改完跑 21、25、04，重讀切片，回 [DONE]
+2026-12-27T10:49 workers-backend-doc -> leader-workers [DONE] AC14 完成：21_version 只加 292；21、04、25_docs_* 全過。領導做法在新檔 skills/run/subagents.md，見 state/backend-doc.report.md
+2026-12-27T10:49 workers-backend-doc -> workers-qa [DONE] AC14 文件完成，你的實測已補進 .dkbo/README.md 限制段與 skills/run/subagents.md；請核對有沒有寫錯，見 state/backend-doc.report.md
+2026-12-27T10:56 workers-qa -> leader-workers [UNDELIVERED] [DONE] qa 波 2：AC1–AC16 通過，0 BUG、3 條 Minor。AC15 實跑已合併；巢狀預設與權限詢問未測。AC16 引用波 1 整套，最終整套請結波時跑。見 state/qa.report.md
+2026-12-27T10:56 leader-workers [ACK]
+2026-12-27T11:02 leader-workers [ACK]
+2026-12-27T11:02 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 2: Important 0 條，Minor 7 條（文件與腳本不符 4 條，建議跟 2.fix.md 一起改），見 report
+2026-12-27T11:02 leader-workers -> workers-backend-doc [BUG] 看 waves/2.fix.md 的 backend-doc 段（4 項）；先把 state 改 working，修完跑 04、21、25_docs_*，回 [FIXED] 並改 done
+2026-12-27T11:02 leader-workers -> workers-backend-disp [BUG] 看 waves/2.fix.md 的 backend-disp 段；先把 state 改 working，修完跑 61，回 [FIXED] 並改 done
+2026-12-27T11:04 workers-backend-disp -> leader-workers [UNDELIVERED] [FIXED] M1 已修。根因：as() 的 env -i 把 MISSING_LOG 與 handler 一起清掉，員工側吞掉的 herdr 呼叫沒留紀錄。dk-msg 加變異會紅、舊測試漏抓；61 檔 1/1 過，見 report
+2026-12-27T11:04 workers-backend-disp -> leader-workers [UNDELIVERED] [FIXED] M1 已修（重送）。根因：as() 的 env -i 清掉 MISSING_LOG 與 handler，員工側吞掉的 herdr 呼叫沒留紀錄。61 檔 1/1 過、加變異會紅，見 report
+2026-12-27T11:07 leader-workers [ACK]
+2026-12-27T11:07 leader-workers -> workers-reviewer-a [TASK] 複看 waves/2.diff：核對 waves/2.fix.md 各項與有無引出新問題；先把 state 改 working，更新 report 後 done。只跑相關檔
+2026-12-27T11:07 workers-backend-doc -> leader-workers [UNDELIVERED] [FIXED] 2.fix.md 四項修完。根因：限制段有幾句沒逐句對腳本輸出。加 1 條測試守住；04、21、25_docs_* 全過。測試檔也動了，差異包請重打，見 report 的返工段
+2026-12-27T11:09 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 2 複看: Important 0 條，2.fix.md 各項都修好、無新問題，見 report
+2026-12-27T11:17 leader-workers [ACK]
+2026-12-27T11:22 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 task: Important 1 條，見 report（沒有 herdr 時 /dkbo-init 偵測不到 claude，lib/kinds.sh:25）；累積的 Minor 沒有必修的
+2026-12-27T11:22 leader-workers [ACK]
+2026-12-27T11:30 workers-backend-disp -> leader-workers [DONE] 波 3 完成：I1、M1、M2 修完，60、61、25_docs_workers 與所有權內測試全過，shellcheck 零警告；沒跑整套，見 report
+2026-12-27T11:30 leader-workers [ACK]
+2026-12-27T11:33 workers-reviewer-a -> leader-workers [UNDELIVERED] [DONE] review 波 3: Important 0 條，見 report
+2026-12-27T11:33 leader-workers [ACK]
