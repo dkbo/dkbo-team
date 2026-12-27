@@ -7,7 +7,7 @@
 #   release/*、hotfix/* 到 master 的 PR（本倉的分支，且合併結果的 tree 等於分支的 tree）
 #                              分支那次正在排隊或進行，或有「有效證據」→ skip
 # 有效證據：本倉 ci.yml 的一次 run，事件是 push 或 workflow_dispatch、整次成功、commit 的 tree 相同，
-# 而且每一份 bats 都有「整套真的跑完且全綠」的記號步驟（精簡版與被跳過的沒有）。
+# 而且每一份 bats 都有「整套真的跑完且全綠」的記號步驟（被跳過的沒有）。
 # 同一個 tree 有一次一樣新或更新的失敗，證據就作廢；較舊的失敗、之後綠了，不影響。
 # 不收 pull_request 的 run：它測的是合併後的 tree，API 給的卻是分支 commit 的 tree。
 # 查不到、查詢失敗、逾時、回應看不懂都是 full：多跑一次沒關係，沒跑過卻跳過不行。

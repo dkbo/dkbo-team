@@ -119,6 +119,17 @@ STUB
   grep -qx '::error::紅的 100%25 重現' "$CI_DIR/out"
 }
 
+@test "ci.yml 的測試步驟：沒跑完整的檔也印 ::error::，排在紅的前面，退出碼照傳" {
+  run_ci_test_step <<'STUB'
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "not ok $i 第 $i 條"; done
+echo '# 不完整：tests/unit/x.bats：bats 退出碼 137（當掉或被砍）（應跑 3 條、拿到 1 條）'
+exit 3
+STUB
+  [ "$CI_RC" -eq 3 ]
+  [ "$(grep '^::error::' "$CI_DIR/out" | head -1)" = '::error::不完整：tests/unit/x.bats：bats 退出碼 137（當掉或被砍）（應跑 3 條、拿到 1 條）' ]
+  [ "$(grep -c '^::error::' "$CI_DIR/out")" -eq 11 ]
+}
+
 @test "ci.yml 的測試步驟：紅 11 條以上只印 10 行 ::error::" {
   run_ci_test_step <<'STUB'
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "not ok $i 第 $i 條"; done

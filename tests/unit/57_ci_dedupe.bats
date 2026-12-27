@@ -43,11 +43,11 @@ list() { # runs|sha|failed [run_json 的輸出…]：查詢的回應
   local k="$1"; shift
   printf '%s\n' "$@" | jq -sc '{total_count: length, workflow_runs: .}' > "$API/$k.json"
 }
-jobs() { # ID [jq 改寫]：四份都真的跑完整套
+jobs() { # ID [jq 改寫]：八份都真的跑完整套
   jq -nc --arg m "$MARK" --argjson id "$1" '
     def step(n; c): {name: n, status: "completed", conclusion: c, number: 1};
     def job(n; s): {id: 160584087288, run_id: $id, workflow_name: "ci", run_attempt: 1, status: "completed", conclusion: "success", name: n, steps: s, labels: ["ubuntu-latest"]};
-    {total_count: 8, jobs: ([3, 4, 2, 1 | job("bats (\(.)/4)"; [step("Set up job"; "success"), step("Run actions/checkout@v7"; "success"), step($m; "success"), step("Complete job"; "success")])]
+    {total_count: 11, jobs: ([3, 4, 2, 1, 8, 7, 6, 5 | job("bats (\(.)/8)"; [step("Set up job"; "success"), step("Run actions/checkout@v7"; "success"), step($m; "success"), step("Complete job"; "success")])]
       + [job("shellcheck"; []), job("publish"; []), (job("PR policy"; []) | .conclusion = "skipped")])} | '"${2:-.}" > "$API/jobs-$1.json"
 }
 # ask EVENT REF [VAR=值…]：照 GitHub runner 給的環境跑腳本；判斷在 $SUITE，log 在 $OUT
@@ -55,7 +55,7 @@ ask() {
   local ev="$1" ref="$2"; shift 2
   : > "$T/output"
   run env PATH="$T/bin:$PATH" GITHUB_REPOSITORY=dkbo/dkbo-team GITHUB_SERVER_URL=https://github.com GITHUB_OUTPUT="$T/output" \
-    GITHUB_EVENT_NAME="$ev" GITHUB_REF="$ref" SHARD=2/4 GITHUB_BASE_REF= GITHUB_HEAD_REF= HEAD_REPO= HEAD_SHA= "$@" "$REPO_ROOT/tools/ci-dedupe"
+    GITHUB_EVENT_NAME="$ev" GITHUB_REF="$ref" SHARD=2/8 GITHUB_BASE_REF= GITHUB_HEAD_REF= HEAD_REPO= HEAD_SHA= "$@" "$REPO_ROOT/tools/ci-dedupe"
   OUT="$output"; SUITE=$(cat "$T/output")
   echo "status=$status suite=$SUITE"; echo "$OUT"
   [ "$status" -eq 0 ]; [ ! -f "$API/bad" ] || { cat "$API/bad"; false; }
@@ -88,11 +88,11 @@ calls() { grep -c . "$API/calls" || true; }
     echo "# $f"; list runs "$(run_json 101 "$f")"; master; full 找不到
   done
 }
-@test "master：四份沒有全部真的跑完整套就不算（少一份、記號 skipped、沒有記號、那份失敗、分片數不同）" {
+@test "master：八份沒有全部真的跑完整套就不算（少一份、記號 skipped、沒有記號、那份失敗、分片數不同）" {
   local f
   list runs "$(run_json 101)"
   for f in 'del(.jobs[1])' '.jobs[3].steps[2].conclusion = "skipped"' 'del(.jobs[2].steps[2])' '.jobs[0].conclusion = "failure"' \
-           '.jobs[0].status = "in_progress"' '.jobs[0].steps = []' '.jobs[].name |= sub("/4"; "/3")' '.jobs = []'; do
+           '.jobs[0].status = "in_progress"' '.jobs[0].steps = []' '.jobs[].name |= sub("/8"; "/4")' 'del(.jobs[7])' '.jobs = []'; do
     echo "# $f"; jobs 101 "$f"; master; full 記號
   done
 }
@@ -244,7 +244,7 @@ calls() { grep -c . "$API/calls" || true; }
   [ -n "$MARK" ]
   [ "$(grep -cxF "      - name: $MARK" "$REPO_ROOT/$CI")" -eq 1 ]
   [ "$(grep -cF "$MARK" "$REPO_ROOT/$CI")" -eq 1 ]
-  grep -qxF '    name: bats (${{ matrix.shard }}/4)' "$REPO_ROOT/$CI"
+  grep -qxF '    name: bats (${{ matrix.shard }}/8)' "$REPO_ROOT/$CI"
   grep -qF '"bats (\($i)/\($n))"' "$REPO_ROOT/tools/ci-dedupe"
   [ -x "$REPO_ROOT/tools/ci-dedupe" ]
 }
