@@ -141,8 +141,8 @@ teardown() { teardown_project; }
   for w in '動到必改等級的內容要再 `--recheck`' '未結束的一輪' '未收斂'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
   grep -qF -- '收斂後動到必改等級' "$REPO_ROOT/.dkbo/README.md"
 }
-@test "員工的完整測試只在送 DONE／FIXED 前跑一次" {
-  grep -q -- '完整測試只在送 `\[DONE\]`／`\[FIXED\]` 前跑一次' "$DK_ROOT/PROTOCOL.md"
+@test "員工只跑相關測試檔，整套由領導在合併前跑一次" {
+  grep -q -- '員工只跑跟改動相關的測試檔、不跑整套' "$DK_ROOT/PROTOCOL.md"
 }
 @test "run 開跑後不停車：自己裁定記 [自主]、熔斷器取代關卡②、審批卡住自己重派" {
   f="$DK_ROOT/skills/run/SKILL.md"
