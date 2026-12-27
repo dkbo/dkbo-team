@@ -3,13 +3,15 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
 . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
-dk_require_herdr
+dk_require_workers
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+sub=0; if dk_sub_mode "$dir"; then sub=1; fi
+subreg="$DK_ROOT/.sessions/sub/$(basename "$dir")"   # 子代理登記檔（dk-spawn --agent-id 寫的）
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
   a="${2:-}"; [ -n "$a" ] || dk_die "usage: dk-wave-close --agent <agent>"
   line=$(awk -v a="$a" '$1==a' "$dir/.panes" | tail -1); [ -n "$line" ] || dk_die "no live pane for $a"
   read -r _ pane _ _ tab _ <<< "$line"
-  herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+  if [ "$sub" = 1 ]; then rm -f "$subreg/$a"; else herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true; fi
   mkdir -p "$dir/.blocked"   # 與 dk-msg redispatch、dk-spawn 同一把鎖：背景送達的 redispatch 可能同時改寫 .panes
   ( flock -w 5 9 || true
     grep -v "^$a " "$dir/.panes" > "$dir/.panes.tmp" || true; mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
@@ -18,6 +20,10 @@ if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewe
   # latch 也要收：這位的交付隨著 pane 一起作廢，否則補上的那位什麼都還沒寫，聚合就先喊全員完成
   rm -f "$dir/.blocked/wave-${DK_WAVE:-0}.devdone" "$dir/.blocked/wave-${DK_WAVE:-0}.${a#"$DK_SHORT"-}.done"
   dk_process "pane-close $a"
+  if [ "$sub" = 1 ]; then
+    id="${pane#sub:}"; [ "$id" != - ] || id="它的 agentId"
+    echo "closed $a"; echo "這裡只收掉紀錄：$a 還在跑的話先用 TaskStop 停掉（$id），不然它會繼續改 worktree"; exit 0
+  fi
   if [ "${tab:-0}" -ge 1 ] 2>/dev/null; then dk_layout_even "$tab" || true; fi
   echo "closed $a"; exit 0
 fi
@@ -39,9 +45,18 @@ repo_rows=$(dk_repos_rows "$dir" 2>/dev/null || true)
 mainrepo=$(printf '%s\n' "$repo_rows" | awk 'NR==1{print $1}')
 multi=0; dk_repos_multi && multi=1
 changed=""; dgate=0   # dgate=1 ⟺ gate d 真的比到了 diff（gate c 的「本波有變更」靠它）
-while read -r agent _pane _; do   # gate 0: everyone done
+submembers=""; [ "$sub" = 0 ] || submembers=$(dk_brief_wave_members "$dir/brief.md" "${n:-0}" | sed 's/(.*//')
+while read -r agent pane _; do   # gate 0: everyone done
   sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"
-  if [ ! -f "$sf" ] || ! grep -q '^status: done' "$sf"; then problems="$problems\n  not done: $agent"; fi
+  if [ ! -f "$sf" ] || ! grep -q '^status: done' "$sf"; then problems="$problems\n  not done: $agent"
+  elif [ "$sub" = 1 ] && grep -qxF -- "$(cksum < "$sf")" "$dir/.blocked/$agent.redispatch" "$dir/.blocked/$agent.spawn" 2>/dev/null; then
+    # state 還是派出（.spawn）或指派（.redispatch）當下那一份：他還沒交。他核對後沒有要改的話，[DONE]／[FIXED]
+    # 會讓 dk-msg 撤掉這兩個快照。關掉紀錄停不了子代理，放過去的人做完會冒充下一波的同名成員
+    problems="$problems\n  not done: $agent（派出或最後一次指派之後還沒交件，state 還是舊的 done）"
+  fi
+  if [ "$pane" = "sub:-" ] && grep -qxF -- "$sname" <<< "$submembers"; then
+    problems="$problems\n  沒登記 agentId: $agent（先 dk-spawn --agent-id $agent <agentId>，不然還在跑也停不了它）"
+  fi
 done < "$dir/.panes"
 if [ "$legacy" = 0 ]; then
   if [ -z "$n" ]; then problems="$problems\n  no wave open (DK_WAVE empty); dk-wave-open N first"
@@ -192,6 +207,10 @@ if [ "$legacy" = 0 ]; then   # gate c
   fi
 fi
 closed=0; tabs=""
+if [ "$sub" = 1 ]; then   # 下面就清掉 .panes 與登記檔，之後沒有地方查得到 agentId
+  echo "這裡只收掉紀錄，還在跑的先用 TaskStop 停掉，不然它會繼續改 worktree、冒充下一波的同名成員："
+  awk '{id=$2; sub(/^sub:/, "", id); print "  " $1 " " (id == "-" ? "（沒登記 agentId）" : id)}' "$dir/.panes"
+fi
 while read -r agent pane _epoch _group tab _; do
   sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"
   if [ -f "$sf" ]; then   # ownership is checked against the real diff above (gate d), not this file
@@ -201,6 +220,7 @@ while read -r agent pane _epoch _group tab _; do
     [ "$(awk '/^touched:/{t=1; n++; next} t && /^  - /{next} {t=0; n++} END{print n+0}' "$sf")" -le 20 ] \
       || echo "dk-wave-close: state too long: $sf"
   fi
+  if [ "$sub" = 1 ]; then rm -f "$subreg/$agent"; closed=$((closed+1)); continue; fi
   herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1))
   if [ -n "${tab:-}" ] && [[ " $tabs " != *" $tab "* ]]; then tabs="$tabs $tab"; fi
 done < "$dir/.panes"

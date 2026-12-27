@@ -31,6 +31,13 @@ dk_review_kinds() { # WANT CMD LABEL → 可用的 kind（≤3，濾掉本任務
   printf '%s' "$use"
 }
 
+dk_review_sub_only() { # KINDS CMD — 子代理模式只有 claude：名單裡混了別的就整次死，不默默少派幾位
+  local k bad=""
+  dk_sub_mode "$DK_TASK_DIR" || return 0
+  for k in $1; do [ "$k" = claude ] || bad="$bad $k"; done
+  [ -z "$bad" ] || dk_die "子代理模式只能派 claude，審查名單有:$bad；一位都沒派。改用 $2 --kinds claude（要兩位就 --kinds \"claude claude\"）"
+}
+
 dk_review_prev() { # LABEL → 最新一行 `<LABEL> spawned` 的名單（前導空白、原樣 token）；沒有就空
   # dk-wave-close 與 dk-task-new --gate1 都只讀最後一行，所以補派時新行要帶著這份舊名單（AC4）
   local p="${DK_TASK_DIR:-}/process.md"

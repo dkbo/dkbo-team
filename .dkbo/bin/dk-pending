@@ -62,7 +62,8 @@ cmd_add() {
       '{op: "add", n: $n, kind: $kind, task: $task, q: $q, opts: $opts, at: $at}' >> "$log"
     echo "$n"
   )
-  herdr notification show "dkbo: 待決 $n" --body "$q" --sound request >/dev/null 2>&1 </dev/null || true
+  if [ "$task" != "-" ] && dk_sub_mode "$DK_ROOT/tasks/$task"; then echo "dkbo: 待決 $n — $q" >&2
+  else herdr notification show "dkbo: 待決 $n" --body "$q" --sound request >/dev/null 2>&1 </dev/null || true; fi
   echo "$n"
 }
 

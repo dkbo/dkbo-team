@@ -94,5 +94,5 @@ while read -r rname _rroot rwt _rbase; do
   dk_process "wave-open $n repo $rname base $(git -C "$rwt" rev-parse --short=7 HEAD)"
 done <<< "$repo_rows"
 dk_process "wave-open $n base ${base:0:7} members $peers"
-"$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
+dk_sub_mode "$dir" || "$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
 echo "wave $n open (base ${base:0:7}); slices in $dir/briefs/"
