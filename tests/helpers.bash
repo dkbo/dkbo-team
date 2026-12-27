@@ -10,6 +10,8 @@ setup_project() {
   # 逐一列舉會隨新變數再度過時，所以整片清 —— 回歸測試在 tests/unit/30_isolation.bats。
   local v
   for v in ${!DK_@}; do unset "$v"; done
+  # 測試常在 Claude Code 裡跑：它的 session id 是子代理模式的綁定鍵，另外兩個會讓 dk-spawn 多印警告
+  unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL
   PROJECT="$(mktemp -d)"
   fixture_copy_dkbo "$REPO_ROOT" "$PROJECT/.dkbo"
   chmod +x "$PROJECT"/.dkbo/bin/* 2>/dev/null || true
@@ -164,7 +166,7 @@ fixture_task() { # $1=short $2=display —— setup_multirepo 跑過的話，照
   ( . "$DK_ROOT/lib/common.sh"
     dk_render "$DK_ROOT/templates/task.env" "SHORT=$1" "DISPLAY=$2" "BRANCH=dk/$1" \
       "WORKTREE=$WORKTREE_PATH" "WORKSPACE=wB" "TASK_TAB=" "ROOT_PANE=wB:p1" "LEADER_PANE=" \
-      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" ) > "$d/.task.env" || return 1
+      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" "WORKERS=panes" ) > "$d/.task.env" || return 1
   fixture_env_check "$DK_ROOT/templates/task.env" "$d/.task.env" || return 1
   # .repos 在真實流程裡是 dk-leader --run 寫的；fixture 直接落一份，單 repo 模式也有（一列，
   # 名字固定 main），這樣每個讀 .repos 的呼叫端只有一條路。

@@ -1,8 +1,24 @@
 #!/usr/bin/env bash
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
+# 子代理模式：員工用 dk-msg --as <agent> <leader|同波夥伴> "[TYPE] body"，只記 log、不叫任何人；
+#   領導用 dk-msg <agent> "[TYPE] body"，記 log 並把 SendMessage 要填的 to 與 message 印到 stderr。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/subagent.sh"
+as=""
+if [ "${1:-}" = --as ]; then
+  as="${2:-}"; [ -n "$as" ] || dk_die "usage: dk-msg --as <agent> <leader|夥伴> \"[TYPE] body\""; shift 2
+  # 認員工所在的任務，不認綁定：領導的 session 可能已經綁到別的任務，或 /clear 之後還沒綁回來
+  if [ -z "${DK_CHORE_FILE:-}${DK_TASK_DIR:-}" ]; then
+    hits=$(dk_sub_find "$as")
+    case "$hits" in
+      "") ;;
+      *$'\n'*) echo "dk-msg: --as $as 在好幾個任務都有（$(cut -f2 <<< "$hits" | tr '\n' ' ' | sed 's/ $//')）：帶全名；全名也相同就在指令前加 DK_TASK_DIR=<任務目錄>" >&2; exit 2;;
+      *) export DK_TASK_DIR="${hits%%$'\t'*}";;
+    esac
+  fi
+fi
+if [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_workers; fi
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -71,6 +87,24 @@ else
   chore=0; dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   leader=$(dk_leader_name); sender="${DK_AGENT:-$leader}"; log="$dir/messages.log"
 fi
+sub=0; if [ "$chore" = 0 ] && dk_task_is_sub "$dir"; then sub=1; fi
+sub_has() { awk -v n="$1" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; }
+if [ "$sub" = 0 ]; then
+  [ -z "$as" ] || { echo "dk-msg: --as 只給子代理模式的員工用；這個任務是窗格模式，直接 dk-msg <對象> \"[類型] 內文\"" >&2; exit 2; }
+elif [ -z "$as" ]; then
+  sender="$leader"; DK_ISOLATED=0   # 沒有各自的環境變數可以分辨：沒帶 --as 的就是領導
+  case "${1:-}" in leader|"$leader")
+    # 腳本在背景替領導留的話（dk-pending、dk-ship）只有 [DECISION]，而且輸出丟掉：先記下來，dk-resume 的未讀才看得到
+    if [[ "${2:-}" =~ ^\[DECISION\]\ .+$ ]]; then echo "$(dk_now) $leader -> $leader $2" >> "$log"; echo "dk-msg: 這則 [DECISION] 已記進 messages.log，沒有叫醒任何人" >&2; fi
+    echo "dk-msg: 子代理模式的員工要帶身分：dk-msg --as <你的 agent 名> leader \"[類型] 內文\"（領導不用留話給自己）" >&2; exit 2;; esac
+else
+  sub_has "$as" || as="$DK_SHORT-$as"
+  sub_has "$as" || { echo "dk-msg: --as 的 ${as#"$DK_SHORT"-} 不在 $dir/.panes 裡（完整名是 $as）；名字照首段提示寫的用" >&2; exit 2; }
+  [ "${1:-}" != --ack ] || { echo "dk-msg: --ack 是領導用的，員工不用" >&2; exit 2; }
+  sender="$as"; DK_ISOLATED=0
+  if [[ "${as#"$DK_SHORT"-}" =~ ^reviewer(-|$) ]] \
+     || [[ "$(awk -v a="$as" '$2=="spawn" && $3==a{l=$0} END{print l}' "$dir/process.md")" == *" isolated"* ]]; then DK_ISOLATED=1; fi
+fi
 
 # 守望曾經無聲死掉整波沒人發現：事故那一波唯一還在跑的是員工的 dk-msg。所以綁著任務時，每一個
 # 寫 messages.log 的出口（含背景送的前景那一半）之後都 --ensure 一次，死了就地叫回來、process 記 watch died。
@@ -78,7 +112,7 @@ fi
 # .panes 不在＝任務已結案（dk-task-close 刪它）：還在背景送的那一份不能對已 commit 的任務目錄
 # 記 watch died、改 .task.env、起一對第一輪就自己退出的守望（rest 波 1 審查 M1）。
 wake_watch() {
-  [ "$chore" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
+  [ "$chore" = 0 ] && [ "$sub" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
   "$DK_ROOT/bin/dk-watch" --ensure </dev/null >/dev/null 2>&1 || true
 }
 
@@ -137,6 +171,8 @@ round_answered() {
   fi
 }
 
+sub_logged() { echo "dk-msg: 已記進 messages.log，沒有叫醒任何人；你結束這一輪後由領導${1:+轉達給 }${1:-處理，要給別人的也由領導轉達}。需要答案就寫好 state 再結束，不要空等"; }
+
 # dev 的 [DONE] 只落盤，不吵領導：領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息。
 # 四人波原本是四次全量喚醒（每次都要把領導整個 context 重跑一輪），聚合後剩一次。
 # 送出前 state 必須已是 done —— 否則這則 DONE 沉進 log，而 dk-watch 也因為 state 沒 done
@@ -150,6 +186,7 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
   [ -z "$err" ] || { echo "dk-msg: state 格式錯：$err" >&2; exit 2; }
   round_answered
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  if [ "$sub" = 1 ]; then dk_sub_dev_done; sub_logged; fi
   wake_watch; exit 0
 fi
 
@@ -176,6 +213,11 @@ if [ "$chore" = 0 ]; then
 fi
 [ "$fallback" = "$target" ] && fallback=""
 
+sub_relayed() { # 領導正在轉達 qa 留的同一則 [BUG]：那時已經自動記過返工，不再提醒
+  [ "$sub" = 1 ] && L="$leader" T="$target" B="[$type] $body" awk '
+    $2 != ENVIRON["L"] && $3 == "->" && $4 == ENVIRON["T"] && substr($0, length($0) - length(ENVIRON["B"]) + 1) == ENVIRON["B"] { f = 1 }
+    END { exit !f }' "$log" 2>/dev/null
+}
 group_of() { awk -v n="$1" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null; }
 
 # 返工記到人（dk-metrics 的首次通過率）。領導轉的退回由領導自己用 dk-process 記（來源只有他知道），
@@ -184,7 +226,7 @@ if [ "$chore" = 0 ] && [ "$type" = BUG ] && [ "$sender" = "$leader" ] && [ "$tar
    && [ -z "${DK_MSG_BG:-}" ] && [ "$(group_of "$target")" = dev ]; then
   case "${target#"$DK_SHORT"-}" in
     pm|pm-*) ;;   # pm 不算席次，記了只會多一條對不上席次的返工行
-    *) echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2;;
+    *) sub_relayed || echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2;;
   esac
 fi
 # qa 直接送 dev 的 [BUG] 不經過領導，送達後自動記。pm 不算席次。
@@ -249,6 +291,35 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
     printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
+
+# 子代理模式：到這裡只剩「員工留話」（dev 給領導的 [DONE] 上面處理完了）與「領導送給員工」兩種。
+if [ "$sub" = 1 ]; then
+  if [ "$target" != "$leader" ]; then
+    sub_has "$target" || { echo "dk-msg: $target 不在 $dir/.panes 裡（在線的：$(awk '{printf "%s%s", s, $1; s=" "}' "$dir/.panes")）" >&2; exit 2; }
+  fi
+  if [ "$sender" != "$leader" ]; then
+    echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; note_rework || true
+    if [ "$(group_of "$sender")" = dev ] && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then dk_sub_dev_done; fi
+    if [ "$target" = "$leader" ]; then sub_logged; else sub_logged "$target"; fi
+    exit 0
+  fi
+  id=$(dk_sub_id "$target")
+  if [ -z "$id" ] || ! dk_sub_here "$target"; then
+    if [ -z "$id" ]; then why="還沒登記 agent id（剛派出就補 dk-spawn --started $target <agent-id>）"
+    else why="的 agent id $id 是別的 session 登記的，這個 session 叫不到它"; fi
+    echo "dk-msg: 沒有送：$target $why。重派：$(dk_respawn_hint "$target")" >&2; exit 1
+  fi
+  note=$(delivered_note)
+  if [ "$type" = TASK ] || [ "$type" = BUG ]; then redispatch "$target"; fi
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  cat >&2 <<P
+dk-msg: 已記進 messages.log，還沒送出。用 SendMessage 工具送，參數照抄：
+  to: $id
+  message: $line$note
+被拒絕或說找不到（例如你停掉過它），就重派：$(dk_respawn_hint "$target")
+P
+  exit 0
+fi
 
 # dev → qa 的 [DONE] 改背景送：qa 多半正在寫探測腳本，前景等它閒下來會把 dev 的 pane 卡住
 # 12–30 分（下游專案 A 的 autofold 22／13 分、下游專案 B 30 分），而 qa 本來就會自己看 dev 的 state 開工。

@@ -1,0 +1,6 @@
+- feat(workers): 員工可以改由 Claude Code 的子代理擔任。`settings.env` 的 `DK_WORKERS` 選 `panes`（窗格模式，預設）或 `subagents`（子代理模式），`dk-task-new --workers panes|subagents` 可只改一個任務；任務開了就固定。
+- feat(workers): 子代理模式從開任務到結案不需要 herdr。`dk-spawn` 印 Agent 工具要填的參數，`dk-spawn --started <agent> <agent-id>` 登記；`dk-msg --as <agent>` 給員工用，領導送訊時印 `SendMessage` 的參數。只支援 Claude，指到 Codex、agy 會擋下。
+- feat(install): `install.sh --workers subagents` 在沒有 herdr 的機器也能裝。
+- docs(workers): 三份 README 加「窗格或子代理」（怎麼選、差別、限制），領導與員工規範加子代理模式的做法。
+- 升級（subworker）：預設不變，沒有 `DK_WORKERS` 的專案與已開的任務照舊是窗格模式。雜務、佇列、BOSS、第二位領導與 `dk-verify` 仍要 herdr。
+- 測試：+52（59_subagents 41、25_docs_subworker 11）

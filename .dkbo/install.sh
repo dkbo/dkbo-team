@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# .dkbo/install.sh [--target DIR]  — wire dkbo into a project (idempotent).
+# .dkbo/install.sh [--target DIR] [--workers panes|subagents]  — wire dkbo into a project (idempotent).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
-dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
-target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
+target="$(dirname "$here")"; workers=""
+while [ $# -gt 0 ]; do case "$1" in
+  --target) target="$(cd "$2" && pwd)"; shift 2;;
+  --workers) workers="${2:-}"; dk_workers_check "$workers" "--workers"; shift 2;;
+  *) shift;; esac; done
 cd "$target"
+settings_workers() { # → 這個專案 settings.env 的 DK_WORKERS；沒有檔、沒有鍵、有語法錯誤都印空
+  bash -n .dkbo/settings.env 2>/dev/null || return 0
+  (unset DK_WORKERS; set +eu; . .dkbo/settings.env >/dev/null 2>&1 </dev/null; printf '%s' "${DK_WORKERS:-}")
+}
+if [ "${workers:-$(settings_workers)}" != subagents ]; then
+  # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+  if ! (dk_herdr_check); then
+    echo "install.sh: 沒有 herdr 也可以只用子代理模式（只支援 Claude Code）：.dkbo/install.sh --workers subagents" >&2; exit 1
+  fi
+fi
 append_line() { # FILE LINE — append LINE, first making sure FILE ends with a newline
   [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ] || echo >> "$1"
   echo "$2" >> "$1"
@@ -39,7 +52,13 @@ seed tasks/INDEX.md INDEX.seed.md
 seed tasks/BACKLOG.md BACKLOG.seed.md
 seed decisions.md decisions.seed.md
 seed PROJECT.md PROJECT.seed.md
+had_settings=0; [ ! -e .dkbo/settings.env ] || had_settings=1
 seed settings.env settings.seed.env
+if [ -n "$workers" ] && [ "$had_settings" = 0 ]; then
+  sed "s/^DK_WORKERS=\"[a-z]*\"/DK_WORKERS=\"$workers\"/" .dkbo/settings.env > .dkbo/settings.env.tmp && mv .dkbo/settings.env.tmp .dkbo/settings.env
+elif [ -n "$workers" ] && [ "$(settings_workers)" != "$workers" ]; then
+  echo "install.sh: 已有的 .dkbo/settings.env 不改；要讓新任務預設用這個模式，自己把 DK_WORKERS 設成 \"$workers\"" >&2
+fi
 # 入口檔。Claude Code 只要在目前資料夾或上層看到 CLAUDE.md，預設就不讀 AGENTS.md：多 repo 的產品資料夾
 # 底下還有各自帶規則的 repo，所以那裡只用 AGENTS.md。DK_REPOS 只看這個專案自己的 settings.env（上面剛 seed 好）。
 # 下面每一行提到 CLAUDE.md 的訊息都以「install.sh: 」開頭：dk-ws upgrade 靠這個前綴轉印。

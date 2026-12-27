@@ -6,7 +6,7 @@
 # 有流程級別的任務，第 2 個有效輪只複查改過的地方（條件見 narrow_ok），其餘一律整份重讀。
 # 不帶 --recheck 而最後一輪還沒裁定＝輪內補派。輪、必改數、走勢的算法在 lib/review.sh 的 dk_brief_*。
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/subagent.sh"
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 kinds=""; tier=""; recheck=0; overcap=0; overcap_text=""
 while [ $# -gt 0 ]; do case "$1" in
@@ -16,6 +16,10 @@ while [ $# -gt 0 ]; do case "$1" in
 if [ "$overcap" = 1 ]; then
   [ "$recheck" = 1 ] || dk_die "--over-cap 只能跟 --recheck 一起用（到上限時人要再審一輪）"
   dk_brief_overcap_check "$overcap_text"
+fi
+if dk_task_is_sub "$dir"; then   # --recheck 不帶 --kinds 就沿用上一輪的，那些已經都是 claude
+  if [ -n "$kinds" ]; then dk_sub_claude_only "$kinds" "--kinds" --kinds
+  elif [ "$recheck" = 0 ]; then dk_sub_claude_only "$DK_REVIEW_KINDS" DK_REVIEW_KINDS --kinds; fi
 fi
 
 req="$dir/request.md"
@@ -147,7 +151,7 @@ if [ "$recheck" = 0 ]; then
   aliases=$(dk_review_aliases "$pool" "$use" brief-review)
   snapshot "$n"
   new=$(spawn_new "$use" "$aliases" "$n")
-  [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+  [ -n "$new" ] || dk_die "no reviewer spawned; $(if dk_task_is_sub "$dir"; then echo "see dk-spawn output above"; else echo "check herdr"; fi), then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
   dk_process "brief-review round $n${members}$new"
   exit 0
 fi

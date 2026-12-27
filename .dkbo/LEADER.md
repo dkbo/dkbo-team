@@ -6,6 +6,8 @@
 
 以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。
 
+員工有兩種模式，開任務時定死，看 `.task.env` 的 `DK_TASK_WORKERS`：`panes`（窗格模式，沒有這個鍵也算）或 `subagents`（子代理模式，只支援 claude、不需要 herdr）。子代理模式派工是三步：`dk-spawn` → 用 Agent 工具照抄它印的參數 → `dk-spawn --started <agent> <agent-id>`；送訊是 `dk-msg` 再 `SendMessage`；員工做完由完成通知叫醒你，沒有守望，員工之間的話要你轉達；換人前先 TaskStop 舊的。做法在 run 篇「子代理模式」。
+
 ## 三個階段
 `/dkbo-brain`（諮詢、分流建議、雜務、評議波）、`/dkbo-plan`（開任務、寫 brief、關卡①）、`/dkbo-run`（派工、跑波、審查、結案），規範各在 `.dkbo/skills/{brain,plan,run}/SKILL.md`。三者不互相自動跳轉。該換階段時告訴人叫哪一個，然後結束這個 turn（例外：`dk-queue` 開的佇列任務，過了關卡① 由規劃領導直接交棒，見 plan 篇「佇列任務」；plan 篇判成小就改照 brain 篇派雜務）。已經載入的規範卸不掉，所以不要假裝自己「退出」了某個階段。
 
@@ -25,4 +27,4 @@
 派 reviewer 或員工前先 `dk-kind`（看專案層熔斷）。任何來源確認某 kind 額度耗盡（畫面、CLI 狀態列、前一個任務的 ruling、人告知），當下 `dk-kind down <k> [--until …]`，不能只寫在 ruling 裡：只寫 ruling 的話下一次派工照樣派它、白燒一個 pane 才重新撞出來。知道恢復時間就給 `--until YYYY-MM-DDTHH:MM`（本地時間），不知道就省略（當作現在＋5 小時）；誤登記用 `dk-kind up <k>` 解除。額度跟著 CLI 帳號走：登記同時寫進帳號層（`$XDG_STATE_HOME/dkbo/kinds-down`），同一台機器的其他專案也會跳過它，`dk-kind up` 兩層一起清。
 
 ## 自己上下文吃緊
-`dk-leader` 起的 claude 領導：先把還沒寫下的裁定與進度存檔，請人打 `/clear` 即可——進度會自動補回並接著做，你不用重新叫 skill。人自己開的 session、codex、agy：用該 CLI 的清法，然後重新叫你原本那個 skill（執行階段是 `/dkbo-run`，第一步就是 `dk-resume`）。
+`dk-leader` 起的 claude 領導：先把還沒寫下的裁定與進度存檔，請人打 `/clear` 即可——進度會自動補回並接著做，你不用重新叫 skill。人自己開的 session、codex、agy：用該 CLI 的清法，然後重新叫你原本那個 skill（執行階段是 `/dkbo-run`，第一步就是 `dk-resume`）。子代理模式一律走這條，而且 `/clear` 前要先等在跑的員工做完或停掉他們。
