@@ -13,7 +13,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 changed_files() { # <base>：印出要跑的測試檔
-  local base="$1" diff dirty new f key
+  local base="$1" diff dirty new f key b t libs
+  libs=(tests/unit/*.bash); [ -f "${libs[0]}" ] || libs=()   # 拆檔共用的函式：提到被改檔的也要算
   diff=$(git -c core.quotePath=false diff --name-only --no-renames "$base...HEAD") || return 1
   # 本機結波是 commit 之前跑的；CI 的乾淨 checkout 這兩份是空的
   dirty=$(git -c core.quotePath=false diff --name-only --no-renames HEAD) || return 1
@@ -27,14 +28,19 @@ changed_files() { # <base>：印出要跑的測試檔
     while IFS= read -r f; do
       case "$f" in
         ''|.dkbo/tasks/*|.dkbo/decisions.md|changes/*) continue;;
-        tests/unit/*.bats) if [ -f "$f" ]; then echo "$f"; fi; continue;;
+        tests/unit/*.bats|tests/unit/*.bash) if [ -f "$f" ]; then echo "$f"; fi; continue;;
         .dkbo/bin/*|.dkbo/lib/*|.dkbo/hooks/*|.dkbo/kinds/*|tools/*) key=${f##*/};;
         *.md) key=${f#.dkbo/}; printf '%s\n' tests/unit/25_docs_*.bats;;
         *) key=${f#.dkbo/};;
       esac
-      grep -lF -- "$key" tests/unit/*.bats || true   # 提到這個檔的測試
+      grep -lF -- "$key" tests/unit/*.bats ${libs[@]+"${libs[@]}"} || true   # 提到這個檔的測試
     done <<< "$diff"
-  } | LC_ALL=C sort -u
+  } | while IFS= read -r f; do   # 拆檔整組跑：x.bats、x_b.bats、x.bash 任一個中了，兩半都選
+    case "$f" in
+      tests/unit/*.bats|tests/unit/*.bash) b=${f%.*}; b=${b%_b}; for t in "$b.bats" "${b}_b.bats"; do if [ -f "$t" ]; then echo "$t"; fi; done;;
+      *) echo "$f";;
+    esac
+  done | LC_ALL=C sort -u
 }
 
 DURATIONS=tests/durations.tsv

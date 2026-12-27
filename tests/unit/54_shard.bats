@@ -129,6 +129,23 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   echo '# x' >> "$R/tests/helpers.bash"; rc_commit helpers
   diff <("$R/tests/run.sh" --changed "$BASE" --list) <(cd "$R" && printf '%s\n' tests/unit/*.bats)
 }
+@test "--changed：拆檔整組跑——只有一半提到、只在共用的 .bash 提到、或改到其中一檔，兩半都選" {
+  changed_repo
+  local f
+  echo x > "$R/.dkbo/bin/dk-zzz"; printf '# dk-zzz\n' >> "$R/tests/unit/09_watch.bash"; rc_commit seed; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/bin/dk-zzz"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 09_watch 09_watch_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+  refute_grep 'bash$' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" checkout -q -- .
+  echo x > "$R/.dkbo/bin/dk-qqq"; printf '# dk-qqq\n' >> "$R/tests/unit/12_task_close_b.bats"; rc_commit half; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/bin/dk-qqq"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 12_task_close 12_task_close_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+  git -C "$R" checkout -q -- .; echo '# x' >> "$R/tests/unit/45_ship.bash"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 45_ship 45_ship_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+}
 @test "--changed：base 不是 commit 就 exit 2，不會退回跑整套" {
   local a
   for a in '' nope; do run "$REPO_ROOT/tests/run.sh" --changed "$a" --list; [ "$status" -eq 2 ]; done

@@ -15,7 +15,7 @@ bang_scan() { # FILE... → 每一個違規行印一列 `檔:行: 內容`；沒�
 
 @test "tests/ 裡沒有 ! 開頭的否定述句（改用 refute_grep 或 refute）" {
   local files hits
-  files=$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard 'tests/*.bats' tests/helpers.bash)
+  files=$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard 'tests/*.bats' 'tests/*.bash')
   [ -n "$files" ]
   hits=$(cd "$REPO_ROOT" && bang_scan $files)
   [ -z "$hits" ] || { echo "無效的否定斷言（bats 的 set -e 抓不到）："; echo "$hits"; false; }
@@ -23,9 +23,10 @@ bang_scan() { # FILE... → 每一個違規行印一列 `檔:行: 內容`；沒�
 
 @test "掃描集合包含 35 自己與 helpers.bash（不是硬編的清單）" {
   local files
-  files=$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard 'tests/*.bats' tests/helpers.bash)
+  files=$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard 'tests/*.bats' 'tests/*.bash')
   echo "$files" | grep -qx 'tests/unit/35_test_hygiene.bats'
   echo "$files" | grep -qx 'tests/helpers.bash'
+  echo "$files" | grep -qx 'tests/unit/09_watch.bash'
 }
 
 @test "掃描器判出每一種 ! 述句形狀" {
