@@ -155,3 +155,11 @@
 2026-12-26T23:01 rework 1 none tests
 2026-12-26T23:13 note: 波 2 結波前並行整套：2095 條、紅 6 條，與裁定清單逐條相同；7 檔所有權有主、與審查版相同
 2026-12-26T23:13 review-covered 2
+2026-12-26T23:42 timeout wave 2 (60min)
+2026-12-26T23:42 note: [TIMEOUT] wave 2 整波逾時屬預期 — 真跑、整枝評議兩輪與結波單線整套佔時，沒有人卡住；不介入
+2026-12-27T00:13 wave-close 2 tests failed (tests/run.sh --changed origin/beta, forced) 5 agents closed
+2026-12-27T00:13 wave 2 耗時 135m（dev 47m、審查 44m）
+2026-12-27T00:13 tab 2 w1:t4 closed
+2026-12-27T00:13 commit 9a1aa9e wave 2
+2026-12-27T00:13 rework 2 none tests
+2026-12-27T00:13 note: 波 2 結波單線整套 2095 條，紅 6 條與裁定清單逐條相同
