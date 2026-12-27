@@ -25,10 +25,15 @@ repo_rows() { dk_repos_rows "$dir" 2>/dev/null || true; }     # 沒有 .repos �
 # AC9：結案把時間表填進 report.md 的「## 時間」段。放在 dk_process "task-close …" 之後、
 # commit_memory 之前 —— 早一步算不到結案那一刻，晚一步就沒進任務記憶的 commit。
 fill_timeline() {
-  local tl f="$dir/report.md"
+  local tl err rc=0 f="$dir/report.md"
   [ -f "$f" ] || return 0
-  tl=$("$DK_ROOT/bin/dk-timeline" "$(basename "$dir")" 2>&1) || {
-    echo "dk-task-close: dk-timeline 失敗，report.md 的「## 時間」沒填：$tl" >&2; return 0; }
+  # stderr 分開收：成功時的警告原樣轉到 stderr，不進 report.md；失敗時拿來當原因。
+  err=$(mktemp) || { echo "dk-task-close: 開不了暫存檔，report.md 的「## 時間」沒填" >&2; return 0; }
+  tl=$("$DK_ROOT/bin/dk-timeline" "$(basename "$dir")" 2>"$err") || rc=$?
+  if [ "$rc" != 0 ]; then
+    echo "dk-task-close: dk-timeline 失敗，report.md 的「## 時間」沒填：$(cat "$err")" >&2; rm -f "$err"; return 0
+  fi
+  cat "$err" >&2; rm -f "$err"
   if grep -q '^## 時間$' "$f"; then   # 範本已有這一段：整段換成算出來的表，指引行不留
     awk -v tl="$tl" '/^## 時間$/{print; print tl; s=1; next} s && /^## /{s=0} s{next} {print}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   else printf '## 時間\n%s\n' "$tl" >> "$f"; fi

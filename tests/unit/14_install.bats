@@ -241,3 +241,16 @@ one_line() { [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ] |
   run env -u DK_ROOT CLAUDE_PROJECT_DIR="$PROJECT" sh -c "$cmd" <<< '{"tool_input":{"command":"git push"}}'
   [ "$status" -eq 2 ]; [[ "$output" == "dkbo guard: 已擋下"* ]]
 }
+@test "install.sh 忽略任務的 .blocked/、.panes、.panes.tmp：新裝有、舊專案重跑補上、各一行、原有內容不變" {
+  local l i want
+  printf 'node_modules\n.dkbo/tasks/*/.panes\n# 自己的' > .gitignore; want=$(cat .gitignore)
+  for i in 1 2; do .dkbo/install.sh >/dev/null; done
+  for l in '.dkbo/tasks/*/.blocked/' '.dkbo/tasks/*/.panes' '.dkbo/tasks/*/.panes.tmp'; do
+    [ "$(grep -cxF "$l" .gitignore)" -eq 1 ] || { echo "$l 不是剛好一行"; cat .gitignore; false; }
+  done
+  [ "$(head -3 .gitignore)" = "$want" ]
+  rm .gitignore; .dkbo/install.sh >/dev/null
+  mkdir -p .dkbo/tasks/t/.blocked; touch .dkbo/tasks/t/.blocked/x .dkbo/tasks/t/.panes .dkbo/tasks/t/.panes.tmp .dkbo/tasks/t/brief.md
+  for l in .blocked/x .panes .panes.tmp; do git check-ignore -q ".dkbo/tasks/t/$l"; done
+  refute git check-ignore -q .dkbo/tasks/t/brief.md
+}

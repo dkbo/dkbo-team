@@ -511,6 +511,16 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
   done
   refute_grep '^pane split' "$HERDR_STUB_LOG"; refute_grep '^agent start' "$HERDR_STUB_LOG"
 }
+@test "帶值的旗標放最後忘了帶值：印哪個旗標缺什麼、exit 1，沒派出人也沒留痕跡" {
+  local f before; before=$(find "$d" "$DK_ROOT/.sessions" -type f -exec cksum {} + | sort)
+  for f in --report --tier --kind --split --model --effort --handoff; do
+    run dk-spawn qa "$f"; [ "$status" -eq 1 ] || { echo "$f exit $status：$output"; false; }
+    [[ "$output" == *"$f 要帶"* ]] || { echo "$f 沒講清楚：$output"; false; }
+    [[ "$output" != *"unbound variable"* ]]
+  done
+  refute_grep -E '^(pane split|agent start|tab create)' "$HERDR_STUB_LOG"
+  [ "$(find "$d" "$DK_ROOT/.sessions" -type f -exec cksum {} + | sort)" = "$before" ]
+}
 
 # ── 子代理模式（.task.env 的 DK_TASK_WORKERS=subagents）─────────────────────────
 sub_mode() { # 把 setup 建好的任務改成子代理模式：沒裝 herdr、HERDR_* 全 unset、在 Claude Code 裡
