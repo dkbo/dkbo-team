@@ -84,3 +84,4 @@
 2026-12-27T16:43 known-red pass wave 1: tests/unit/39_procs.bats: dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
 2026-12-27T16:43 known-red pass wave 1: tests/unit/45_ship.bats: AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
 2026-12-27T16:43 wave 1 耗時 162m（dev 88m、審查 —）
+2026-12-27T16:43 task-close merged 313d9c9

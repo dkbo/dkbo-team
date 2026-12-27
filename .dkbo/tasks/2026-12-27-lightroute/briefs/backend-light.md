@@ -1,5 +1,5 @@
 # 輕量路線與流程調整 — 給 backend-light 的切片（波 1）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-lightroute/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-27-lightroute/brief.md。
 
 ## 目標
 小的程式改動多一條「1 位做、1 位審、測試綠才合併」的輕量路線；dev 的 M 檔改 opus/low；少開人、少跑整套。
@@ -22,7 +22,7 @@
 | 1 | 實作 | backend-light | 第 1 項：AC1–AC8、AC17a 與 AC10 的輕量那半、LEADER 與 brain 篇的輕量路線 | L | 61、11、06、09、37、24、04、25_docs_subworker、25_docs_clearchore、25_docs_lanes、25_docs_wsrepo 綠 | kinds: claude claude |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/lightroute
+<專案根>/.worktrees/lightroute
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權
