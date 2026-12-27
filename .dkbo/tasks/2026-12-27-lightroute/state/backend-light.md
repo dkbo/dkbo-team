@@ -1,6 +1,6 @@
-status: done
+status: working
 wave: 1
-current: 第 1 項完成，等審查
+current: 修波 1 審查 I1–I3、Minor 2–4
 touched:
   - .dkbo/bin/dk-chore
   - .dkbo/bin/dk-chore-close
