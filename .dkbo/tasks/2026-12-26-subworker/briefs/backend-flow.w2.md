@@ -1,5 +1,5 @@
 # backend-flow（波 2 修復）
-原文與重現：/home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.report.md 的 Important 1。先寫會紅的測試再改，只改這件事。
+原文與重現：<專案根>/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.report.md 的 Important 1。先寫會紅的測試再改，只改這件事。
 1. dk-guard 的 SUB_RULES：dk-resume 從放行改成「只准 -」（不帶名字照常）。沒有 agent_id 時判定不變。
 2. dk-resume 自己也擋（資料夾沒信任時 guard 不跑）：DK_AGENT 非空、且呼叫者自己的任務（DK_TASK_DIR）是子代理模式時，帶名字只看不綁，stderr 印一句；不寫 .sessions、不起守望、不動任何檔。領導（DK_AGENT 空）與多窗格員工的行為一字不變，要有對照測試。
 3. 測試：40（guard）、10（帶派工檔那段環境變數跑 dk-resume other，之後領導的綁定不變，HERDR_PANE_ID 有、沒有各一）。

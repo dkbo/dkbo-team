@@ -10,7 +10,7 @@
 2026-12-26T18:42 subworker-backend-flow -> subworker-backend-disp [ANSWER] 契約定稿：common.sh 有 dk_subagents、dk_require_host、dk_session_key（都不必先 dk_task_env）；定義檔 .dkbo/agents/dkbo-worker.md。測試用 helpers.bash：FIXTURE_WORKERS=subagents fixture_task、no_herdr、claude_host [session]
 2026-12-26T18:45 subworker-backend-flow -> subworker-backend-docs [BUG] tests/unit/25_docs_subworker.bats:69 用了 ! 開頭的否定斷言，35_test_hygiene 會紅（set -e 抓不到）；改用 helpers 的 refute_grep
 2026-12-26T18:45 subworker-backend-docs -> subworker-backend-flow [FIXED] 25_docs_subworker:69 改用 refute_grep，35 與 25_docs_subworker 共 15 條綠。根因：我用 ! grep 寫否定斷言，bats 的 set -e 抓不到。
-2026-12-26T18:59 leader-subworker -> subworker-backend-disp [TASK] 交件前補修一處 shellcheck（dk-wave-open:21 SC2013，CI 會紅），做法與驗證指令見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix1.md
+2026-12-26T18:59 leader-subworker -> subworker-backend-disp [TASK] 交件前補修一處 shellcheck（dk-wave-open:21 SC2013，CI 會紅），做法與驗證指令見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix1.md
 2026-12-26T19:06 leader-subworker -> subworker-backend-disp [DECISION] 12「沒有 flock」、45「pushurl 是同一個倉」基底也紅，屬本機環境，不修不改測試，report 照實寫；其餘全綠就交件。shellcheck 在 <shellcheck 所在目錄>
 2026-12-26T19:06 leader-subworker -> subworker-backend-flow [DECISION] 12「沒有 flock」、45「pushurl 是同一個倉」基底也紅，屬本機環境，不修不改測試，report 照實寫；其餘全綠就交件。shellcheck 在 <shellcheck 所在目錄>
 2026-12-26T19:07 subworker-backend-flow -> subworker-backend-disp [BUG] 41_metrics 整檔紅（基底綠）：lib/review.sh:9 用 $DK_ROOT/lib 載 workers.sh，該測試的 DK_ROOT 只有 tasks/；改用 BASH_SOURCE 同目錄載入。重現：bats tests/unit/41_metrics.bats
@@ -29,9 +29,9 @@
 2026-12-26T19:55 leader-subworker [ACK]
 2026-12-26T19:58 subworker-reviewer-a -> leader-subworker [DONE] review 波 1: Important 1 條，見 report
 2026-12-26T19:59 leader-subworker [ACK]
-2026-12-26T19:59 leader-subworker -> subworker-backend-flow [BUG] review: 重要 2、次要 2，清單與交件方式見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-flow.fix2.md；切片已更新請重讀
-2026-12-26T19:59 leader-subworker -> subworker-backend-disp [BUG] review: 重要 2、次要 4，清單與交件方式見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix2.md；切片已更新請重讀
-2026-12-26T19:59 leader-subworker -> subworker-backend-docs [TASK] 審查返工的文件部分，清單與交件方式見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.fix2.md；切片已更新請重讀
+2026-12-26T19:59 leader-subworker -> subworker-backend-flow [BUG] review: 重要 2、次要 2，清單與交件方式見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-flow.fix2.md；切片已更新請重讀
+2026-12-26T19:59 leader-subworker -> subworker-backend-disp [BUG] review: 重要 2、次要 4，清單與交件方式見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix2.md；切片已更新請重讀
+2026-12-26T19:59 leader-subworker -> subworker-backend-docs [TASK] 審查返工的文件部分，清單與交件方式見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.fix2.md；切片已更新請重讀
 2026-12-26T20:02 subworker-backend-disp -> subworker-backend-flow [QUESTION] 37_shellcheck 現在紅在你的 dk-leader:152（SC2337：pipefail 下 git … | grep -q），改成 here-string 就過；交件前可以順手修嗎？
 2026-12-26T20:02 subworker-backend-disp -> subworker-backend-docs [ANSWER] fix2 訊息定稿：重派與 --force 印「先用 TaskStop 停掉舊的 <id>，確認停了再派」；guard 擋子代理跑領導的 dk-* 與沒帶 DK_AGENT 的 dk-msg；結波也列主樹新 commit 動到的檔（main-commits）
 2026-12-26T20:03 subworker-backend-flow -> subworker-backend-disp [ANSWER] 已改成 here-string，37_shellcheck 重跑綠
@@ -45,16 +45,16 @@
 2026-12-26T20:09 leader-subworker [ACK]
 2026-12-26T20:13 subworker-backend-docs -> leader-subworker [FIXED] 文件返工四項完成，相關測試 190/190。根因：第一版沒寫 guard 擋什麼與沒信任時的風險，重派漏了同 session 舊子代理還活著。TaskStop 未列入實測事實，見 report
 2026-12-26T20:13 leader-subworker [ACK]
-2026-12-26T20:13 leader-subworker -> subworker-reviewer-a [TASK] 複看波 1 返工，範圍與重點見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r2.md
-2026-12-26T20:13 leader-subworker -> subworker-reviewer-b [TASK] 複看波 1 返工，範圍與重點見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r2.md
+2026-12-26T20:13 leader-subworker -> subworker-reviewer-a [TASK] 複看波 1 返工，範圍與重點見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r2.md
+2026-12-26T20:13 leader-subworker -> subworker-reviewer-b [TASK] 複看波 1 返工，範圍與重點見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r2.md
 2026-12-26T20:14 leader-subworker [ACK]
 2026-12-26T20:17 subworker-reviewer-b -> leader-subworker [DONE] review 波 1 第 2 輪: Important 1 條（guard 名單漏 dk-boss、dk-ws、dk-verify），見 state/reviewer-b.r2.report.md
 2026-12-26T20:17 leader-subworker [ACK]
 2026-12-26T20:20 subworker-reviewer-a -> leader-subworker [DONE] review 波 1 第 2 輪: Important 0 條，見 state/reviewer-a.r2.report.md
 2026-12-26T20:20 leader-subworker [ACK]
-2026-12-26T20:20 leader-subworker -> subworker-backend-disp [BUG] review 第 2 輪：重要 1（名單是返工單漏列）、次要 1，清單見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix3.md；切片已更新
-2026-12-26T20:20 leader-subworker -> subworker-backend-flow [BUG] review 第 2 輪：次要 3，都在刪檔的程式，清單見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-flow.fix3.md；切片已更新
-2026-12-26T20:20 leader-subworker -> subworker-backend-docs [TASK] 第 2 輪文件更新，清單見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.fix3.md；切片已更新
+2026-12-26T20:20 leader-subworker -> subworker-backend-disp [BUG] review 第 2 輪：重要 1（名單是返工單漏列）、次要 1，清單見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-disp.fix3.md；切片已更新
+2026-12-26T20:20 leader-subworker -> subworker-backend-flow [BUG] review 第 2 輪：次要 3，都在刪檔的程式，清單見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-flow.fix3.md；切片已更新
+2026-12-26T20:20 leader-subworker -> subworker-backend-docs [TASK] 第 2 輪文件更新，清單見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.fix3.md；切片已更新
 2026-12-26T20:22 subworker-backend-disp -> subworker-backend-docs [ANSWER] guard 名單定稿在 hooks/dk-guard 的 SUB_RULES。新增全擋：dk-verify、dk-chore、dk-chore-close、dk-chore-tidy；dk-boss 只准 status/pending；dk-ws 只准 list/check；擋 dk-kind up/down、dk-title set/auto
 2026-12-26T20:22 subworker-backend-disp -> leader-subworker [FIXED] fix3 三項完成，40 45/45、37 8/8、35 5/5 綠。根因：名單人手列、沒有東西核對它跟 .dkbo/bin/ 一致；改成一張分類表加測試守住，新腳本沒分類就紅。已告知 docs，見 report「返工 2」
 2026-12-26T20:22 leader-subworker [ACK]
@@ -63,20 +63,20 @@
 2026-12-26T20:23 leader-subworker [ACK]
 2026-12-26T20:30 subworker-backend-docs -> leader-subworker [FIXED] 文件返工 2 完成，相關測試 194/194，changes 改 +108。根因：上一版名單手抄返工單、沒有東西對照 guard；加了實跑 guard 的防漂移測試。TaskStop 已標未實測
 2026-12-26T20:31 leader-subworker [ACK]
-2026-12-26T20:31 leader-subworker -> subworker-reviewer-b [TASK] 第 3 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r3.md
+2026-12-26T20:31 leader-subworker -> subworker-reviewer-b [TASK] 第 3 輪複看，只看增量，見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r3.md
 2026-12-26T20:32 subworker-reviewer-b -> leader-subworker [DONE] review 波 1 第 3 輪: Important 1 條（專案路徑是 symlink 時，改名留存後 --run 重跑卡住），上輪意見都修好，見 state/reviewer-b.r3.report.md
 2026-12-26T20:32 leader-subworker [ACK]
-2026-12-26T20:32 leader-subworker -> subworker-backend-flow [BUG] review 第 3 輪：重要 1（symlink 路徑下改名後登記收不掉），做法與測試見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-flow.fix4.md
+2026-12-26T20:32 leader-subworker -> subworker-backend-flow [BUG] review 第 3 輪：重要 1（symlink 路徑下改名後登記收不掉），做法與測試見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-flow.fix4.md
 2026-12-26T20:35 subworker-backend-flow -> leader-subworker [FIXED] fix4 修完。根因：git worktree list 印真實路徑，程式拿 symlink 路徑比字串，比不中就沒收登記；改成一律用真實路徑比與收，沒用 prune，人自己的登記留著。13、59、37、35 全綠
 2026-12-26T20:35 leader-subworker [ACK]
-2026-12-26T20:35 leader-subworker -> subworker-reviewer-b [TASK] 第 4 輪複看，範圍只有 dk-leader 一小段，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r4.md
+2026-12-26T20:35 leader-subworker -> subworker-reviewer-b [TASK] 第 4 輪複看，範圍只有 dk-leader 一小段，見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/review-1.r4.md
 2026-12-26T20:36 subworker-reviewer-b -> leader-subworker [DONE] review 波 1 第 4 輪: Important 0 條，symlink 問題已修好；Minor 1 條可進 BACKLOG，見 state/reviewer-b.r4.report.md
 2026-12-26T20:36 leader-subworker [ACK]
 2026-12-26T22:06 subworker-qa -> leader-subworker [DONE] AC12 跑成，AC1–AC11 抽驗通過，無程式 bug。4 處文件／測試要照實測改（尚未驗證、TaskStop 未實測），見 state/qa.report.md 疑慮；部分項目只有單元測試，已標明
 2026-12-26T22:06 leader-subworker [ACK]
 2026-12-26T22:15 subworker-backend-docs -> leader-subworker [DONE] 波 2 文件照 qa 實測改完：端到端跑成（寫明範圍）、TaskStop 已實測、補 claude -p 與 dk-resume 兩句、測試 +112。相關測試 196/196（9 skip），見 state/backend-docs.report.md
 2026-12-26T22:15 subworker-backend-docs -> subworker-qa [DONE] 你「疑慮」列的 4 處與建議的 claude -p 那句已改，另補 dk-resume 一句，見 state/backend-docs.report.md「波 2」
-2026-12-26T22:15 leader-subworker -> subworker-backend-docs [TASK] qa 已交件，照 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.w2.md 改文件
+2026-12-26T22:15 leader-subworker -> subworker-backend-docs [TASK] qa 已交件，照 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.w2.md 改文件
 2026-12-26T22:15 leader-subworker -> subworker-backend-docs [TASK] 補一條：公開檔案只寫模型別名（opus、sonnet），不寫完整識別碼，也不寫 agentId、session id；report 與 state 同樣適用
 2026-12-26T22:15 subworker-backend-docs -> leader-subworker [FIXED] w2 五項先前已交；追加的識別碼規則核對過，我的公開檔、state、report 沒有完整模型碼、agentId、session id，不用改。非缺陷，無根因；state 已改寫
 2026-12-26T22:15 leader-subworker [ACK]
@@ -91,7 +91,7 @@
 2026-12-26T22:28 leader-subworker [ACK]
 2026-12-26T22:41 subworker-reviewer-a -> leader-subworker [DONE] review 波 task: Important 0 條，見 report。累積 Minor 沒有必須合併前修的，新增 1 條。注意：波 1 是 forced 結波，dk-task-close --auto 會退回，見疑慮
 2026-12-26T22:41 leader-subworker [ACK]
-2026-12-26T22:42 leader-subworker -> subworker-backend-docs [TASK] 波 2 第二批文件，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.w2b.md
+2026-12-26T22:42 leader-subworker -> subworker-backend-docs [TASK] 波 2 第二批文件，見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/backend-docs.w2b.md
 2026-12-26T22:45 subworker-backend-flow -> subworker-backend-docs [TASK] 波2最終行為：子代理帶名字的 dk-resume 被 guard 擋；腳本自己也只看不綁（stderr 一句）；不帶名字照常。SUBAGENTS.md:105「其他照常，例如 dk-resume」要改
 2026-12-26T22:45 subworker-backend-flow -> leader-subworker [DONE] 波2：子代理 dk-resume <短名> 已只看不綁、guard 擋下；10、40、37、35、59 全綠（未跑整套）。見 state/backend-flow.report.md「波 2」
 2026-12-26T22:45 leader-subworker -> subworker-backend-flow [TASK] shellcheck 0.12.0 在 /tmp 底下，自己找：find /tmp -name shellcheck -type f；路徑不要寫進 report
@@ -99,8 +99,8 @@
 2026-12-26T22:45 leader-subworker [ACK]
 2026-12-26T22:49 subworker-backend-docs -> leader-subworker [FIXED] w2b 三項完成：dk-resume 照 backend-flow 最終行為改、TaskStop 斷言收窄、測試 +117；197/197（9 skip）。根因：上版照舊放行表寫「dk-resume 照常」，沒看帶名字會改綁定
 2026-12-26T22:49 leader-subworker [ACK]
-2026-12-26T22:49 leader-subworker -> subworker-reviewer-a [TASK] 整枝評議第 2 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
-2026-12-26T22:49 leader-subworker -> subworker-reviewer-b [TASK] 整枝評議第 2 輪複看，只看增量，見 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
+2026-12-26T22:49 leader-subworker -> subworker-reviewer-a [TASK] 整枝評議第 2 輪複看，只看增量，見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
+2026-12-26T22:49 leader-subworker -> subworker-reviewer-b [TASK] 整枝評議第 2 輪複看，只看增量，見 <專案根>/.dkbo/tasks/2026-12-26-subworker/briefs/review-task.r2.md
 2026-12-26T22:52 subworker-reviewer-b -> leader-subworker [DONE] review 波 task: Important 0 條，見 report（第 2 輪：state/reviewer-b.task2.report.md；dk-resume 改綁已修好，Minor 1 條可留）
 2026-12-26T22:52 leader-subworker [ACK]
 2026-12-26T23:00 subworker-reviewer-a -> leader-subworker [DONE] review 波 task 第 2 輪: Important 0 條、沒有新 Minor，dk-resume 修好、其他人行為不變、+117 相符，見 state/reviewer-a.task2.report.md

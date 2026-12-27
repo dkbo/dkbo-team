@@ -1,5 +1,5 @@
 # backend-docs（波 2）
-依據：/home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/qa.report.md 的「疑慮」與小例子表。照實測改，不多寫。
+依據：<專案根>/.dkbo/tasks/2026-12-26-subworker/state/qa.report.md 的「疑慮」與小例子表。照實測改，不多寫。
 1. .dkbo/SUBAGENTS.md:10 與 changes/2026-12-26-subworker.md:6 的「尚未驗證」→ 2026-12-26 用 2.1.358 端到端跑成；要寫清楚範圍：單波、一位 dev、沒有 qa 員工。
 2. SUBAGENTS.md:88、:113 的 TaskStop「未實測」→ 已實測；25_docs_subworker.bats:168-172 的斷言一起改。
 3. SUBAGENTS.md:95 附近補：claude -p 沒有人答權限詢問會直接拒絕，無人值守用 auto。

@@ -1,5 +1,5 @@
 # backend-disp 返工（波 1 第 2 輪複看）
-原文與重現：/home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.r2.report.md（Important 1、Minor 4）。先寫會紅的測試再改。
+原文與重現：<專案根>/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.r2.report.md（Important 1、Minor 4）。先寫會紅的測試再改。
 1. 【重要】dk-guard 對子代理（輸入有 agent_id）的名單再補：
    - dk-boss（status、pending 放行，其餘擋，含 answer、grant、drop、order、add、go、next、remove、start、stop、resume）
    - dk-ws（不帶參數、list、check 放行，其餘擋）

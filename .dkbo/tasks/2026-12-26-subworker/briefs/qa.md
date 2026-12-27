@@ -1,5 +1,5 @@
 # 員工可選子代理 — 給 qa 的切片（波 2）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 <專案根>/.dkbo/tasks/2026-12-26-subworker/brief.md。
 
 ## 目標
 領導派員工可二選一：多窗格（`panes`，預設，行為不變）或子代理（`subagents`，領導用 Claude Code 的 Agent 工具派員工與審查員）。
@@ -22,7 +22,7 @@
 | 2 | 驗收 | qa | AC12 真跑，並抽驗 AC1–AC11；動手前先讀 $DK_TASK_DIR/briefs/qa.run.md | L | report 逐條附證據 | 預設 |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/subworker
+<專案根>/.worktrees/subworker
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權

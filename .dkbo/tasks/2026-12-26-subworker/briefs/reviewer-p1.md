@@ -3,8 +3,8 @@
 不派工、不寫程式。意見只給領導（dk-msg leader），不要直接對任何人說。
 
 ## 要讀的（就這兩份，依序）
-1. 需求原文 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/request.md —— 人講的原話，領導逐字抄下來的
-2. brief /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/brief.md —— 領導的轉換產物
+1. 需求原文 <專案根>/.dkbo/tasks/2026-12-26-subworker/request.md —— 人講的原話，領導逐字抄下來的
+2. brief <專案根>/.dkbo/tasks/2026-12-26-subworker/brief.md —— 領導的轉換產物
 
 ## 全域約束（全文）
 - 例外：本任務的成員可以修改 .dkbo/ 底下檔案所有權劃給自己的檔；PROTOCOL 停止條件「不改 .dkbo/ 下的規則檔」對這些檔不適用。
@@ -19,9 +19,9 @@
 你不需要讀專案程式碼。你要回答的是「這份計畫做出來會不會是人要的東西」，
 不是「這段碼寫得好不好」。每條意見都要指名 brief 的哪一段或波次表的哪一列。
 
-流程級別（brief 標頭的 `級別：`）這份標的是 `大`：預計會改到 `dk-tier` 的危險類別（/home/user/dkbo-team/.dkbo/lib/tier.sh）或 `settings.env` 的 `DK_RISK_PATHS`、牽涉時序、安全閘、合併或範圍大，卻標 `中` 算必改，標 `中（人指定）` 只寫進 Minor 提醒風險；檢查方法寫不出過或不過的分界也算必改。
+流程級別（brief 標頭的 `級別：`）這份標的是 `大`：預計會改到 `dk-tier` 的危險類別（<專案根>/.dkbo/lib/tier.sh）或 `settings.env` 的 `DK_RISK_PATHS`、牽涉時序、安全閘、合併或範圍大，卻標 `中` 算必改，標 `中（人指定）` 只寫進 Minor 提醒風險；檢查方法寫不出過或不過的分界也算必改。
 
-## 報告寫到 /home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/reviewer-p1.report.md，格式固定
+## 報告寫到 <專案根>/.dkbo/tasks/2026-12-26-subworker/state/reviewer-p1.report.md，格式固定
 ## 需求覆蓋
 （逐條對照 request：人要的每一件事，brief 有沒有對應的驗收標準？
   漏的列出來，指明 request 的哪一段沒有被接住）

@@ -1,5 +1,5 @@
 # backend-disp 返工（波 1 審查）
-原文與重現步驟：/home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.report.md（Important 2、3，Minor 2、4）、/home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/reviewer-a.report.md（Minor 1、4、5）。先寫會紅的測試再改。
+原文與重現步驟：<專案根>/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.report.md（Important 2、3，Minor 2、4）、<專案根>/.dkbo/tasks/2026-12-26-subworker/state/reviewer-a.report.md（Minor 1、4、5）。先寫會紅的測試再改。
 1. 【重要】子代理不帶身分就能做只准人或領導做的事。在 dk-guard 擋，判準是 hook 輸入有 agent_id（一定是子代理），不看 DK_AGENT：
    - 擋 dk-pending answer|grant|drop、dk-ship、dk-queue、dk-task-new、dk-task-close、dk-wave-open、dk-wave-close、dk-spawn、dk-leader（含絕對路徑、bash <路徑>、前面有 export 或 cd 的寫法）。
    - dk-msg：指令裡沒有給 DK_AGENT 就擋，訊息叫他貼派工檔那段 export。

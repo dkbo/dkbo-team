@@ -1,5 +1,5 @@
 # backend-flow 返工（波 1 第 3 輪複看）
-原文與重現：/home/user/dkbo-team/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.r3.report.md（Important 1）。只動 .dkbo/bin/dk-leader 的 sub_clear 與它的測試，不順手改別的。
+原文與重現：<專案根>/.dkbo/tasks/2026-12-26-subworker/state/reviewer-b.r3.report.md（Important 1）。只動 .dkbo/bin/dk-leader 的 sub_clear 與它的測試，不順手改別的。
 1. 【重要】專案路徑經過 symlink 時，改名留存後登記收不掉，--run 永遠 exit 1。登記一律用真實路徑比與收。
    - 建議取法：上層資料夾的 pwd -P 加上 basename，這樣 $rwt 已經不在時也算得出來。
    - 不用 git worktree prune（會連人自己暫時不在的登記一起清）。
