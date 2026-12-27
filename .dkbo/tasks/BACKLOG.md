@@ -62,3 +62,8 @@
 | 2026-12-26 | hubagents 整枝評議 Minor 3、7 | `dk-ws check` 只看產品資料夾與 `$DK_WS`：更上層的 `CLAUDE.md`（總目錄 `~/ws` 時的 `~/CLAUDE.md`）一樣擋住 `AGENTS.md` 卻印「沒有問題」（已重現）；`CLAUDE_CONFIG_DIR` 換掉的使用者層設定也沒認（Claude Code 端未實測） | 人要的話往上查到 `/`；`CLAUDE_CONFIG_DIR` 先實測再認 |
 | 2026-12-26 | hubagents qa 疑慮 | 沒有 `HOME` 又沒設 `DK_WS` 時，`dk-ws check` 以 `HOME: unbound variable` 中止（改動前就如此） | 印一行要人設 `DK_WS` 再退出 |
 | 2026-12-26 | hubagents 波 1（領導實跑） | `dk-wave-open` 的切片不含 brief 的「做法」與官方規則段，寫在「做法（給成員）」的話成員看不到（領導追加指示時踩到） | 切片帶上「做法」段，或範本註明要寫進全域約束 |
+| 2026-12-27 | staff 波審查與 qa | `herdr` 指令不在（`HERDR_ENV=1` 時）或 `herdr --version` 失敗時，`dk_herdr_check` 一字不印就退出（已重現，既有行為） | 取版本那行失敗時照印「cannot read」那句 |
+| 2026-12-27 | staff qa 實跑 | 整枝評議與波審查用同一個別名，後一份報告蓋掉前一份 `state/reviewer-a.report.md`（已重現，既有行為） | 整枝評議換檔名或留一份 |
+| 2026-12-27 | staff qa 實跑 | `dk-msg` 說審查員的切片過期、叫人跑 `dk-wave-open N --refresh`，但那不更新審查員切片，提醒消不掉（已重現，既有行為） | 對審查員不提醒，或改指對的做法 |
+| 2026-12-27 | staff qa 實跑 | 結案的第一個紀錄 commit 收進 `.panes`、`.blocked/*`，第二個再刪（已重現，既有行為） | commit 前先刪 |
+| 2026-12-27 | staff 波 3 | 子代理模式：領導還沒轉 qa 的 `[BUG]`，dev 先為別的事回 `[DONE]`／`[FIXED]`，那則會被當成回過、結波不擋；只留在「未處理訊息」 | 要準就得替每則訊息編號對回覆 |
