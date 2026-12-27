@@ -55,3 +55,11 @@
 2026-12-27T02:00 review 1 verdict a: 複看可以結波，Important 0
 2026-12-27T02:03 dev-done wave 1
 2026-12-27T02:04 review 1 verdict b: 複看 2 可以結波，Important 0
+2026-12-27T03:44 wave-close 1 tests ok (tests/run.sh 整套：2027 條，新紅 0，起點既有紅 8) 4 agents closed
+2026-12-27T03:44 commit 5020b97 wave 1
+2026-12-27T03:44 wave-open 2 repo main base 5020b97
+2026-12-27T03:44 wave-open 2 base 5020b97 members backend-docs(M) qa(M)
+2026-12-27T03:44 spawn subworkers-backend-docs (claude M) override-model opus
+2026-12-27T03:44 model 2 subworkers-backend-docs dev claude M opus/high
+2026-12-27T03:44 spawn subworkers-qa (claude M) override-model opus
+2026-12-27T03:44 model 2 subworkers-qa review claude M opus/high
