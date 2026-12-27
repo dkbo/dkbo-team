@@ -66,6 +66,7 @@ dk_slug() {
 # (dk_layout_even || true, agent list || return 0), so a wrong herdr shows up as a crooked
 # layout or a watcher that silently never fires. These two say what has actually been verified.
 DK_HERDR_MIN="0.9.0"        # below this dkbo refuses to run
+# shellcheck disable=SC2034  # dk-task-new 用
 DK_CLAUDE_MIN="2.1.292"     # 子代理模式要的 Claude Code：Agent 工具從這一版起收 effort
 DK_HERDR_VERIFIED="0.9"     # the series tests/integration/herdr-real.sh confirmed the JSON shapes of
 dk_ver_ge() { # A B → 0 when version A >= B. Pure bash: `sort -V` is a GNU extension macOS's sort may lack,
