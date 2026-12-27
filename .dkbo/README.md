@@ -172,11 +172,11 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 子代理模式的限制：
 - 只支援 Claude，Claude Code 2.1.292 以上。角色檔不是 claude kind 會被擋。
 - 資料夾要先信任，guard 才會跑；沒信任時，子代理下得了只准人或領導下的指令（推送、授權、結案等）。
-- 沒有守望：逾時、卡審批、額度沒有自動通知，也不會自動熔斷、不會自動換 kind。
+- 沒有守望：逾時、卡審批、額度沒有自動通知，也不會自動熔斷、不會自動換 kind。只有領導跑 `dk-*`（`dk-process` 平常不算）時會順便印超時提醒：誰跑了幾分鐘還沒交件。
 - 員工之間不能直接傳訊。
 - 換 session 或 `/clear` 後，先 `dk-resume <短名>`，再用 `--resume` 重派。
 - 每位做完都會叫醒領導。
-- 佇列、BOSS、雜務固定用多窗格。
+- 佇列、BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。
 - 模型紀錄記的是指定值；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`、`CLAUDE_CODE_EFFORT_LEVEL` 會蓋掉它。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」與對話太長提醒。
 
@@ -185,10 +185,10 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 ## 日常使用
 沒叫 skill 時，dkbo 不會啟動 —— 在專案裡開一個 session 就是一個普通的 session。要用才叫：斜線指令只有 claude 有，領導若是 codex 或 agy（`DK_LEADER_KIND`），沒有斜線指令可打，改指名對應的 SKILL.md：`.dkbo/skills/plan/SKILL.md`、`.dkbo/skills/run/SKILL.md`、`.dkbo/skills/brain/SKILL.md`。
 - 開任務：`/dkbo-plan`，然後說「開任務 login，顯示名『使用者登入』，需求是…」。它先判流程級別（下一條），大的任務在寫 brief 前先追問（grill，最多 5 題，回答逐字寫進 `request.md` 的 `## 追問`），再寫 `request.md`、`brief.md`（每條驗收標準同一行寫 `（檢查：<方法>）`），`dk-brief-check` 過了才進入審查；接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief，上限 4 輪，過關規則見下面的「計畫審查收斂迴圈」，過了才把需求原文、brief、裁定摘要、級別與「修好了但沒有再複審」的必改清單給你確認（關卡①）後停下來；你確認完叫 `/dkbo-run` 開始分波派工，開跑後不再停下來問你（員工升報由領導自己裁定，記 `ruling: [自主]`），結案時給你 report 拍板（關卡③），裡面列出這些自主裁定供你複核。
-- 流程級別：開任務或派雜務前，領導先判小／中／大，用一句話講級別與原因，你可以改（任務的 brief 標頭寫「（人指定）」）。判斷規則只有 `LEADER.md`「流程級別」那一份。小：不開任務，直接派雜務。中：簡短計畫（不追問、1 波、審 1 輪、驗收標準以 8 條為度）。大：先追問再走完整計畫、有必改時至少審 2 輪。它記在 brief 標頭的 `級別：`，`dk-brief-check` 檢查值與 `中` 的數量條件，`--gate1` 放行時凍結成 process 的 `level <值>`。流程級別是開工前判、決定計畫走多深；`dk-tier` 的審查等級是程式寫完後照 diff 判、決定派幾位程式審查，兩者互不換算。沒有 `級別：` 行的舊任務不受影響，腳本行為照舊。
+- 流程級別：開任務或派雜務前，領導先判小／中／大，用一句話講級別與原因，你可以改（任務的 brief 標頭寫「（人指定）」）。判斷規則只有 `LEADER.md`「流程級別」那一份。小：不開任務，直接派雜務；程式改動預設走輕量路線（1 位做、1 位審，見「輕量路線」）。中：簡短計畫（不追問、1 波、審 1 輪、驗收標準以 8 條為度）。大：先追問再走完整計畫、有必改時至少審 2 輪。它記在 brief 標頭的 `級別：`，`dk-brief-check` 檢查值與 `中` 的數量條件，`--gate1` 放行時凍結成 process 的 `level <值>`。流程級別是開工前判、決定計畫走多深；`dk-tier` 的審查等級是程式寫完後照 diff 判、決定派幾位程式審查，兩者互不換算。沒有 `級別：` 行的舊任務不受影響，腳本行為照舊。
 - 計畫審查收斂迴圈：第 1 輪派人後記 process `brief-review round 1 <別名…>`，每一輪各記一條 round 行、每位 reviewer 各寫一份該輪報告（第 1 輪 `state/reviewer-<別名>.report.md`，第 N 輪 `state/reviewer-<別名>.r<N>.report.md`，不覆寫上一輪）。必改數以報告 `## 結論` 為準（`可以開工` 是 0、`要改 N 處` 是 N），**0 只能來自報告**：沒有報告時才看 verdict 的 `要改 N 處` 回退值，verdict 只能讓數字變多、不能變少，寫 `ok` 或 `可以開工` 但沒有報告的那一輪算略過。領導改完 brief 跑 `dk-brief-review --recheck`：pane 還在就送 `[TASK] 第 N 輪複看` 請**同一位**續看（不重開、不關 pane）。每開一輪把當時的 brief 存成 `briefs/brief.r<N>.md`；有 `級別：` 行、不是佇列任務、前面恰好 1 個有效輪、這位在那一輪交過結論、那一輪的快照還在，五條都成立時（第 2 輪），續看只複查改過的地方（讀 diff、改過與引用到它的段落，逐條核對前一輪必改），其餘情況整份 request 與 brief 重讀。pane 不在才派同 kind 的人替補（kind 熔斷時用 `--recheck --kinds <k>`）。第 1 輪必改為 0 就過。仍有必改時可以**收尾**（改完不再開一輪就過關卡①），條件是：`中` 至少 1 個有效輪、`大` 至少 2 個（現在標 `中`、不含人指定，而唯一有效輪的快照標的是大、沒有級別行或快照不在，也要 2 個）；領導在該輪 verdict 之後用 `dk-process "brief-review settled <N>: <別名>#<i>: <怎麼處理> / …"` 把每位的必改從 `#1` 起逐條交代（`<怎麼處理>` 要寫實際做法，照抄範例不算）；`dk-brief-check` 沒有 FAIL。舊任務與佇列任務不收尾，仍要必改為 0；佇列任務在建立時就於 `.task.env` 留記號，移出佇列後仍算。第 3 輪預設不做，計畫改動很大（目標、級別、成員、波次表、共用契約或驗收標準大幅增刪）時領導自己再開。`dk-task-new <short> --gate1` 用機械方式擋：該輪還沒裁定、沒收斂又不能收尾、結案方式不合法都過不了關卡；`brief-review skipped:` 蓋不過最後一個有效輪的必改，一個有效輪都沒有（kind 全熔斷）時才等同不審放行——此時等額度回來，或 `dk-task-close --abandon`。收斂後動到必改等級的內容，照樣 `--recheck` 再審一輪（腳本在已收斂時也放行，輸出提示「已收斂，這一輪是收斂後的再審」），新開的那一輪照同一套規則。上限 4 個有效輪，到上限仍有必改，領導停下來把走勢（如 `必改數走勢：第1輪 4 → 第2輪 4 → 第3輪 3 → 第4輪 2`）給你看，你三選一：照現狀開工（`dk-task-new <short> --gate1 --over-cap "<你的原話>"`）、再審一輪（`dk-brief-review --recheck --over-cap "<原話>"`）、放棄（`dk-task-close --abandon`）；兩種 `--over-cap` 都記 `brief-review over-cap: <原話>`，原話不得含換行、`"`、`$`、反引號、反斜線。走勢是各輪每位 reviewer 必改數的總和：兩位抓到同一件事會算兩次，收斂只看是不是 0（收尾不改走勢、不多算一輪）。別名池 p1–p12，用完時用 `--kinds` 少派幾個 kind，或 `--abandon`／交人決定。計畫審查迴圈裡 `DK_REVIEW_MIN` 要等該輪全員交，不適用達人數就走。`--recheck` 有人送不出（pane 在 `.panes` 但 agent 已不在）時，已送出者的 round 行仍會記，再報錯；要先 `dk-wave-close --agent <agent>` 關掉它，並**盡快**用不帶 `--recheck` 的 `dk-brief-review` 補派——這段時間差裡已送出的人若先交完報告，補派會被「先記 verdict」擋下。
 - 交棒（0.11.0 起）：`dk-task-new` 只建任務資料夾，不切 worktree、不開 tab——計畫完可能不做，不先付那些成本。你叫 `/dkbo-run` 的那一刻，`dk-leader <short> --run` 才把任務「實體化」：對 `settings.env` 的 `DK_REPOS` 每個 repo 各切一個 `dk/<short>` 的 worktree、跑一次 `DK_SETUP_CMD` 依賴鉤子、用 `herdr tab create` 在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它並記 process）開一個任務根 tab（label 是 `<產品>・<任務>・<狀態>`，見下方「取名與遠端控制」），並在它的根 pane 起一位執行領導交棒——你這個 session 的任務就結束了，員工格子從此填在那個 tab，你的 session 可以空出來開下一個 `/dkbo-plan`。單 repo 專案（`DK_REPOS` 是空字串）一樣走開 tab 與交棒，只是只切一個 worktree。任何一步在 agent 起來之前失敗都會整組 rollback（worktree、分支、tab、`.task.env`），重跑 `--run` 是幂等的。
-- 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它照流程級別判：小改（沒撞在線成員的檔）講一句就直接派雜務，中、大建議你開任務；自己不動手。程式雜務會先跑完整測試才合併（見下方「雜務測試關卡」）。
+- 雜務與諮詢：`/dkbo-brain`，然後說「翻譯 README 成英文」「先修登入頁那個 bug」「這個設計該走哪條路」。它照流程級別判：小改（沒撞在線成員的檔）講一句就直接派雜務，中、大建議你開任務；自己不動手。程式改動預設走輕量路線，審過而且測試綠了才合併（見下方「雜務測試關卡」與「輕量路線」）。
 - 領導失憶或對話太長：`dk-leader` 起的 claude 領導，在它的 pane 打 `/clear` 就好（見下方「清對話自動恢復」）；其他 session 清掉之後重新叫原本的 skill（`/dkbo-run` 第一步就是 `dk-resume`）。
 - 想知道現在做到哪：隨時跑 `.dkbo/bin/dk-resume`，不必先叫 skill —— 它是唯讀看板，開頭就印任務與本波已進行多久、每位員工等了幾分鐘。
 - 多個任務並跑：`dk-brief-check` 在既有各段之後多一段「並跑」，讀每個進行中任務（INDEX 狀態 `planning`、`running`，planning 也算；`done`／`abandoned` 不比，也不跟自己比）的 brief 所有權表，與本 brief 比對（判定函式 `dk_glob_overlap`，與任務內重疊檢查共用，多 repo 的 `<名>:` 前綴不同不算重疊）。**只 WARN、不擋**：要不要排隊是人的決定。有非熱點重疊就每個對方任務一行 `WARN 並跑 <短名>（<計畫中或進行中>）: 與本任務重疊：<本方 glob>↔<對方 glob>`；只重疊熱點則一行 `INFO 並跑 …（可並跑，合併時預期機械式衝突）`，不計入 WARN、不影響最後的 `OK`；讀不到對方所有權表是 `WARN 並跑 <短名>: 讀不到所有權表，無法比對`；沒有任何 `WARN 並跑` 就印 `並跑：可（<短名>（…）、…）`，沒有其他任務則這一段什麼都不印。熱點由 `settings.env` 的 `DK_HOTSPOTS`（空白分隔，例 `CHANGELOG.md locales/*.json`，預設空）決定，只影響 WARN 與 INFO 的分級；`WARN 並跑` 時領導在計畫階段決定排隊（全域約束寫明等哪個任務合併、記 ruling）或縮小所有權。
@@ -217,6 +217,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
   - 行數只算程式的增＋刪，不算測試、文件、圖片、`changes/`、`.dkbo/tasks/`；改名算刪掉舊檔加上新檔。多 repo 各自算、加起來判一個等級。
   - small：130 行以內。heavy：碰到任一危險類別，或超過 400 行，或超過 20 個程式檔。其餘 medium。判不出來 exit 1，一律當 heavy。
   - 危險類別內建登入與權限、金流、資料庫 migration、刪除或覆蓋資料、併發與鎖、密鑰、CI 設定，看程式檔的路徑與增刪的行（註解也算，寧可多判）。專案自己的寫在 `settings.env` 的 `DK_RISK_PATHS`（空白分隔的 glob，`*` 會跨 `/`，多 repo 可加 `<名>:` 前綴）；沒有這個鍵就是沒有。只認進版控的那一份。
+  - `dk-review` 與 `dk-brief-review` 都收 `--model M`、`--effort E`，兩種派工方式都有效；名單裡有一個 kind 不支援就一位都不派。`dk-brief-review --recheck` 續看同一位時不能換模型，只用在替補。
   - `dk-review` 沒帶 `--tier` 就照等級派：small 一位 M 檔（`DK_REVIEW_MIN` 要更多就照它）；medium 照 `DK_REVIEW_KINDS` 與 `DK_REVIEW_TIER`；heavy 至少兩位，一位照驗收標準核對、一位專找漏洞，只設一個 kind 就派兩位同 kind。只有一波的任務一律 L 檔 high effort。帶了 `--tier` 就照指定的，等級只記錄。
   - 領導只能往上調：`dk-tier N --raise medium|heavy "<理由>"`，記 `tier-raise`；往下調 exit 2。
   - 等級記在 process 的 `tier N …` 行。`dk-metrics` 印每波的等級，`--all` 另有 `## 審查等級` 表（任務數、審查抓到的 Important、審後才發現的問題），少於 20 個任務標「樣本不足」，舊任務是「未記錄」。
@@ -251,7 +252,7 @@ Claude 雲端總管（選用）的做法與環境設定見 [CLOUD.md](CLOUD.md)�
 - 清之前先叫領導把還沒寫下的裁定與進度存檔；沒寫進檔案的東西清掉就沒了。`/clear` 要你自己打，dkbo 不會替你清。
 
 ## 雜務測試關卡
-程式雜務（`dk-chore <角色> --code`）由 `dk-chore-close <agent>` 收：**測試綠了才合併**，而且在關 pane 之前測。只有小改才用一個人的雜務做完，什麼算小改見 `LEADER.md` 的「流程級別」。
+程式雜務（`dk-chore <角色> --code`）由 `dk-chore-close <agent>` 收：**測試綠了才合併**，而且在關 pane 之前測。這條路沒有審查，只留給一兩行、改錯也看得出來的雜事，或你指定不用審；其他小改走下面的「輕量路線」。什麼算小改見 `LEADER.md` 的「流程級別」。
 
 - 順序：取 `.sessions/merge.lock`（和任務結案互斥）→ 主分支有新的程式變動就先 `git merge` 接進雜務 worktree → `DK_SETUP_CMD` 非空先跑一次 → 跑 `DK_TEST_CMD` → 綠了才合併，合併成功才關 pane。測試期間主分支又有程式變動就再接再測，最多 3 次；只多了任務記憶的 commit 不算。雜務分支沒有任何 commit 就不測。測試期間員工還活著，所以只合併測過的那個 commit：雜務 worktree 的已追蹤檔要跟 HEAD 一模一樣（開測前、綠燈後都查），分支有新 commit 這次結果就不算數。測試後多出來的未追蹤檔不擋，刪 worktree 前在 stderr 列出檔名（前 20 行加總數）。
 - exit 7：測試紅。印 log 最後 20 行（全文在 `.sessions/chores/<agent>.test.log`），不合併、pane 與 worktree 都留著；把失敗轉給員工修，修完重跑。測試在 worktree 留下的產物清掉就好，別 commit。log 在合併成功或 `--abandon` 時刪掉。
@@ -259,12 +260,30 @@ Claude 雲端總管（選用）的做法與環境設定見 [CLOUD.md](CLOUD.md)�
 - exit 1：前置不過或追不上主分支；依賴鉤子失敗會印「依賴鉤子失敗，不是測試紅」。都不合併，pane 也不關。常見的另外兩類：
   - 主樹不能合併：detached HEAD（含 rebase、bisect 做到一半）、有會被合併覆蓋的未 commit 改動、做到一半的 merge／cherry-pick／revert、未解的衝突檔。先在主樹處理完再重跑。
   - 雜務這邊不能合併：已追蹤檔被改過沒 commit、一開始就有未追蹤檔、測試期間分支有新 commit、找不到雜務分支的 worktree（被刪掉或員工切到別的分支）、接主分支失敗但不是衝突。等員工做完、commit、切回分支、回 `[DONE]` 後重跑。
-  - 碰到危險類別（見「審查分級」）或判不出來：雜務沒有審查，改開任務做。你明講要放行，才用 `--allow-risk "<你的原話>"` 重跑；類別與原話寫進雜務檔的關閉行與 `tasks/INDEX.md`。只看危險類別，行數多不擋。
+  - 碰到危險類別（見「審查分級」）或判不出來：雜務不自動合併，改開任務做。你明講要放行，才用 `--allow-risk "<你的原話>"` 重跑（輕量雜務碰到 `DK_RISK_PATHS` 時帶了也不放行）；類別與原話寫進雜務檔的關閉行與 `tasks/INDEX.md`。只看危險類別，行數多不擋。
   - 依賴鉤子或測試自己改到已追蹤檔的專案每次都會停在這裡：先還原那些檔，再修鉤子或測試，或用 `--skip-tests`。
 - `DK_TEST_CMD` 是空的：stderr 警告「沒有測試就合併」後照走。
 - `--skip-tests "<原因>"`：不跑依賴鉤子與測試（仍接主分支、查衝突），原因寫進雜務檔的關閉行與 `tasks/INDEX.md` 的結論。原因不得空、不得含換行；只用於程式雜務，不能和 `--abandon` 一起給。
 - 非 `--code` 雜務與 `--abandon` 照舊，不測。
 - 多 repo 專案：`dk-chore <角色> "<交代>" --code --repo <名>` 在那個 repo 開 worktree 與分支（沒給 `--repo` → exit 1），記錄檔多一行 `repo=<名>`；`dk-chore-close` 照記錄在那個 repo 接主分支、跑依賴鉤子（`DK_SETUP_CMD_<名>`）與測試（`DK_TEST_CMD_<名>`，主 repo 用不帶名字的兩鍵）、合併，結果記成 `merged <sha>（repo <名>）`。上面講的主分支、主樹與 `DK_TEST_CMD` 都指那個 repo 的；它沒設測試指令就照樣警告後合併，不借主 repo 的。記錄的 repo 在 `DK_REPOS` 找不到就停下、什麼都不動。非程式雜務與單 repo 專案不變。
+
+### 輕量路線
+判成小的程式改動預設走這條：1 位做、1 位審，不寫 brief、不分波、不做計畫審查與整枝評議。
+
+```bash
+dk-chore <角色> "<交代>" --light --files "<預計要改的檔或 glob>"   # 派人做
+dk-chore --review <agent>                 # 他回 [DONE] 後派人審；修完再跑一次，由同一位複看
+dk-chore --fix <agent> "<一句>"           # 必改或測試紅：退回同一位做的人
+dk-chore-close <agent>                    # 核對全過才合併
+```
+
+- 做的人與審的人都預設 `sonnet/medium`（不是 claude 的 kind 用它的 S 檔）。`--kind`、`--model`、`--effort` 改做的人，`--review-kind`、`--review-model`、`--review-effort` 改審的人。`--light` 不能跟 `--tier`、`--cwd` 併用，不加 `--code` 也一樣是程式雜務。
+- 開頭就要有測試指令：`DK_TEST_CMD`（多 repo 加 `--repo <名>`，用那個 repo 的）是空的就不派。
+- 全部成立才合併：這一輪審查交了件、結論是必改 0 而且跟清單條數一致、要合併的就是審過的那個 commit（收尾時腳本自己乾淨接進主分支的那一筆不用重審）、測試真的跑過而且綠。審完又 commit、測試紅了再修，都要重審。`--skip-tests` 不能用；主分支上本來就紅的測試也照擋，改走 `/dkbo-plan`。
+- 碰到 `DK_RISK_PATHS` 就擋，開頭、派審查、收尾各查一次，帶 `--allow-risk` 也不放行，改走 `/dkbo-plan`。`--files` 寫得太寬、可能碰到也擋，寫窄一點再派。改到 `--files` 以外的檔只提醒並記錄。
+- 換人只有 `--handoff "<原因>"`（接在 `--review` 或 `--fix` 後面）。不做了用 `dk-chore-close <agent> --abandon`。
+- 兩種派工方式都能用：`--workers panes|subagents`，沒帶就照 `DK_WORKERS`。子代理模式不用 herdr，只支援 claude。照印出的參數叫 Agent 工具後，記 `dk-chore --agent-id <agent> <id>`，審查員名是 `<agent>-rv`。收尾或換人時查不出子代理停了沒，就要你先用 `TaskStop` 停掉，再帶 `--stopped` 重跑。
+- 雜務檔最後有一段機器寫的紀錄：誰做、誰審、模型、換人、每輪必改數、測試與結果。
 
 ## 已知的紅測試
 任務開工前就紅的測試，不該卡住每一波，也不能當成全過。領導登記過的才放行：
