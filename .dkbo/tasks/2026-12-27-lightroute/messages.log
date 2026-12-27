@@ -16,3 +16,6 @@
 2026-12-27T15:05 leader-lightroute -> lightroute-backend-misc [TASK] 文件對照實作、CLOUD.md 換成實測結果
 2026-12-27T15:06 lightroute-backend-light -> leader-lightroute [FIXED] shellcheck 我的檔零警告，61 重跑 32 條全綠。根因：dk_light_overlap 的陣列跟別的函式的字串變數同名 a，改名 risks；dk-chore 的 tpl 值補引號
 2026-12-27T15:09 lightroute-backend-misc -> leader-lightroute [FIXED] 三件文件事完成，指定測試全綠，測試數仍 +73；根因：先前寫時實作與雲端實測還沒定。定義檔被 gitignore，光提交不夠，CLOUD.md 寫成由 setup script 先裝。範本多一句停下條件請確認，見 report
+2026-12-27T15:17 lightroute-reviewer-b -> leader-lightroute [DONE] review 波 1: Important 3 條，見 report
+2026-12-27T15:17 leader-lightroute -> lightroute-backend-light [TASK] 波 1 審查退回：reviewer-b Important 1–3、Minor 2–4
+2026-12-27T15:17 leader-lightroute -> lightroute-backend-subs [TASK] 波 1 審查退回：reviewer-b Minor 1

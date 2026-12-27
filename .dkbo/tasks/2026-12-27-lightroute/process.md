@@ -57,3 +57,7 @@
 2026-12-27T15:10 ruling: CLOUD.md 範本保留「Agent 工具找不到 dkbo-worker 就停下來說」；比默默改用沒有 dk-guard 的子代理保守
 2026-12-27T15:10 agent-id lightroute-reviewer-a 7a0f0017-64b1-4f2a-85e2-ef028ef49004
 2026-12-27T15:10 agent-id lightroute-reviewer-b af769ede-02e9-4ee6-839f-635d1b200cde
+2026-12-27T15:18 rework 1 backend-light important
+2026-12-27T15:18 rework 1 backend-light minor
+2026-12-27T15:18 rework 1 backend-subs minor
+2026-12-27T15:18 ruling: 採納 reviewer-b 的 3 條必改與 4 條 Minor — 都能重現而且修法小 — 若錯多一輪修正
