@@ -31,7 +31,7 @@
 4. **轉達**：員工之間的 `dk-msg` 也只落紀錄（在 `dk-resume` 的「未處理訊息」）。你要自己轉：把原文當 `dk-msg` 的內文送給對方，再 SendMessage。qa 送的 `[BUG]` 已算進返工，轉達時用 `[TASK] 見 messages.log 的 [BUG]`。
 5. **先派 dev、交齊再派 qa**：子代理不能互相等，qa 跟 dev 同時起跑只會先結束，再多叫醒一次。
 6. **交棒**：`dk-leader <short> --run` 只切 worktree、跑依賴鉤子，不開 tab、不換 session，跑完接著開波。
-7. **收工**：`dk-wave-close` 不會停掉還在跑的子代理；還沒停就先用 TaskStop。
+7. **收工**：`dk-wave-close` 不會停掉還在跑的子代理；還沒停就先用 TaskStop。整枝評議裁定後要 `dk-wave-close --agent <任務>-reviewer-<x>` 收掉那位審查員，`dk-task-close` 才會放行（多窗格也一樣）。
 8. **/clear 或重開 claude 之後**：`dk-resume <任務>` 重新綁定，它會列出還沒交差的人與 `dk-spawn … --resume` 指令。一律照指令重派，新的一位從 state 檔續作。
 9. **額度**：沒有守望替你熔斷。撞到額度就停下等恢復；沒有別的 kind 可換。
 
