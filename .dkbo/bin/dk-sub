@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# dk-sub id <agent> <agentId>  — 子代理任務：記下 Agent 工具回的 agent ID（dk-msg 靠它指路）。
+# dk-sub done <agent>          — 子代理回了 [DONE] 之後由領導跑：檢查 state、代記 messages.log；
+#                                本波非「待命」的 dev 都交了就記 dev-done（子代理模式沒有守望）。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/state.sh"
+usage="usage: dk-sub id <agent> <agentId> | dk-sub done <agent>"
+cmd="${1:-}"; agent="${2:-}"
+case "$cmd" in id) [ $# -eq 3 ] || dk_die "$usage";; done) [ $# -eq 2 ] || dk_die "$usage";; *) dk_die "$usage";; esac
+dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+dk_dir_is_sub "$dir" || dk_die "dk-sub 只用在子代理任務；$(basename "$dir") 是 panes 模式"
+in_panes() { awk -v n="$1" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; }
+if ! in_panes "$agent" && in_panes "$DK_SHORT-$agent"; then agent="$DK_SHORT-$agent"; fi
+in_panes "$agent" || dk_die "$agent 不在 $dir/.panes（還沒 dk-spawn，或已經收掉了）"
+
+if [ "$cmd" = id ]; then
+  [[ "$3" =~ ^[A-Za-z0-9_.:-]+$ ]] || dk_die "agent ID 只能是英數與 _ . : -，得到 '$3'"
+  mkdir -p "$dir/.blocked"; printf '%s\n' "$3" > "$(dk_sub_idfile "$dir" "$agent")"
+  echo "$agent agentId=$3"; exit 0
+fi
+
+group=$(awk -v n="$agent" '$1==n{print $4; exit}' "$dir/.panes")
+sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"
+grep -q '^status: done' "$sf" 2>/dev/null || dk_die "$sf 還不是 'status: done'：請它寫好 state 與 report（dk-msg $agent \"[TASK] …\"）"
+if [ "$group" = dev ]; then
+  err=$(dk_state_format_error "$sf" "$dir"); [ -z "$err" ] || dk_die "state 格式錯（$sf）：$err"
+fi
+# 派工（dk-spawn）與指派（dk-msg 的 [TASK]／[BUG]）時各存一份 state 的 cksum：一字沒動＝上一輪留下的 done
+snap="$dir/.blocked/$agent.spawn"
+if [ -s "$snap" ] && [ "$(cat "$snap")" = "$(cksum < "$sf")" ]; then
+  dk_die "$sf 從派工／上次指派後沒有改過，不算本次交件：請它做完改寫 state 與 report 再回 [DONE]"
+fi
+dk_process "sub-done $agent"
+echo "$(dk_now) $agent -> $(dk_leader_name) [DONE] dk-sub done" >> "$dir/messages.log"
+echo "done $agent"
+
+# dev-done：本波 brief 裡非「待命」的 dev，本次 wave-open 之後都有比最後一次 spawn 晚的 sub-done，state 也還是 done
+[ -n "${DK_WAVE:-}" ] && [ "$group" = dev ] || exit 0
+standby=" $(dk_brief_wave_standby "$dir/brief.md" "$DK_WAVE" | tr '\n' ' ')"
+devs=""; cnt=0; mine=0
+for m in $(dk_brief_wave_upstream "$dir/brief.md" "$DK_WAVE"); do
+  case "$standby" in *" $m "*) continue;; esac
+  a="$DK_SHORT-$m"
+  awk -v n="$DK_WAVE" -v a="$a" '
+    $2 == "wave-open" && $3 == n { ok = 0 }
+    $2 == "spawn" && $3 == a { ok = 0 }
+    $2 == "reassign" && $3 == a { ok = 0 }
+    $2 == "sub-done" && $3 == a { ok = 1 }
+    END { exit !ok }' "$dir/process.md" || exit 0
+  grep -q '^status: done' "$dir/state/$m.md" 2>/dev/null || exit 0
+  [ "$a" != "$agent" ] || mine=1
+  devs="${devs:+$devs, }$m"; cnt=$((cnt+1))
+done
+[ "$mine" = 1 ] || exit 0
+dk_process "dev-done wave $DK_WAVE ($cnt: $devs)"
+echo "wave $DK_WAVE dev 全員完成（$cnt 位：$devs）→ dk-review-pack $DK_WAVE"

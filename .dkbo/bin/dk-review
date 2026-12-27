@@ -30,7 +30,10 @@ if [ -z "$kinds" ]; then
     *)       kinds="$DK_REVIEW_KINDS"; from_settings=1;;
   esac
 fi
-use=$(dk_review_kinds "$kinds" dk-review "review $n") || exit 1
+if [ -n "$kinds_arg" ]; then ksrc="--kinds"
+elif [ "$from_settings" = 1 ]; then ksrc="settings.env 的 DK_REVIEW_KINDS"
+else ksrc="brief 波次表審查欄的 kinds:"; fi
+use=$(dk_review_kinds "$kinds" dk-review "review $n" "$ksrc") || exit 1
 # 等級。判不出來一律當 heavy
 if [ "$task" = 1 ]; then targ=--task; else targ="$n"; fi
 if tout=$("$DK_ROOT/bin/dk-tier" "$targ" 2>&1); then

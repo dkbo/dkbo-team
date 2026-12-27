@@ -112,14 +112,48 @@ dk_task_dir() {
   # 那個狀態」，不是函式最後一個指令的狀態。dk_env_set 的第一行是 `d=$(dk_task_dir) || return 1`，
   # 所以掛了 rollback 型 trap EXIT 的失敗路徑上，每一次 dk_env_set 都在第一行靜默退出。
   if [ -n "${DK_TASK_DIR:-}" ]; then echo "$DK_TASK_DIR"; return 0; fi
-  local f="$DK_ROOT/.sessions/${HERDR_PANE_ID:-none}"
+  # 沒有 pane id（不在 herdr 裡）時退回子代理任務的綁定；這個檔只有子代理任務會寫（dk_bind）
+  local f="$DK_ROOT/.sessions/${HERDR_PANE_ID:-subagent}"
   [ -f "$f" ] || dk_die "no task bound to this pane; run dk-task-new or dk-resume <task>"
   echo "$DK_ROOT/tasks/$(cat "$f")"
 }
 dk_task_env() {
   local d; d=$(dk_task_dir) || return 1
+  # 沒有 DK_STAFF 鍵的舊任務＝panes：不能吃到呼叫端環境繼承來的值
+  unset DK_STAFF
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
+}
+# ── 子代理模式（.task.env 的 DK_STAFF="subagent"；沒有這個鍵＝panes）──────────────────
+# 直接讀檔、不看環境變數：呼叫端多半還沒 source .task.env。
+dk_dir_is_sub() { [ -n "${1:-}" ] && grep -q '^DK_STAFF="subagent"$' "$1/.task.env" 2>/dev/null; }
+dk_is_sub() { local d; d=$(dk_task_dir 2>/dev/null) || return 1; dk_dir_is_sub "$d"; }   # 目前綁定的任務
+dk_require_herdr_task() { # [TASK_DIR] — 子代理任務不需要 herdr；其他照舊 dk_require_herdr。不帶參數＝目前綁定的任務
+  if [ $# -gt 0 ]; then if dk_dir_is_sub "$1"; then return 0; fi
+  elif dk_is_sub; then return 0; fi
+  dk_require_herdr
+}
+dk_bind() { # TASK_DIR — 把呼叫者綁到任務：panes 綁 pane；子代理任務另寫 .sessions/subagent，不在 herdr 裡也找得到
+  local t; t=$(basename "$1"); mkdir -p "$DK_ROOT/.sessions"
+  if dk_dir_is_sub "$1"; then
+    echo "$t" > "$DK_ROOT/.sessions/subagent"
+    [ -z "${HERDR_PANE_ID:-}" ] || echo "$t" > "$DK_ROOT/.sessions/$HERDR_PANE_ID"
+  else echo "$t" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"; fi
+}
+dk_unbind_sub() { # TASK_DIR — 只拿掉指著這個任務的綁定
+  local f
+  for f in "$DK_ROOT/.sessions/subagent" ${HERDR_PANE_ID:+"$DK_ROOT/.sessions/$HERDR_PANE_ID"}; do
+    if [ "$(cat "$f" 2>/dev/null || true)" = "$(basename "$1")" ]; then rm -f "$f"; fi
+  done
+}
+dk_sub_idfile() { echo "$1/.blocked/$2.subid"; }   # TASK_DIR AGENT → 子代理的 agent ID 記在哪
+dk_sub_id() { cat "$(dk_sub_idfile "$1" "$2")" 2>/dev/null || true; }
+dk_sub_kinds_check() { # "KINDS" 來源 [另一個改法] — 子代理任務只能派 claude；有別的就死（在派任何人之前叫）
+  local k
+  # shellcheck disable=SC2086  # split kinds on purpose
+  for k in $1; do
+    [ "$k" = claude ] || dk_die "子代理模式只能用 claude，但$2 指定了 '$k'：改成 claude（或拿掉那一項${3:+，或$3}）；一定要用 $k 就另開 panes 任務（dk-task-new --staff panes）"
+  done
 }
 dk_process() { local d; d=$(dk_task_dir) || return 1; echo "$(dk_now) $*" >> "$d/process.md"; }
 dk_leader_name() { echo "leader-${DK_SHORT:?}"; }
@@ -176,6 +210,7 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
   DK_LAYOUT="grid"
   DK_REPOS=""; DK_SETUP_CMD=""
+  DK_STAFF_MODE="panes"   # 員工怎麼派：panes（herdr 窗格）或 subagent（Claude Code 子代理）；dk-task-new 時凍結進任務
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
   DK_PR_BASE=""; DK_PRIVATE_WORDS=""   # PR 交付的收件分支（空＝不走）與私有字，見 dk-ship deliver
@@ -195,7 +230,7 @@ dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, t
   fi
   dk__settings_local "${1:-}"
   export DK_TEST_CMD DK_REVIEW_KINDS DK_REVIEW_MIN DK_REVIEW_TIMEOUT_MIN DK_TAB1_SLOTS DK_LEADER_KIND DK_WAVE_TIMEOUT_MIN DK_REVIEW_TIER DK_LAYOUT DK_SETTINGS_WARNED
-  export DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL DK_PR_BASE DK_PRIVATE_WORDS
+  export DK_STAFF_MODE DK_REPOS DK_SETUP_CMD DK_GATE1_AUTO DK_GATE1_HOLD DK_PRODUCT DK_RC DK_GH DK_PUSH_MAIN DK_TEST_LOCAL DK_PR_BASE DK_PRIVATE_WORDS
   # DK_TEST_CMD_<名> 與 DK_SETUP_CMD_<名> 是每個 repo 一條的動態鍵，沒辦法在預設區列舉；
   # source 完之後一起 export，子行程（dk-wave-close 起的 gate c、dk-leader 起的鉤子）才看得見。
   local v

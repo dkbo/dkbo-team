@@ -128,12 +128,19 @@ while IFS='|' read -r w _type m _what tier _done review; do
   if [ "$w" -ne "$prev" ]; then [ "$w" -eq $((prev+1)) ] || fail "波次表 $w" "波號不連續（上一列是 $prev）"; prev="$w"; fi
   [[ "$members" == *" $m "* ]] || fail "波次表 $w $m" "成員不在所有權表"
   [[ "$tier" =~ ^[SML]$ ]] || fail "波次表 $w $m" "難度只能 S/M/L，得到 '$tier'"
+  if dk_dir_is_sub "$tdir" && r=$(dk_member_role "$m"); then
+    rf="$DK_ROOT/roles/${r%% *}.md"; k=$(dk_fm "$rf" kind)
+    [ -z "$k" ] || [ "$k" = claude ] || fail "波次表 $w $m" "子代理任務只能用 claude，角色檔 $rf 指定了 '$k'：改它的 kind:"
+  fi
   case "$review" in
     ""|預設|skip:\ ?*) ;;
     kinds:\ ?*)
       read -ra ks <<< "${review#kinds:}"
       [ "${#ks[@]}" -ge 1 ] && [ "${#ks[@]}" -le 3 ] || fail "波次表 $w" "kinds 須 1 至 3 個"
-      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"; done;;
+      for k in "${ks[@]}"; do
+        [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"
+        if [ "$k" != claude ] && dk_dir_is_sub "$tdir"; then fail "波次表 $w" "子代理任務只能用 claude，審查欄 kinds: 有 $k：改成 kinds: claude 或 預設"; fi
+      done;;
     *) fail "波次表 $w" "審查欄須為 預設、skip: <理由> 或 kinds: <k1> [k2] [k3]，得到 '$(unesc "$review")'";;
   esac
 done <<< "$(printf '%s\n' "$waves" | sed "s/\\\\|/$esc/g")"

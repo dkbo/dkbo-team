@@ -2,14 +2,18 @@
 # dk-wave-close [--force] [-m "<commit msg>"] | dk-wave-close --agent <agent>
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/submode.sh"
+dk_require_herdr_task
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+subm=0; ! dk_dir_is_sub "$dir" || subm=1
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
   a="${2:-}"; [ -n "$a" ] || dk_die "usage: dk-wave-close --agent <agent>"
   line=$(awk -v a="$a" '$1==a' "$dir/.panes" | tail -1); [ -n "$line" ] || dk_die "no live pane for $a"
   read -r _ pane _ _ tab _ <<< "$line"
-  herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+  if [ "$subm" = 1 ]; then
+    id=$(dk_sub_id "$dir" "$a"); rm -f "$(dk_sub_idfile "$dir" "$a")"; tab=0
+    [ -z "$id" ] || echo "dk-wave-close: 先停掉它的子代理：TaskStop $id" >&2
+  else herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true; fi
   mkdir -p "$dir/.blocked"   # 與 dk-msg redispatch、dk-spawn 同一把鎖：背景送達的 redispatch 可能同時改寫 .panes
   ( flock -w 5 9 || true
     grep -v "^$a " "$dir/.panes" > "$dir/.panes.tmp" || true; mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
@@ -107,6 +111,18 @@ if [ "$legacy" = 0 ]; then
     done <<< "$changed"
   fi
 fi
+# AC8：子代理沒有 guard、cwd 是主樹：有獨立 worktree 的波，主樹從開波到結波不該有任務紀錄以外的變動
+if [ "$subm" = 1 ] && [ "$legacy" = 0 ] && [ -n "$n" ] && [ "${DK_WORKTREE:-}" != "$DK_PROJECT_ROOT" ]; then
+  if ! drift_main=$(dk_main_drift "$dir/waves/$n.main.snap"); then
+    problems="$problems\n  比不出主樹從開波到現在的變動（$dir/waves/$n.main.snap 不在或 git 失敗）"
+  elif [ -n "$drift_main" ]; then
+    while IFS= read -r p; do
+      problems="$problems\n  main tree changed: $p"
+      dk_process "violation main-tree: $p"
+    done <<< "$drift_main"
+    problems="$problems\n  （主樹 $DK_PROJECT_ROOT：可能是子代理寫錯地方，也可能是別的任務結案；確認後 --force，但它會一併跳過其他閘）"
+  fi
+fi
 if [ -n "$problems" ] && [ "$force" = 0 ]; then printf 'dk-wave-close: refused (use --force to close anyway):%b\n' "$problems"; exit 1; fi
 # reviewer 看的是 dk-review-pack 那一刻的快照，qa 與 dev 的修正可能在那之後才落地。比對最後一份
 # 差異包（N.diff.sums）與現在的 diff：一樣就記 review-covered，不一樣就把審後才改的檔列出來記
@@ -201,7 +217,10 @@ while read -r agent pane _epoch _group tab _; do
     [ "$(awk '/^touched:/{t=1; n++; next} t && /^  - /{next} {t=0; n++} END{print n+0}' "$sf")" -le 20 ] \
       || echo "dk-wave-close: state too long: $sf"
   fi
-  herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1))
+  if [ "$subm" = 1 ]; then
+    id=$(dk_sub_id "$dir" "$agent"); rm -f "$(dk_sub_idfile "$dir" "$agent")"; closed=$((closed+1)); tab=""
+    if [ -n "$id" ] && ! grep -q '^status: done' "$sf" 2>/dev/null; then echo "dk-wave-close: $agent 還沒做完，停掉它：TaskStop $id" >&2; fi
+  else herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1)); fi
   if [ -n "${tab:-}" ] && [[ " $tabs " != *" $tab "* ]]; then tabs="$tabs $tab"; fi
 done < "$dir/.panes"
 mkdir -p "$dir/.blocked"; ( flock -w 5 9 || true; : > "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"

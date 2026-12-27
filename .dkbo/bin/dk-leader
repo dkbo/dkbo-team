@@ -6,12 +6,13 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
 run=0; display=""
 if [ "${1:-}" = --run ]; then run=1; shift
+  dk_require_herdr_task "$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$short" | tail -1 || true)"
 else
+  dk_require_herdr
   display="${1:-}"; shift || true
   [ -n "$display" ] || dk_die "display name required"
   [[ "$display" != *[\"\$\`\\]* ]] || dk_die "display name must not contain \" \$ \` or backslash"
@@ -110,6 +111,37 @@ if [ "$run" = 1 ]; then
   DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   grep -Eq '^[^ ]+ gate1 approved$' "$dir/process.md" \
     || dk_die "任務 $short 還沒過關卡①（process.md 沒有 gate1 approved）：先給人確認再 dk-task-new $short --gate1"
+  subm=0; ! dk_dir_is_sub "$dir" || subm=1   # 子代理任務：只切 worktree、跑鉤子、記 process，領導留在原 session
+  sub_materialized() { # WT BASE — 子代理任務的實體化收尾：DK_WORKTREE／DK_BASE 都寫好才算完
+    dk_env_set DK_WORKTREE "$1"; dk_env_set DK_BASE "$2"
+    dk_process "materialize repos $(dk_repos_names "$dir" | tr '\n' ' ' | sed 's/ $//') subagent"
+    echo "dk-leader: 子代理任務 $short 已實體化（worktree $1）；不開 tab、不起執行領導 —— 在這個 session 照 .dkbo/skills/run/SKILL.md 繼續做（dk-resume $(basename "$dir")）"
+  }
+  common_dir() { (cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) 2>/dev/null; }
+  if [ "$subm" = 1 ] && [ -f "$dir/.repos" ]; then
+    if [ -n "${DK_WORKTREE:-}" ] && [ -n "${DK_BASE:-}" ]; then
+      echo "dk-leader: 子代理任務 $short 已實體化；在這個 session 照 run 篇繼續做（dk-resume $(basename "$dir")）"; exit 0
+    fi
+    # 上一次 --run 中斷在切 worktree／跑鉤子的途中：照 .repos 接上。這裡失敗不 rollback，不收已經在的東西
+    while read -r rname rroot rwt rbase; do
+      [ -n "$rname" ] && [ "$rwt" != "$rroot" ] || continue
+      if [ -e "$rwt" ]; then
+        [ -e "$rwt/.git" ] && [ "$(common_dir "$rwt")" = "$(common_dir "$rroot")" ] \
+          || dk_die "worktree 路徑已存在但不是 $rroot 的 worktree：$rwt —— 移走它再重跑 dk-leader $short --run"
+        git -C "$rwt" checkout -q "dk/$short" \
+          || dk_die "$rwt 切不到分支 dk/$short：git -C $rroot worktree remove --force $rwt 收掉後重跑 dk-leader $short --run"
+      else
+        git -C "$rroot" worktree prune
+        mkdir -p "$(dirname "$rwt")"
+        if git -C "$rroot" show-ref --verify -q "refs/heads/dk/$short"; then git -C "$rroot" worktree add -q "$rwt" "dk/$short" >/dev/null
+        else git -C "$rroot" worktree add -q -b "dk/$short" "$rwt" "$rbase" >/dev/null; fi \
+          || dk_die "git worktree add 失敗（repo $rname：$rwt）"
+      fi
+      run_setup "$rname" "$rwt"
+    done <<< "$(dk_repos_rows "$dir")"
+    rname=$(dk_repos_names "$dir" | head -1)
+    sub_materialized "$(dk_repo_field "$dir" "$rname" wt)" "$(dk_repo_field "$dir" "$rname" base)"; exit 0
+  fi
   [ -z "${DK_WAVE:-}" ] || dk_die "任務 $short 還有開著的波（wave $DK_WAVE）：先 dk-wave-close 收完這一波再交棒"
 
   pane_agent_name() { herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.name // empty' || true; }
@@ -138,12 +170,14 @@ if [ "$run" = 1 ]; then
     # workspace，開回舊的那一個他根本看不到（BACKLOG #17，人拍板的語意反轉）。
     # 兩者不同時回寫 DK_WORKSPACE 並落盤，好讓 dk-spawn 的溢出 tab 開在同一個 workspace。
     ws="${HERDR_WORKSPACE_ID:-${DK_WORKSPACE:-}}"
+    if [ "$subm" = 0 ]; then
     [ -n "$ws" ] || dk_die "DK_WORKSPACE 與 HERDR_WORKSPACE_ID 都是空的；--run 要在 herdr 環境內跑（要有所屬的 workspace）"
     if [ -z "${DK_WORKSPACE:-}" ]; then dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
     elif [ "$ws" != "$DK_WORKSPACE" ]; then
       moved="workspace $DK_WORKSPACE → $ws（--run 開在當下所在的 workspace）"
       dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
       dk_process "$moved"; echo "dk-leader: $moved"
+    fi
     fi
 
     # 交棒當下每個 repo 都要是乾淨的 git 根（乾淨只看已追蹤檔）。dk-task-new 已經做過名字、
@@ -182,6 +216,9 @@ if [ "$run" = 1 ]; then
       # .task.env 的 DK_WORKTREE／DK_BASE 記主 repo（第一列）；其餘 repo 一律走 .repos。
       rname=$(dk_repos_names "$dir" | head -1)
       wt_path=$(dk_repo_field "$dir" "$rname" wt); base_sha=$(dk_repo_field "$dir" "$rname" base)
+    fi
+    if [ "$subm" = 1 ]; then
+      sub_materialized "$wt_path" "$base_sha"; exit 0
     fi
     # 任務根 tab 只是一個「cwd 指向主樹、label 是給人看的標題」的容器：領導必須站在主樹（.dkbo/ 在
     # 主樹，跑的也是主樹的腳本），員工 pane 照舊各自 --cwd。所以不用 herdr worktree create

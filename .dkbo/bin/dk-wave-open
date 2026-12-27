@@ -3,7 +3,7 @@
 #   --refresh: 只能在第 N 波正開著時用。依當下的 brief.md 重產第 N 波所有成員的切片（含新加入的成員），
 #   不改 base、不動 .panes、不 spawn；把整波逾時從這一刻重新起算。
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/submode.sh"
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 n="${1:-}"; flag="${2:-}"
 [[ "$n" =~ ^[0-9]+$ ]] || dk_die "usage: dk-wave-open <N> [--refresh]"
@@ -32,6 +32,14 @@ else
 fi
 brief="$dir/brief.md"
 members=$(dk_brief_wave_members "$brief" "$n"); [ -n "$members" ] || dk_die "wave $n has no members in the 波次表 of $brief"
+# AC4：子代理任務本波每位成員的角色檔都要是 claude，在寫任何東西、派任何人之前擋
+if dk_dir_is_sub "$dir"; then
+  for m in $members; do m="${m%%(*}"
+    r=$(dk_member_role "$m") || continue
+    rf="$DK_ROOT/roles/${r%% *}.md"
+    dk_sub_kinds_check "$(dk_fm "$rf" kind)" "成員 $m 的角色檔 $rf 的 kind:"
+  done
+fi
 base=$(git -C "$DK_WORKTREE" rev-parse HEAD)
 # repo 維度：每個 repo 各記一行 base，並把 worktree 路徑攤成切片的「## 倉庫」段。
 # 沒有 .repos 的是 0.9.2 之前建立的任務 —— 退回單列（名字 main、路徑 DK_WORKTREE），
@@ -85,6 +93,11 @@ if [ "$refresh" = 1 ]; then
   dk_process "wave-refresh $n members $peers"
   echo "wave $n refreshed; slices in $dir/briefs/"
   exit 0
+fi
+# AC8：子代理任務有獨立 worktree 時，記下主樹此刻的樣子，結波時比對
+if dk_dir_is_sub "$dir" && [ "$DK_WORKTREE" != "$DK_PROJECT_ROOT" ]; then
+  mkdir -p "$dir/waves"
+  dk_main_snapshot > "$dir/waves/$n.main.snap" || dk_die "記不下主樹的狀態（git 失敗），wave $n 沒有開"
 fi
 dk_env_set DK_WAVE "$n"; dk_env_set DK_WAVE_STARTED "$(date +%s)"
 # 逐 repo 的 base 先落盤，總結那一行最後 —— dk_ts_pick 取的是最後一筆相符的行，

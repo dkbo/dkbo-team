@@ -18,6 +18,9 @@ if [ "$overcap" = 1 ]; then
   dk_brief_overcap_check "$overcap_text"
 fi
 
+# 子代理任務的 --kinds 在做任何事之前就檢查：--recheck 會先送續看、後派替補
+if [ -n "$kinds" ] && dk_dir_is_sub "$dir"; then dk_sub_kinds_check "$kinds" "--kinds"; fi
+
 req="$dir/request.md"
 [ -s "$req" ] || dk_die "缺需求原文 $req —— 先把人的原話逐字抄進去。reviewer 少了它只能在 brief 的自我一致性裡打轉，看不出 brief 漏掉了什麼。"
 # dk-task-new 沒給 --from 真檔時一定會 render 出這份空殼；[ -s ] 在這條最常見的路徑上恆真。
@@ -140,8 +143,8 @@ if [ "$recheck" = 0 ]; then
     [ "$alldone" = 0 ] \
       || dk_die "第 $n 輪每位 reviewer 都已交出結論：先記第 $n 輪的 verdict（dk-process \"brief-review verdict p1: 要改 N 處（…）\"），要再審就 --recheck"
   fi
-  [ -n "$kinds" ] || kinds="$DK_REVIEW_KINDS"
-  use=$(dk_review_kinds "$kinds" dk-brief-review "brief-review") || exit 1
+  ksrc="--kinds"; [ -n "$kinds" ] || { kinds="$DK_REVIEW_KINDS"; ksrc="settings.env 的 DK_REVIEW_KINDS"; }
+  use=$(dk_review_kinds "$kinds" dk-brief-review "brief-review" "$ksrc") || exit 1
   # shellcheck disable=SC2086  # split kinds on purpose
   pool_check "$(count $use)"
   aliases=$(dk_review_aliases "$pool" "$use" brief-review)

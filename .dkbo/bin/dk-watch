@@ -67,6 +67,8 @@ fi
 if [ "$chores" = 0 ]; then
   dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   wlog="$DK_ROOT/.sessions/$(basename "$dir").watch.log"
+  # 子代理任務沒有 pane 可看：守望（輪詢與訂閱）都不啟動
+  if dk_dir_is_sub "$dir"; then echo "watch: 子代理模式不啟動守望"; exit 0; fi
 fi
 dk_settings
 thr="${DK_BLOCK_SEC:-60}"

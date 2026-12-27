@@ -1,53 +1,9 @@
 #!/usr/bin/env bash
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/state.sh"
+if [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_herdr_task; fi
 
-# AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
-# 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
-dk_state_touched_shape_error() { # STATE_FILE → 共用契約「state 的 touched 文法」
-  local f="$1" line n=0 in_t=0 rest path
-  while IFS= read -r line || [ -n "$line" ]; do
-    n=$((n+1))
-    if [[ "$line" =~ ^[A-Za-z_]+: ]]; then
-      in_t=0
-      case "$line" in
-        touched:*)
-          rest="${line#touched:}"
-          # 去掉冒號後全部空白（不只一格），空字串與 [] 都合法。
-          while [ "${rest# }" != "$rest" ]; do rest="${rest# }"; done
-          if [ -n "$rest" ] && [ "$rest" != "[]" ]; then
-            echo "第 $n 行：touched: 後面只能是空白或 []，多筆改寫成下面每行 '  - path'"; return
-          fi
-          in_t=1
-          ;;
-      esac
-      continue
-    fi
-    [ "$in_t" = 1 ] || continue
-    [ -n "$line" ] || continue
-    case "$line" in
-      '  - '*) ;;
-      *) echo "第 $n 行：touched 底下每個非空行都要以兩個空白加 '- ' 開頭"; return;;
-    esac
-    path="${line#  - }"
-    case "$path" in
-      *[{}*?]*) echo "第 $n 行：touched 路徑不可含 { } * ？：$path"; return;;
-    esac
-  done < "$f"
-}
-dk_state_format_error() { # STATE_FILE TASK_DIR → 錯誤描述，合法回空字串
-  local sf="$1" td="$2" err rp
-  grep -q '^status:' "$sf" || { echo "缺 status 鍵，正確寫法：status: working"; return; }
-  grep -q '^touched:' "$sf" || { echo "缺 touched 鍵，正確寫法：touched: 或 touched: []"; return; }
-  grep -q '^report:' "$sf" || { echo "缺 report 鍵，正確寫法：report: state/<你的 state 名>.report.md"; return; }
-  err=$(dk_state_touched_shape_error "$sf"); [ -z "$err" ] || { echo "$err"; return; }
-  rp=$(sed -n 's/^report: *//p' "$sf" | head -1)
-  while [ "${rp% }" != "$rp" ]; do rp="${rp% }"; done
-  [ -n "$rp" ] || { echo "report: 沒填路徑"; return; }
-  [ -s "$td/$rp" ] || { echo "report: $rp 不存在或是空的"; return; }
-}
 # AC9：領導最後一筆 [ACK] 之後，log 裡有多少則寄給領導的訊息還沒讀。沒有任何 [ACK] 就從頭算。
 dk_msg_unacked() { # LOG LEADER → "N|TS|SENDER"（最新一則），沒有未讀就印空字串
   [ -f "$1" ] || return 0
@@ -71,6 +27,7 @@ else
   chore=0; dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   leader=$(dk_leader_name); sender="${DK_AGENT:-$leader}"; log="$dir/messages.log"
 fi
+subm=0; if [ "$chore" = 0 ] && dk_dir_is_sub "$dir"; then subm=1; fi
 
 # 守望曾經無聲死掉整波沒人發現：事故那一波唯一還在跑的是員工的 dk-msg。所以綁著任務時，每一個
 # 寫 messages.log 的出口（含背景送的前景那一半）之後都 --ensure 一次，死了就地叫回來、process 記 watch died。
@@ -78,7 +35,7 @@ fi
 # .panes 不在＝任務已結案（dk-task-close 刪它）：還在背景送的那一份不能對已 commit 的任務目錄
 # 記 watch died、改 .task.env、起一對第一輪就自己退出的守望（rest 波 1 審查 M1）。
 wake_watch() {
-  [ "$chore" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
+  [ "$chore" = 0 ] && [ "$subm" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
   "$DK_ROOT/bin/dk-watch" --ensure </dev/null >/dev/null 2>&1 || true
 }
 
@@ -137,6 +94,57 @@ round_answered() {
   fi
 }
 
+group_of() { awk -v n="$1" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null; }
+# AC6：重派已交付的 dev 時提醒他這一輪也要改寫 state —— 不改寫的話 dk-watch 的聚合永遠等不到他。
+# 「送達當下」才判：背景那一份可能等了半小時，這期間他可能已經自己把 state 改回 working。
+delivered_note() { # → 尾註或空字串；只對 TASK／BUG 的 group=dev 收件者
+  [ "$chore" = 0 ] && { [ "$type" = TASK ] || [ "$type" = BUG ]; } || return 0
+  [ "$(group_of "$target")" = dev ] || return 0
+  grep -q '^status: done' "$dir/state/${target#"$DK_SHORT"-}.md" 2>/dev/null || return 0
+  printf '%s' '（你已交付過：做完先改寫 state 再回 [FIXED]）'
+}
+
+rework_hint() {
+  [ "$chore" = 0 ] && [ "$type" = BUG ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] \
+    && [ -z "${DK_MSG_BG:-}" ] && [ "$(group_of "$target")" = dev ] || return 0
+  case "${target#"$DK_SHORT"-}" in
+    pm|pm-*) ;;   # pm 不算席次，記了只會多一條對不上席次的返工行
+    *) echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2;;
+  esac
+}
+
+# 子代理任務：沒有 pane 可送。只記 log；給員工的內容印出來，由領導用 SendMessage 送（AC6）。
+if [ "$subm" = 1 ]; then
+  if [ "$target" = "$leader" ]; then echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; exit 0; fi
+  if ! awk -v n="$target" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null \
+     && awk -v n="$DK_SHORT-$target" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then target="$DK_SHORT-$target"; fi
+  id=""
+  ! awk -v n="$target" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null || id=$(dk_sub_id "$dir" "$target")
+  if [ -z "$id" ]; then
+    echo "$(dk_now) $sender -> $target [UNDELIVERED] [$type] $body" >> "$log"
+    [ "$sender" != "$leader" ] || dk_process "undelivered $target [$type]"
+    echo "dk-msg: $target 沒有記錄 agent ID，沒送出：先 dk-sub id $target <agentId>；沒有可續傳的子代理就用 dk-spawn <role> [alias] --resume，或 dk-wave-close --agent $target 後補派" >&2
+    exit 1
+  fi
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  # 內文裡任務目錄內的相對路徑補成絕對路徑：子代理的 cwd 不在任務目錄
+  esc=$(printf '%s' "$dir" | sed 's/[\\&#]/\\&/g')
+  abs=$(printf '%s' "$body" | sed -E "s#(^|[^A-Za-z0-9_./-])(briefs|state|waves|spawn)/#\\1$esc/\\2/#g")
+  note=""
+  if [ "$type" = BUG ] || [ "$type" = TASK ]; then
+    note=$(delivered_note)
+    # 開新的一輪：state 快照給 dk-sub done 比對；dev 舊的 sub-done 從這一行起不算
+    sf="$dir/state/${target#"$DK_SHORT"-}.md"
+    mkdir -p "$dir/.blocked"
+    if [ -f "$sf" ]; then cksum < "$sf"; fi > "$dir/.blocked/$target.spawn"
+    [ "$(group_of "$target")" != dev ] || dk_process "reassign $target [$type]"
+  fi
+  rework_hint
+  printf 'dk-msg: SendMessage 給 %s（%s），內容：\n[%s] from %s: %s%s\n（任務目錄 %s，路徑一律用絕對路徑；不要跑 dk-msg，做完以最後回覆一行回報）\n' \
+    "$id" "$target" "$type" "$sender" "$abs" "$note" "$dir" >&2
+  exit 0
+fi
+
 # dev 的 [DONE] 只落盤，不吵領導：領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息。
 # 四人波原本是四次全量喚醒（每次都要把領導整個 context 重跑一輪），聚合後剩一次。
 # 送出前 state 必須已是 done —— 否則這則 DONE 沉進 log，而 dk-watch 也因為 state 沒 done
@@ -176,17 +184,9 @@ if [ "$chore" = 0 ]; then
 fi
 [ "$fallback" = "$target" ] && fallback=""
 
-group_of() { awk -v n="$1" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null; }
-
 # 返工記到人（dk-metrics 的首次通過率）。領導轉的退回由領導自己用 dk-process 記（來源只有他知道），
 # 這裡只在前景提醒一句；背景那一份帶 DK_MSG_BG，不重印。
-if [ "$chore" = 0 ] && [ "$type" = BUG ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] \
-   && [ -z "${DK_MSG_BG:-}" ] && [ "$(group_of "$target")" = dev ]; then
-  case "${target#"$DK_SHORT"-}" in
-    pm|pm-*) ;;   # pm 不算席次，記了只會多一條對不上席次的返工行
-    *) echo 'dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> important|minor|qa|tests"' >&2;;
-  esac
-fi
+rework_hint
 # qa 直接送 dev 的 [BUG] 不經過領導，送達後自動記。pm 不算席次。
 note_rework() {
   [ "$chore" = 0 ] && [ "$type" = BUG ] && [ -n "${DK_WAVE:-}" ] || return 0
@@ -194,15 +194,6 @@ note_rework() {
   local m="${target#"$DK_SHORT"-}"
   case "$m" in pm|pm-*) return 0;; esac
   dk_process "rework $DK_WAVE $m qa"
-}
-
-# AC6：重派已交付的 dev 時提醒他這一輪也要改寫 state —— 不改寫的話 dk-watch 的聚合永遠等不到他。
-# 「送達當下」才判：背景那一份可能等了半小時，這期間他可能已經自己把 state 改回 working。
-delivered_note() { # → 尾註或空字串；只對 TASK／BUG 的 group=dev 收件者
-  [ "$chore" = 0 ] && { [ "$type" = TASK ] || [ "$type" = BUG ]; } || return 0
-  [ "$(group_of "$target")" = dev ] || return 0
-  grep -q '^status: done' "$dir/state/${target#"$DK_SHORT"-}.md" 2>/dev/null || return 0
-  printf '%s' '（你已交付過：做完先改寫 state 再回 [FIXED]）'
 }
 
 deliver() { # TARGET — 等它閒下來再送；兩步任一步失敗都算沒送到

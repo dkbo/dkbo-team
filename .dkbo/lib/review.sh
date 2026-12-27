@@ -15,6 +15,8 @@ dk_review_tier() { # TIER_FLAG → M|L；空字串表示沒給 --tier，改取 s
 
 dk_review_kinds() { # WANT CMD LABEL → 可用的 kind（≤3，濾掉本任務已熔斷與專案層已熔斷的）；全滅回非零
   local want="$1" cmd="$2" label="$3" k use="" notice
+  # 子代理任務：熔斷過濾之前先看整份名單（第 4 個參數＝名單來自哪個設定）
+  if dk_dir_is_sub "${DK_TASK_DIR:-}"; then dk_sub_kinds_check "$want" "${4:-kind 清單}"; fi
   for k in $want; do
     if [[ " ${DK_KIND_DOWN:-} " == *" $k "* ]]; then
       echo "$cmd: kind $k is down for this task; skipped" >&2; continue
