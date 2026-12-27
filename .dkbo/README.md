@@ -8,6 +8,9 @@
 - 至少一個 AI CLI：`claude` / `codex` / `agy`。領導這一側用哪個由 `settings.env` 的 `DK_LEADER_KIND` 決定（預設 `claude`，`/dkbo-init` 會問）；其餘當員工與第二、第三意見。
 - 目標專案是 git repo，且工作樹乾淨。
 
+## 員工怎麼跑：多窗格或子代理
+預設是多窗格（一位員工一個 herdr pane）。`settings.env` 設 `DK_WORKERS="subagents"`，或開任務時加 `--workers subagents`，就改由領導用 Claude Code 的 Agent 工具派員工：單一任務不需要 herdr，只支援 claude；佇列、BOSS、雜務照舊用多窗格。這種任務不用看上面的 herdr 前置需求，安裝改跑 `.dkbo/install.sh --workers subagents`，並略過安裝段落裡檢查 herdr 的那幾行。一個任務開了就不能換。做法、差別與限制見 [SUBAGENTS.md](SUBAGENTS.md)。
+
 ## 多 repo 專案（前後端分倉）
 `settings.env` 的 `DK_REPOS` 空字串是單 repo 模式（既有行為不變）；設了它（`/dkbo-init` 會問，見「日常使用」的交棒段），一個任務就會對每個 repo 各切一個 worktree。前端 repo 通常要裝依賴才能跑測試，用 `DK_SETUP_CMD`／`DK_SETUP_CMD_<名>` 這個鉤子，在每個 worktree 切好之後、乾淨環境裡各跑一次，建議寫法：
 ```bash
@@ -319,11 +322,12 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 | 路徑 | 用途 |
 |---|---|
 | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
+| `SUBAGENTS.md`、`agents/` | 子代理模式：怎麼選、做法與限制；`agents/` 是兩份 agent 定義，選用時 symlink 進 `.claude/agents/` |
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
 | `skills/` | `init`、`add-role`、`auto`（自動佇列）、`boss`（BOSS 層）、`verify`（實跑驗收），與 `brain`／`plan`／`run` 三篇階段規範 |
 | `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
 | `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串）；`kind_leader_args` 給 `dk-leader` 起的領導用、一行一個參數（claude 回 `--settings` 與 `<DK_ROOT>/hooks/claude-leader.settings.json`，codex、agy 回空；沒有這支的自訂 kind 照常啟動、只是沒有清對話恢復）；claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
-| `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills`；領導的清對話恢復：`dk-session`、`claude-leader.settings.json` |
+| `hooks/` | 員工 guard：`dk-guard`、`dk-guard-sub`（子代理用）、`claude-employee.settings.json`、`LICENSE-mattpocock-skills`；領導的清對話恢復：`dk-session`、`claude-leader.settings.json` |
 | `bin/` | `dk-*` 腳本，全部封裝 herdr |
 | `tasks/<日期-短名>/` | 一個任務的全部記憶：request.md、brief、process、report、messages.log、state/ |
 | `tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md` | 跨任務記憶 |

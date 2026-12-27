@@ -43,6 +43,16 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
 
 **Layout.** The leader owns the left column of tab 1; workers fill a 2×2 or 3×2 grid on the right. From the fifth worker a new tab is opened automatically, and closed panes trigger a re-balance. Set `DK_LAYOUT="tabs"` in `settings.env` to skip splitting altogether: every worker (pm, chores and the planning leader included) gets its own tab, which closes with its pane.
 
+## How workers run: panes or subagents
+
+The default is **panes**: one herdr pane per worker, with claude, codex and agy supported. You can choose **subagents** instead: the leader dispatches workers and reviewers with Claude Code's built-in Agent tool. A single task then needs no herdr, but only claude is supported, there is no background watcher, and the queue, BOSS and chores still use panes.
+
+- Project default: `DK_WORKERS="panes"` or `"subagents"` in `settings.env`.
+- For one task: `dk-task-new <short> "<display name>" --workers subagents`. It cannot be changed once the task exists.
+- On a machine without herdr: use the install commands below without the first line (the herdr check), and run `.dkbo/install.sh --workers subagents`.
+
+Differences, limits and what was verified are in [.dkbo/SUBAGENTS.md](.dkbo/SUBAGENTS.md) (Chinese).
+
 ## Quick start
 
 Prerequisites: herdr ≥ 0.9.0 and a shell inside one of its panes (`echo $HERDR_ENV` prints `1`; the version is enforced by every dk-* command and by `install.sh` — older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test), git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo.
@@ -177,11 +187,13 @@ All live in `.dkbo/bin/` and wrap herdr. Only the leader uses them; workers use 
   ENTRY.md            the only entry point: dk-whoami identifies you; the leader must invoke a skill to start
   LEADER.md           shared leader rules (hard boundaries, settings.env, ruling format)
   skills/             init, add-role, auto (the auto queue), boss (the BOSS layer), verify (live check), plus the brain / plan / run stage rules (install.sh symlinks them into .claude/skills and .agents/skills)
+  SUBAGENTS.md        Panes or subagents for workers: how to choose, differences, limits
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WORKERS, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE
   settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
+  agents/             Agent definitions for subagent mode (symlinked into .claude/agents/)
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from
   bin/  lib/          dk-* scripts and shared functions
   templates/          brief, slice, state, report and chore templates
