@@ -13,6 +13,7 @@
 - 執行記錄不見的輕量雜務還掛在 INDEX 上時，沒有執行記錄的舊雜務也只能 `--abandon`（寧可多擋）。
 - 不帶 `--light` 的多 repo 雜務仍會用只寫在 `settings.local.env` 的測試指令當合併的關卡。這是原本就有的，照「舊雜務行為不變」沒改。
 - `dk-chore` 與 `lib/light.sh` 不在 `DK_RISK_PATHS`；新 hook `dk-subagent-mark` 不在 CI 的 shellcheck 清單（由 62 的測試掃）。兩件都要改本任務不能動的檔。
+- `11_chore` 也假設夾具裡沒有雜務紀錄，哪天本倉有雜務紀錄進版控就可能紅；現在不會。
 - 沒驗到：macOS 與 gawk；輕量路線的子代理模式用真的 Agent 工具走完整條；子代理自己開著背景指令就停下。
 - `dk_worker_ended` 還有一個很窄的空窗，`SUBAGENTS.md` 有寫避開的做法。
 ## 驗證
@@ -33,6 +34,7 @@
   - tests/unit/39_procs.bats: dk-wave-open 收掉綁在本專案已刪除 worktree 上的孤兒（明文路徑與 scratchpad 編碼兩種），現存 worktree 的不動
   - tests/unit/39_procs.bats: dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
   - tests/unit/45_ship.bats: AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
+- PR 的 CI 第 1 次紅 1 條：61 的「不建任務」被本倉自己的任務紀錄影響（收尾整套在合併前的 worktree 跑，沒遇到）。改成比派工前後，已修。
 ## 自主裁定（待你複核）
 - 不帶 `--light` 的 `--code` 只留給一兩行的雜事或人指定不用審。若錯：改兩句文件。
 - `CLOUD.md` 的交代範本多一句：Agent 工具找不到 `dkbo-worker` 就停下來說，不默默改用沒有防護的子代理。若錯：刪半句。
