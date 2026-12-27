@@ -9,6 +9,7 @@ brief="${1:-}"; [ -n "$brief" ] || brief="$(dk_task_dir)/brief.md"
 # repo 名字的來源：已實體化的任務看 brief 隔壁的 .repos，計畫階段（關卡①之前，還沒有
 # .repos）看 settings.env 的 DK_REPOS。dk_glob_check 自己處理這個退路。
 tdir=$(dirname "$brief")
+sub=0; if dk_sub_mode "$tdir"; then sub=1; fi   # 子代理模式只支援 claude
 fails=0; warns=0
 fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
 warn() { echo "WARN $1: $2"; warns=$((warns+1)); }
@@ -128,12 +129,17 @@ while IFS='|' read -r w _type m _what tier _done review; do
   if [ "$w" -ne "$prev" ]; then [ "$w" -eq $((prev+1)) ] || fail "波次表 $w" "波號不連續（上一列是 $prev）"; prev="$w"; fi
   [[ "$members" == *" $m "* ]] || fail "波次表 $w $m" "成員不在所有權表"
   [[ "$tier" =~ ^[SML]$ ]] || fail "波次表 $w $m" "難度只能 S/M/L，得到 '$tier'"
+  if [ "$sub" = 1 ] && role=$(dk_member_role "$m" 2>/dev/null); then
+    k=$(dk_fm "$DK_ROOT/roles/${role%% *}.md" kind)
+    [ -z "$k" ] || [ "$k" = claude ] || warn "波次表 $w $m" "角色 ${role%% *} 的 kind 是 $k，子代理模式只支援 claude：派工時要帶 \`--kind claude\`"
+  fi
   case "$review" in
     ""|預設|skip:\ ?*) ;;
     kinds:\ ?*)
       read -ra ks <<< "${review#kinds:}"
       [ "${#ks[@]}" -ge 1 ] && [ "${#ks[@]}" -le 3 ] || fail "波次表 $w" "kinds 須 1 至 3 個"
-      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"; done;;
+      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"
+        [ "$sub" = 0 ] || [ "$k" = claude ] || fail "波次表 $w" "審查欄的 kinds: 有 $k：子代理模式只支援 claude"; done;;
     *) fail "波次表 $w" "審查欄須為 預設、skip: <理由> 或 kinds: <k1> [k2] [k3]，得到 '$(unesc "$review")'";;
   esac
 done <<< "$(printf '%s\n' "$waves" | sed "s/\\\\|/$esc/g")"

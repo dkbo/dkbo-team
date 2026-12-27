@@ -148,6 +148,7 @@ dk_title_sync() { # DIR [force] — 讓 tab 名跟上現在的標題；force（d
   # 永遠回 0。讀 label、rename、寫記錄都在同一把鎖內，標題也在鎖內才算：守望與 dk-title／dk-task-close
   # 同時跑時，後拿到鎖的一定用最新的事實，不會把舊狀態蓋回去。
   local name; name=$(basename "$1")
+  if dk_sub_mode "$1"; then return 0; fi   # 沒有任務 tab，也不碰 herdr
   [ -n "$(dk_title_tab "$1")" ] || return 0
   # 接手的意思先落檔再搶鎖：這次做不成，守望下一輪也會照做
   if [ "${2:-}" = force ]; then { mkdir -p "$DK_ROOT/.sessions/title" && : > "$(dk_title_file "$name").take"; } 2>/dev/null || true; fi

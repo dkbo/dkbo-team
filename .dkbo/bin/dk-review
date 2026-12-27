@@ -30,6 +30,7 @@ if [ -z "$kinds" ]; then
     *)       kinds="$DK_REVIEW_KINDS"; from_settings=1;;
   esac
 fi
+dk_review_sub_only "$kinds" dk-review
 use=$(dk_review_kinds "$kinds" dk-review "review $n") || exit 1
 # 等級。判不出來一律當 heavy
 if [ "$task" = 1 ]; then targ=--task; else targ="$n"; fi

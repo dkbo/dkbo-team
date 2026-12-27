@@ -31,6 +31,18 @@ dk_review_kinds() { # WANT CMD LABEL → 可用的 kind（≤3，濾掉本任務
   printf '%s' "$use"
 }
 
+dk_review_sub_only() { # KINDS CMD — 子代理模式只有 claude：名單裡混了別的就整次死，不默默少派幾位
+  local k bad=""
+  dk_sub_mode "$DK_TASK_DIR" || return 0
+  for k in $1; do [ "$k" = claude ] || bad="$bad $k"; done
+  [ -z "$bad" ] || dk_die "子代理模式只能派 claude，審查名單有:$bad；一位都沒派。改用 $2 --kinds claude（要兩位就 --kinds \"claude claude\"）"
+}
+
+dk_review_retry_hint() { # CMD LABEL → 一位都沒派成時的下一步
+  if dk_sub_mode "$DK_TASK_DIR"; then printf '原因見上面 dk-spawn 的訊息，處理完再跑一次 %s；真的不審就記 dk-process "%s skipped: <理由>"' "$1" "$2"
+  else printf 'check herdr, then retry %s or record: dk-process "%s skipped: <理由>"' "$1" "$2"; fi
+}
+
 dk_review_prev() { # LABEL → 最新一行 `<LABEL> spawned` 的名單（前導空白、原樣 token）；沒有就空
   # dk-wave-close 與 dk-task-new --gate1 都只讀最後一行，所以補派時新行要帶著這份舊名單（AC4）
   local p="${DK_TASK_DIR:-}/process.md"
@@ -81,7 +93,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
       echo "$cmd: could not spawn reviewer $al ($k)" >&2; failed="$failed $k"
     fi
   done
-  [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); check herdr, then retry $cmd or record: dk-process \"$label skipped: <理由>\""
+  [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); $(dk_review_retry_hint "$cmd" "$label")"
   spawned="$(dk_review_prev "$label")$spawned"   # 補派：新行＝舊名單＋這次派的（AC4）
   dk_process "$label spawned$spawned"
   echo "$label:$spawned"

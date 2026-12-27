@@ -145,6 +145,13 @@ export HERDR_WORKSPACE_ID=<workspace id>
 - `dk-leader <短名> --run` 會另開一個 tab 起執行領導。（已驗證）
 - 領導與員工的訊息送不進雲端 session 本身，要自己看任務目錄的 `process.md` 與 `messages.log`。
 
+### 4. 不裝 herdr：子代理模式
+
+執行 session 也可以不靠 herdr，用子代理當員工：開任務時帶 `--workers subagents`，第 2、3 步與三個 `HERDR_*` 變數都不用。只支援 Claude，差別與限制見 [SUBAGENTS.md](SUBAGENTS.md)。
+
+- 在雲端 session 用暫存專案跑過一個一波的小任務，從計畫審查到本機合併；那台有裝 herdr，沒有啟動。（已驗證）
+- 換 session 之後接回員工、push 與開 PR。（未驗證）
+
 ## 交代範本
 
 複製下面整段，換掉 `<…>` 的部分，交給新的執行 session。

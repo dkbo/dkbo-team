@@ -13,6 +13,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --recheck) recheck=1; shift;;
   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) dk_die "unexpected argument $1（計畫審查不分波；波號是執行階段的概念）";; esac; done
+dk_review_sub_only "$kinds" dk-brief-review
 if [ "$overcap" = 1 ]; then
   [ "$recheck" = 1 ] || dk_die "--over-cap 只能跟 --recheck 一起用（到上限時人要再審一輪）"
   dk_brief_overcap_check "$overcap_text"
@@ -141,13 +142,14 @@ if [ "$recheck" = 0 ]; then
       || dk_die "第 $n 輪每位 reviewer 都已交出結論：先記第 $n 輪的 verdict（dk-process \"brief-review verdict p1: 要改 N 處（…）\"），要再審就 --recheck"
   fi
   [ -n "$kinds" ] || kinds="$DK_REVIEW_KINDS"
+  dk_review_sub_only "$kinds" dk-brief-review
   use=$(dk_review_kinds "$kinds" dk-brief-review "brief-review") || exit 1
   # shellcheck disable=SC2086  # split kinds on purpose
   pool_check "$(count $use)"
   aliases=$(dk_review_aliases "$pool" "$use" brief-review)
   snapshot "$n"
   new=$(spawn_new "$use" "$aliases" "$n")
-  [ -n "$new" ] || dk_die "no reviewer spawned; check herdr, then retry dk-brief-review or record: dk-process \"brief-review skipped: <理由>\""
+  [ -n "$new" ] || dk_die "no reviewer spawned; $(dk_review_retry_hint dk-brief-review brief-review)"
   dk_process "brief-review round $n${members}$new"
   exit 0
 fi

@@ -1,17 +1,50 @@
 #!/usr/bin/env bash
-# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree]
+# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree] [--workers panes|subagents]
+#   --workers 蓋過 settings.env 的 DK_WORKERS；凍結進 .task.env 的 DK_TASK_WORKERS，建立後不能改（lib/workers.sh）
 # dk-task-new <short> --gate1 [--over-cap "<人的原話>" | --auto]
 #   --auto（佇列任務）：低風險才由腳本放行。退出碼 0 放行／6 停下等人（記 gate1-held、建待決項）／1 既有的閘沒過
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/ownership.sh"
-dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars: '$short'"
-display=""; from="人的口頭需求"; worktree=1; gate1=0; auto=0; overcap=0; overcap_text=""
+display=""; from="人的口頭需求"; worktree=1; gate1=0; auto=0; overcap=0; overcap_text=""; workers=""; workers_set=0
 while [ $# -gt 0 ]; do case "$1" in
   --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;; --auto) auto=1; shift;;
+  --workers) [ $# -ge 2 ] || dk_die "--workers 要帶 panes 或 subagents"; workers="$2"; workers_set=1; shift 2;;
   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) display="$1"; shift;; esac; done
+
+# ── 員工方式：需不需要 herdr 由它決定，所以排在所有檢查的最前面 ─────────────────────
+existing=""; queue_note=""
+if [ "$gate1" = 1 ]; then
+  [ "$workers_set" = 0 ] || dk_die "--workers 只在建立任務時有效，不能跟 --gate1 一起用（員工方式建立後不能改）"
+  existing=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$short" | tail -1 || true)
+  if [ -z "$existing" ] || ! dk_sub_mode "$existing"; then dk_require_herdr; fi
+else
+  dk_settings
+  src=--workers; [ "$workers_set" = 1 ] || { src="$DK_ROOT/settings.env 的 DK_WORKERS"; workers="$DK_WORKERS"; }
+  case "$workers" in panes|subagents) ;; *) dk_die "$src 的值 '$workers' 不合法，只能是 panes 或 subagents";; esac
+  if [ "$workers" = subagents ] && [ -d "$(dk_queue_dir "$short")" ]; then
+    # 佇列靠 herdr 起規劃領導、看 tab 與守望，子代理沒有這些
+    [ "$workers_set" = 0 ] || dk_die "$short 是佇列任務（含 BOSS 派的），一律用多窗格，不能 --workers subagents"
+    workers=panes; queue_note="專案設定是 subagents，但佇列任務（含 BOSS 派的）一律用多窗格"
+    echo "dk-task-new: $queue_note" >&2
+  fi
+  if [ "$workers" = panes ]; then dk_require_herdr
+  else
+    [ "$DK_LEADER_KIND" = claude ] || dk_die "子代理模式只支援 Claude，但 DK_LEADER_KIND 是 $DK_LEADER_KIND；改成 claude，或用 --workers panes"
+    dk_bind_key >/dev/null || dk_die "子代理模式要在 Claude Code 的 session 裡跑（沒有 CLAUDE_CODE_SESSION_ID，任務沒有東西可以綁）"
+    [ -n "$(dk_session_mark)" ] || echo "dk-task-new: WARN 沒有 CLAUDE_CODE_SESSION_ID：這個 session 可能不是 Claude Code，開不了子代理" >&2
+    . "$DK_ROOT/lib/frontmatter.sh"
+    for k in $DK_REVIEW_KINDS; do
+      [ "$k" = claude ] || echo "dk-task-new: WARN DK_REVIEW_KINDS 有 $k：子代理模式只支援 claude，派審查時要帶 --kinds claude" >&2
+    done
+    for f in "$DK_ROOT"/roles/*.md; do
+      k=$(dk_fm "$f" kind)
+      [ -z "$k" ] || [ "$k" = claude ] || echo "dk-task-new: WARN 角色 $(basename "$f" .md) 的 kind 是 $k：子代理模式只支援 claude，派工時要帶 --kind claude" >&2
+    done
+  fi
+fi
 if [ "$overcap" = 1 ]; then
   [ "$gate1" = 1 ] || dk_die "--over-cap 只能跟 --gate1 一起用（到上限時人決定照現狀開工）"
   dk_brief_overcap_check "$overcap_text"
@@ -108,7 +141,7 @@ $(printf '%s\n' "$chk" | sed 's/^/      /')"; fi
 }
 
 if [ "$gate1" = 1 ]; then
-  existing=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$short" | tail -1 || true); [ -n "$existing" ] || dk_die "no task $short"
+  [ -n "$existing" ] || dk_die "no task $short"
   DK_TASK_DIR="$existing"; export DK_TASK_DIR; dk_task_env
   if [ "$auto" = 1 ] && grep -Eq '^[^ ]+ gate1 approved$' "$existing/process.md"; then echo "dk-task-new: $short 已經過關卡①"; exit 0; fi
   # 關卡①的三道閘。計畫審查與 dk-brief-check 同一層，但只有這一道是機械擋得住的 ——
@@ -229,7 +262,6 @@ fi
 # 磁碟佈局，不看工作樹狀態，所以在建任何東西之前就驗（早失敗）。「工作樹乾淨」是 --no-clean
 # 跳掉的那一項 —— 計畫可能拖幾天，乾不乾淨要以 dk-leader --run 真的要從 HEAD 切 worktree
 # 的那一刻為準，不是現在。
-dk_settings
 dk_repos_check --no-clean
 date=$(dk_today); name="$date-$short"; dir="$DK_ROOT/tasks/$name"
 [ ! -e "$dir" ] || dk_die "task exists: $dir"
@@ -240,8 +272,10 @@ ls -d "$DK_ROOT/tasks/"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$short" >/dev
 # base sha 也以交棒當下的 HEAD 為準，計畫拖幾天才開工時那才是對的起點。
 branch="dk/$short"
 ws="${HERDR_WORKSPACE_ID:-}"; root_pane="${HERDR_PANE_ID:-}"   # 人的 workspace 與 pane；計畫階段的 reviewer 填在這裡的右側
+bind=$(dk_bind_key) || bind=""
+if [ "$workers" = subagents ]; then ws=""; root_pane=""; fi   # 不碰 herdr，就算領導人在 herdr 裡
 rollback() { # 後面任一步死掉都不該留下半寫的任務資料夾或綁定
-  rm -rf "$dir"; [ -z "${HERDR_PANE_ID:-}" ] || rm -f "$DK_ROOT/.sessions/$HERDR_PANE_ID"
+  rm -rf "$dir"; [ -z "$bind" ] || rm -f "$DK_ROOT/.sessions/$bind"
 }
 trap rollback EXIT
 
@@ -252,33 +286,38 @@ vars=("DISPLAY=$display" "SHORT=$short" "BRANCH=$branch" "WORKTREE=" "SOURCE=$fr
 # brief 的標頭是給人看的，寫成一句話而不是空白 —— 空白會讀成「忘了填」
 dk_render "$DK_ROOT/templates/brief.md"   "WORKTREE=（/dkbo-run 交棒時建立）" "${vars[@]}" > "$dir/brief.md"
 dk_render "$DK_ROOT/templates/process.md" "${vars[@]}" > "$dir/process.md"
-dk_render "$DK_ROOT/templates/task.env"   "${vars[@]}" > "$dir/.task.env"
+dk_render "$DK_ROOT/templates/task.env"   "${vars[@]}" | sed "s/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS=\"$workers\"/" > "$dir/.task.env"
+echo "$(dk_now) workers $workers" >> "$dir/process.md"
+[ -z "$queue_note" ] || echo "$(dk_now) workers-queue: $queue_note" >> "$dir/process.md"
 [ ! -d "$(dk_queue_dir "$short")" ] || echo 'DK_QUEUED="1"' >> "$dir/.task.env"   # 移出佇列後仍認得（見 dk_brief_queued）
 if [ -f "$from" ]; then cp "$from" "$dir/request.md"      # --from 指向真的檔案：逐字複製，不是塞路徑
 else dk_render "$DK_ROOT/templates/request.md" "${vars[@]}" > "$dir/request.md"; fi
 : > "$dir/messages.log"
-mkdir -p "$DK_ROOT/.sessions"; echo "$name" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
+dk_bind_note "$name"
+mkdir -p "$DK_ROOT/.sessions"; echo "$name" > "$DK_ROOT/.sessions/${bind:?}"
 
-pane_agent_name() { herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.name // empty' || true; }
-current=$(pane_agent_name "$HERDR_PANE_ID")
-# 條件是「還不叫 leader-<short>」而不是「完全沒名字」：pane 只要曾被命名過就跳過 rename 的話，
-# dk_leader_name 算出的目標根本不存在，員工的 dk-msg leader 與 dk-watch 推送會靜默全滅。
-if [ "$current" != "leader-$short" ]; then
-  if ! herdr agent rename "$HERDR_PANE_ID" "leader-$short" >/dev/null; then
-    echo "dk-task-new: agent rename failed (pane without agent?)" >&2
-    dk_process "rename failed (pane without agent?)"
-  elif [ "$(pane_agent_name "$HERDR_PANE_ID")" != "leader-$short" ]; then
-    # rc=0 不等於生效：下游專案 A 的 sw 任務的領導 pane 是人手開的 claude，這行回了成功、
-    # process.md 一片乾淨，而整場 12 筆訊息全打在一個不存在的 leader-<short> 上。
-    # dk-msg 的 pane id 退路接得住，但領導得知道自己是靠退路在跑。
-    echo "dk-task-new: agent rename reported success but the pane is still not leader-$short; dk-msg will fall back to $HERDR_PANE_ID" >&2
-    dk_process "rename 沒生效（herdr 回成功但名字沒變）；訊息改走 pane id $HERDR_PANE_ID"
+if [ "$workers" = panes ]; then
+  pane_agent_name() { herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.name // empty' || true; }
+  current=$(pane_agent_name "$HERDR_PANE_ID")
+  # 條件是「還不叫 leader-<short>」而不是「完全沒名字」：pane 只要曾被命名過就跳過 rename 的話，
+  # dk_leader_name 算出的目標根本不存在，員工的 dk-msg leader 與 dk-watch 推送會靜默全滅。
+  if [ "$current" != "leader-$short" ]; then
+    if ! herdr agent rename "$HERDR_PANE_ID" "leader-$short" >/dev/null; then
+      echo "dk-task-new: agent rename failed (pane without agent?)" >&2
+      dk_process "rename failed (pane without agent?)"
+    elif [ "$(pane_agent_name "$HERDR_PANE_ID")" != "leader-$short" ]; then
+      # rc=0 不等於生效：下游專案 A 的 sw 任務的領導 pane 是人手開的 claude，這行回了成功、
+      # process.md 一片乾淨，而整場 12 筆訊息全打在一個不存在的 leader-<short> 上。
+      # dk-msg 的 pane id 退路接得住，但領導得知道自己是靠退路在跑。
+      echo "dk-task-new: agent rename reported success but the pane is still not leader-$short; dk-msg will fall back to $HERDR_PANE_ID" >&2
+      dk_process "rename 沒生效（herdr 回成功但名字沒變）；訊息改走 pane id $HERDR_PANE_ID"
+    fi
   fi
 fi
 dk_index_add "$date" "$display" task planning "—"
 trap - EXIT   # task fully recorded
 
-if [ -x "$DK_ROOT/bin/dk-watch" ] && [ -z "${DK_NO_WATCH:-}" ]; then
+if [ -x "$DK_ROOT/bin/dk-watch" ] && [ -z "${DK_NO_WATCH:-}" ] && [ "$workers" = panes ]; then
   # 第一對守望（輪詢＋訂閱）也走 --ensure：setsid、watch.log、鎖跟之後每次叫回同一條路，兩個 pid
   # 由它落進 .task.env。自己 nohup 起的話，只要這一對活著，之後的 --ensure 都判 running，任務從建立
   # 到第一次死亡跑的都是沒有 setsid 保護、stderr 丟 /dev/null 的舊守望（rest 波 1 審查 Important 1）。

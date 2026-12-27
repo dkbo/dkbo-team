@@ -1,0 +1,7 @@
+- feat(subagents): 員工多一種開法。`settings.env` 的 `DK_WORKERS`（`panes`｜`subagents`）或 `dk-task-new --workers` 選子代理模式：領導用 Claude Code 內建子代理當員工與 reviewer，單一任務從開任務到結案不需要 herdr。預設仍是 herdr 多窗格，行為不變。
+- feat(subagents): `dk-spawn` 在子代理模式產出派工單、`--agent-id` 登記；`dk-msg --as` 給員工回報，領導續傳時印出要送的整句；`dk-resume` 逐位印怎麼接回。結波另外擋下還沒交件與沒登記的人。
+- feat(subagents): `dk-leader --run` 在子代理模式只切 worktree，同一個 session 接著跑波，不開 tab。
+- feat(install): `install.sh` 找不到 herdr 只警告、照裝；版本過低照舊拒絕。
+- docs(subagents): 新增 `.dkbo/SUBAGENTS.md`，寫怎麼選、流程與全部限制（只支援 Claude、沒有守望與 guard；雜務、佇列、BOSS、第二位領導仍需 herdr）。
+- 升級（subworkers）：不用做任何事，沒有 `DK_WORKERS` 就是預設的多窗格，進行中的任務也不受影響。要用子代理就自己在 `settings.env` 加 `DK_WORKERS="subagents"`；effort 要照派工單生效需要 Claude Code 2.1.292 以上。
+- 測試：+83（59_workers_task 27、60_workers_dispatch 33、61_workers_flow 9、25_docs_workers 14）

@@ -65,7 +65,10 @@ if [ "$chores" = 1 ] && [ "$ensure" = 1 ]; then   # idempotent start; the last c
 fi
 
 if [ "$chores" = 0 ]; then
-  dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
+  dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR
+  # 子代理沒有 pane 可看；做完或卡審批時 Claude Code 自己會通知領導
+  if dk_sub_mode "$dir"; then echo "watch: 子代理模式不用守望"; exit 0; fi
+  dk_task_env
   wlog="$DK_ROOT/.sessions/$(basename "$dir").watch.log"
 fi
 dk_settings
