@@ -43,12 +43,14 @@
 - [ ] AC14 整套 `tests/run.sh` 與起點相比沒有新的紅，shellcheck 零告警（檢查：兩份輸出比對）
 
 ## 檔案所有權
+（波 3 起，backend-fix 接手波 1、2 已結的檔；原所有權見 briefs/brief.r2.md。）
 | 成員 | 可改 | 只讀 | 獨佔資源 |
 |---|---|---|---|
-| backend-task | .dkbo/lib/workers.sh, .dkbo/lib/common.sh, .dkbo/lib/title.sh, .dkbo/settings.env, .dkbo/templates/seed/settings.seed.env, .dkbo/install.sh, .dkbo/bin/dk-pending, .dkbo/templates/task.env, .dkbo/bin/dk-task-new, .dkbo/bin/dk-leader, .dkbo/bin/dk-task-close, .dkbo/bin/dk-watch, .dkbo/bin/dk-resume, .dkbo/bin/dk-status, .dkbo/bin/dk-brief-check, tests/unit/59_workers_task.bats, tests/unit/23_leader_kind.bats | .dkbo/lib/brief.sh | — |
-| backend-dispatch | .dkbo/bin/dk-spawn, .dkbo/bin/dk-msg, .dkbo/bin/dk-wave-open, .dkbo/bin/dk-wave-close, .dkbo/bin/dk-review, .dkbo/bin/dk-brief-review, .dkbo/lib/review.sh, .dkbo/lib/prompt.sh, tests/unit/60_workers_dispatch.bats | .dkbo/lib/workers.sh | — |
-| backend-docs | README.md, README.en.md, .dkbo/README.md, .dkbo/SUBAGENTS.md, .dkbo/CLOUD.md, .dkbo/ENTRY.md, .dkbo/LEADER.md, .dkbo/PROTOCOL.md, .dkbo/PROJECT.md, .dkbo/skills/**, .dkbo/templates/report-employee.md, changes/2026-12-27-subworkers.md, tests/unit/25_docs_workers.bats | .dkbo/bin/** | — |
+| backend-task | .dkbo/lib/common.sh, .dkbo/lib/title.sh, .dkbo/settings.env, .dkbo/templates/seed/settings.seed.env, .dkbo/install.sh, .dkbo/templates/task.env, .dkbo/bin/dk-task-close, .dkbo/bin/dk-watch, .dkbo/bin/dk-status, .dkbo/bin/dk-brief-check, tests/unit/23_leader_kind.bats | .dkbo/lib/brief.sh | — |
+| backend-dispatch | .dkbo/bin/dk-spawn, .dkbo/bin/dk-wave-open, .dkbo/bin/dk-wave-close, .dkbo/bin/dk-review | .dkbo/lib/workers.sh | — |
+| backend-docs | README.md, README.en.md, .dkbo/README.md, .dkbo/CLOUD.md, .dkbo/ENTRY.md, .dkbo/LEADER.md, .dkbo/PROTOCOL.md, .dkbo/PROJECT.md, .dkbo/skills/**, .dkbo/templates/report-employee.md | .dkbo/bin/** | — |
 | qa | tests/unit/61_workers_flow.bats | .dkbo/** | — |
+| backend-fix | .dkbo/bin/dk-pending, .dkbo/bin/dk-ship, .dkbo/bin/dk-msg, .dkbo/bin/dk-resume, .dkbo/bin/dk-task-new, .dkbo/bin/dk-leader, .dkbo/bin/dk-brief-review, .dkbo/lib/review.sh, .dkbo/lib/prompt.sh, .dkbo/lib/workers.sh, .dkbo/SUBAGENTS.md, changes/2026-12-27-subworkers.md, tests/unit/25_docs_workers.bats, tests/unit/59_workers_task.bats, tests/unit/60_workers_dispatch.bats | .dkbo/** | — |
 
 ## 共用契約
 | 契約 | 擁有者 | 消費者 | 形狀／簽名 | 變更流程 |
@@ -67,6 +69,7 @@
 | 1 | 實作 | backend-dispatch | C3、C4、C5；AC4(c)(d)、AC6–AC10 中派工那幾支 | L | 60 全綠、相關既有測試全綠、shellcheck 乾淨 | |
 | 2 | 實作 | backend-docs | AC11、AC12 | M | 25_docs_* 與 04、42 全綠 | 預設 |
 | 2 | 驗收 | qa | AC5、AC10 的全流程測試 61，並逐條驗 AC1–AC12 | M | 61 全綠、逐條驗收紀錄 | |
+| 3 | 實作 | backend-fix | 整枝評議 3 條必改與選定的 Minor | M | 25、59、60、61 與相關既有測試全綠、shellcheck 乾淨 | 預設 |
 
 ## 測試閘
 波 2 的 qa 找到波 1 的錯：回報領導，領導開修復波。

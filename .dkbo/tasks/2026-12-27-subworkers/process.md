@@ -88,3 +88,17 @@
 2026-12-27T05:46 spawn subworkers-reviewer-b (claude L) isolated override-effort high
 2026-12-27T05:46 model task subworkers-reviewer-b review claude L opus/high
 2026-12-27T05:46 review task spawned subworkers-reviewer-a(claude) subworkers-reviewer-b(claude)
+2026-12-27T05:54 review task verdict a: 需先修 1 Important, 2 Minor
+2026-12-27T05:54 review task verdict b: 需先修 3 Important, 1 Minor
+2026-12-27T05:54 ruling: 整枝評議 3 條 Important 全採納（T1 背景通知丟失、T2 重派後 BUG 不見、T3 同 session 開第二任務默默換綁），開修復波 3，一位成員 backend-fix 全做 — 都實測過，改動小且互相牽連 — 漏了會沒修就結波
+2026-12-27T05:54 ruling: T1 不走 dk-msg，子代理任務直接把整句寫進 messages.log 並記 undelivered，dk-ship 另發既有桌面通知 — dk-resume 看得到、不放寬 --as 的擋 — 領導不在場要自己看
+2026-12-27T05:54 ruling: dk-ship 原本不在所有權表，本波補給 backend-fix — 整枝評議才發現它也寄給 leader — 無
+2026-12-27T05:54 ruling: minor triage：修 = 已交件判準、等於停住、dk-resume stderr、dk-leader 兩行對調與誤報訊息、check herdr 訊息、沒有 session id 時警告、多 repo 測試；不修 = --as 忘帶兩條、[FIXED] 提示、dk-session、未登記審查員、雜務送訊（寫限制） — 兩位審查員都判可留 — 無
+2026-12-27T05:54 rework 1 backend-dispatch important
+2026-12-27T05:54 rework 1 backend-task important
+2026-12-27T05:55 wave-open 3 repo main base 21d8b1b
+2026-12-27T05:55 wave-open 3 base 21d8b1b members backend-fix(M)
+2026-12-27T05:55 spawn subworkers-backend-fix (claude M) override-model opus
+2026-12-27T05:55 model 3 subworkers-backend-fix dev claude M opus/high
+2026-12-27T05:56 wave-refresh 3 members backend-fix(M)
+2026-12-27T05:56 ruling: 波 1、2 已結的檔移交 backend-fix — 所有權閘不分波次 — 無

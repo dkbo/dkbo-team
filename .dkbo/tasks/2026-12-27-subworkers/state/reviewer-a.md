@@ -1,6 +1,6 @@
 status: done
-wave: 2
-current: 波 2 複看完成
+wave: task
+current: 整枝評議完成
 touched: []
 report: state/reviewer-a.report.md
-notes: 複看：Important 1 與 Minor 1–6 都改對，Important 0 條、新 Minor 2 條
+notes: Important 1 條（子代理模式下 dk-pending 答覆與 dk-ship 的 CI 紅燈通知會無聲丟掉）；累積 Minor 沒有合併前必修的；AC13 的 report.md 還沒寫；多窗格預設不變
