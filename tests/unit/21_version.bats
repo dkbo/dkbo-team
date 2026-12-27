@@ -12,8 +12,8 @@ top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.
   v=$(tr -d '[:space:]' < "$REPO_ROOT/.dkbo/VERSION"); n=0
   case "$v" in *-beta.*) v=$(top_release);; esac
   for f in README.md README.en.md .dkbo/README.md; do
-    # herdr 有自己的版號；2.1.277／281／285 是 Claude Code 的版號（直讀 AGENTS.md 的門檻與外掛改名），都不是 dkbo 的
-    found=$(grep -vF herdr "$REPO_ROOT/$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | grep -vxE '2\.1\.(277|281|285)' || true)
+    # herdr 有自己的版號；2.1.277／281／285／292／358 是 Claude Code 的版號（直讀 AGENTS.md 的門檻、外掛改名、子代理模式），都不是 dkbo 的
+    found=$(grep -vF herdr "$REPO_ROOT/$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | grep -vxE '2\.1\.(277|281|285|292|358)' || true)
     [ -n "$found" ] || { echo "no version string in $f"; false; }
     while IFS= read -r got; do
       [ "$got" = "$v" ] || { echo "$f: '$got' != .dkbo/VERSION '$v'"; false; }
