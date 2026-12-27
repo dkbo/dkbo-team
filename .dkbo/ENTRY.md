@@ -4,6 +4,8 @@
 
 - 輸出 `employee <角色> <名字> <任務目錄>` → 讀 `$DK_ROOT/roles/<角色>.md` 與 `$DK_ROOT/PROTOCOL.md`（`DK_ROOT` 是你 pane 的環境變數，指向主工作樹的 .dkbo/），照它們行事。你不是領導。
 
+- 你的首段提示寫明你是 dkbo 的子代理員工 → `dk-whoami` 印 `leader` 不算數，照首段提示做，不看下面這條。
+
 - 輸出 `leader` → 你不是領導，只是一個開在裝了 dkbo 的專案裡的 session。照使用者原本的要求做事。不要自己去讀規範檔、不要自行開始派工。使用者要用 dkbo 時，請他叫其中一個：
   - `/dkbo-brain`（大腦）諮詢、分流建議、雜務、評議波
   - `/dkbo-plan`（計畫）開任務、寫 brief、關卡①

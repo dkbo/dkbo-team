@@ -7,3 +7,4 @@
 - 多 repo（0.10.0）：`settings.env` 的 `DK_REPOS` 空字串＝本倉是單 repo 專案，行為與 0.9.2 相同；`dk-leader <short> --run` 才會依 `DK_REPOS` 切 worktree、在你叫 `/dkbo-run` 當下所在的 workspace 開任務 tab 並交棒，`dk-task-new` 只建任務資料夾。多 repo 的檔案所有權、`touched`、`file:line` 一律 `<名>:` 前綴。
 - 交棒改開 tab（0.11.0）：`dk-leader <short> --run` 不再 `herdr workspace create`，改在 `HERDR_WORKSPACE_ID`（0.16.0 起優先；空才退回 `.task.env` 的 `DK_WORKSPACE`，不同時回寫它）用 `herdr tab create` 開任務根 tab（label 是 `<產品>・<任務>・<狀態>`，規則在 `lib/title.sh`），id 記進 `.task.env` 的 `DK_TASK_TAB`。
 - BOSS 層：`bin/dk-boss` 管 `<DK_WS>/.boss/`，任務邏輯一律呼叫各產品自己的 `.dkbo/bin/*`；測試只用暫存 `DK_WS`、假 herdr、假 claude，不碰真的 `~/ws`。
+- 員工模式：`settings.env` 的 `DK_WORKERS` 是專案預設，`dk-task-new --workers` 可改單一任務，開任務時凍結成 `.task.env` 的 `DK_TASK_WORKERS`；`panes`＝窗格模式（預設），`subagents`＝子代理模式（Claude Code 的 Agent 工具，不呼叫 herdr）。測試在 `tests/unit/59_subagents.bats`。

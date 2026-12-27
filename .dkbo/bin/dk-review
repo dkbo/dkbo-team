@@ -8,12 +8,12 @@
 # 改成 opus/high」——那會讓 --tier 的 M 與 L 解析到同一組旗標（靜默的 no-op）、讓結案評議的 --tier L
 # 失去加碼的意義，也讓 tier 這個字在 reviewer 身上跟其他角色不同義。
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/subagent.sh"
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 kinds=""; tier=""; effort=""; n=""; task=0
 while [ $# -gt 0 ]; do case "$1" in
   --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --effort) [ -n "${2:-}" ] || dk_die "--effort needs a value"; effort="$2"; shift 2;; --task) task=1; shift;; --*) dk_die "unknown flag $1";; *) n="$1"; shift;; esac; done
-tier_arg="$tier"; kinds_arg="$kinds"; from_settings=0
+tier_arg="$tier"; kinds_arg="$kinds"; from_settings=0; ksrc="--kinds"
 tier=$(dk_review_tier "$tier")
 if [ "$task" = 1 ]; then
   n=task; diff="$dir/waves/task.diff"; [ -f "$diff" ] || dk_die "no $diff; run dk-review-pack --task first"
@@ -21,15 +21,16 @@ else
   n="${n:-${DK_WAVE:-}}"; [[ "$n" =~ ^[0-9]+$ ]] || dk_die "usage: dk-review [--kinds \"a b\"] [--tier M|L] [--effort E] [N | --task]  (no wave is open)"
   diff="$dir/waves/$n.diff"; [ -f "$diff" ] || dk_die "no $diff; run dk-review-pack $n first"
 fi
-if [ -z "$kinds" ] && [ "$task" = 1 ]; then kinds="$DK_REVIEW_KINDS"; from_settings=1; fi
+if [ -z "$kinds" ] && [ "$task" = 1 ]; then kinds="$DK_REVIEW_KINDS"; from_settings=1; ksrc=DK_REVIEW_KINDS; fi
 if [ -z "$kinds" ]; then
   col=$(dk_brief_wave_review "$dir/brief.md" "$n")
   case "$col" in
-    kinds:*) kinds="${col#kinds:}";;
+    kinds:*) kinds="${col#kinds:}"; kinds="${kinds# }"; ksrc="brief 波次表的審查欄（波 $n）";;
     skip:*)  dk_die "wave $n review column is '$col'; record it with: dk-process \"review $n skipped: ${col#skip: }\"";;
-    *)       kinds="$DK_REVIEW_KINDS"; from_settings=1;;
+    *)       kinds="$DK_REVIEW_KINDS"; from_settings=1; ksrc=DK_REVIEW_KINDS;;
   esac
 fi
+if dk_task_is_sub "$dir"; then dk_sub_claude_only "$kinds" "$ksrc" --kinds; fi
 use=$(dk_review_kinds "$kinds" dk-review "review $n") || exit 1
 # 等級。判不出來一律當 heavy
 if [ "$task" = 1 ]; then targ=--task; else targ="$n"; fi

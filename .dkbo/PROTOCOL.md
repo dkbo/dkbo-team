@@ -56,6 +56,16 @@ notes: 給接手者的必要事實，≤5 行
 
 多 repo 專案（「## 倉庫」段的列帶 `<名> →`，如 `api → /path/to/worktree`）：所有權表的 glob 與 `touched` 一律帶 `<名>:` 前綴（如 `api:src/routes/**`），前綴取自「## 倉庫」段列出的 repo 名；同一條路徑在不同 repo 是兩個不同的檔，不跨 repo 比對。單 repo 專案的切片也有「## 倉庫」段，但只印一行 worktree 路徑、不帶名字與 `→`，不帶前綴，行為不變。你的 pane 已經 `--cwd` 在你第一個可改 repo 的 worktree；其他 repo 的 worktree 路徑見切片的「## 倉庫」段，可以直接在那裡工作。
 
+## 子代理模式
+首段提示說你是子代理員工時（你跑在領導的 Claude Code 裡，沒有自己的 pane），本文其他段照舊，只有這幾點不同：
+- **每一則訊息都帶 `--as`**：`dk-msg --as <你的 agent 名> leader "[DONE] …"`，寫給同波夥伴也一樣。切片、角色檔、範本裡寫的 `dk-msg` 都是不帶 `--as` 的寫法（reviewer 切片的 `dk-msg leader` 也是），一律自己加上；你和領導的環境相同，不加腳本分不出是誰：送 `leader` 會拒絕，送別人不會拒絕，而是被當成領導送的（寄件人記錯、對方的指派被重設）。
+- **訊息只進 `messages.log`，不會叫醒任何人**。給夥伴的話由領導轉達，不要等對方回。要等答案（`[QUESTION]`、`[ESCALATE]`）就先把 state 寫好、送出訊息、結束回覆；領導有答案時會再傳訊叫你接著做，你的對話還在。
+- 做完的順序不變：state 寫 `status: done`、report 寫好、送 `[DONE]`（或 `[FIXED]`）。**最後回覆只寫一句**結果，細節在 report；你一結束，領導就會收到完成通知。
+- 起始目錄不一定是 worktree，`cd` 與 `export` 也不會留到下一次 Bash：每次自己 `cd` 到首段提示寫的 worktree。`$DK_ROOT` 沒有設，文件裡寫到它的地方換成首段提示給的絕對路徑。
+- `dk-whoami` 會印 `leader`，不算數；以首段提示為準，你不是領導。
+- 不得再開子代理。沒有 `AskUserQuestion`，要問就 `[QUESTION]` 或 `[ESCALATE]`。
+- 沒有 guard 替你擋：上面「停止條件」列的危險指令一樣不准跑。要權限的指令會停下來問人，能換不需要審批的做法就換。
+
 ## 共用 worktree
 一個任務若跨多個 repo，每個 repo 各有自己的一個 worktree（`.worktrees/<任務短名>/<名>`），但**同一個 repo 的 worktree 在同一波內是被這一波所有需要它的成員共用的**——不是每人一份。改動前留意 `git status`：如果看到不是自己這一輪寫的變更，先確認是不是同波夥伴剛寫完還沒 commit（`dk-wave-close` 才會 commit），不要因此覆蓋或還原它。跟下面「執行環境」是同一類提醒的另一半：worktree 隔離的是檔案，不隔離同一個 repo 裡別人尚未落盤的工作。
 

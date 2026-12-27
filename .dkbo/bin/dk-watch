@@ -66,6 +66,8 @@ fi
 
 if [ "$chores" = 0 ]; then
   dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
+  # 沒有 pane 可以看：做完、API 錯誤、撞額度都由 Agent 工具的完成通知告訴領導
+  if dk_task_is_sub "$dir"; then echo "watch: 子代理模式不需要守望"; exit 0; fi
   wlog="$DK_ROOT/.sessions/$(basename "$dir").watch.log"
 fi
 dk_settings

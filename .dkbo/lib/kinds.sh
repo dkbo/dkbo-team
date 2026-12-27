@@ -23,7 +23,13 @@ dk_kind_args() { # KIND model/effort — validate against the kind's per-model t
   kind_args "$model" "$effort"
 }
 dk_kinds_available() {
-  local supported k
+  local supported k f
+  if ! command -v herdr >/dev/null 2>&1; then   # 子代理模式的機器可以沒有 herdr：改看 PATH 上有哪些 CLI
+    for f in "$DK_ROOT"/kinds/*.sh; do
+      k=$(basename "$f" .sh); if command -v "$k" >/dev/null 2>&1; then echo "$k"; fi
+    done
+    return 0
+  fi
   supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
   for k in $supported; do
     [ -f "$DK_ROOT/kinds/$k.sh" ] || continue

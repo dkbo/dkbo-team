@@ -81,7 +81,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
       echo "$cmd: could not spawn reviewer $al ($k)" >&2; failed="$failed $k"
     fi
   done
-  [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); check herdr, then retry $cmd or record: dk-process \"$label skipped: <理由>\""
+  [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); $(if dk_task_is_sub "$DK_TASK_DIR"; then echo "see dk-spawn output above"; else echo "check herdr"; fi), then retry $cmd or record: dk-process \"$label skipped: <理由>\""
   spawned="$(dk_review_prev "$label")$spawned"   # 補派：新行＝舊名單＋這次派的（AC4）
   dk_process "$label spawned$spawned"
   echo "$label:$spawned"

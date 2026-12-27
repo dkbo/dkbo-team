@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
 # dk-spawn <role> [alias] [--tier S|M|L] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down] [--report <絕對路徑>]
+# dk-spawn --started <agent> <agent-id>  — 子代理模式：Agent 工具派出之後登記它回的 agent id
+#   子代理模式的 dk-spawn 不開 pane：照常記帳、寫 prompts/<agent>.md，把 Agent 工具要填的參數印到 stderr。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/repos.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/subagent.sh"
+dk_require_workers
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+sub=0; if dk_task_is_sub "$dir"; then sub=1; fi
+if [ "${1:-}" = --started ]; then
+  [ "$sub" = 1 ] || dk_die "--started 只給子代理模式的任務用（這個任務是窗格模式）"
+  a="${2:-}"; id="${3:-}"
+  [ -n "$a" ] && [ -n "$id" ] || dk_die "usage: dk-spawn --started <agent> <agent-id>"
+  [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$ ]] || dk_die "agent id 不合法：'$id'（照 Agent 工具回的原樣貼）"
+  [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || dk_die "沒有 CLAUDE_CODE_SESSION_ID：--started 要在派出它的那個 Claude Code 裡跑"
+  in_panes() { awk -v a="$1" '$1==a{f=1} END{exit !f}' "$dir/.panes"; }
+  in_panes "$a" || a="$DK_SHORT-$a"
+  in_panes "$a" || dk_die "$dir/.panes 沒有 ${2}：先跑 dk-spawn 派它，再登記"
+  old=$(dk_sub_id "$a"); [ -z "$old" ] || [ "$old" = "$id" ] || dk_sub_stop_hint "$a"
+  f=$(dk_sub_reg "$a"); mkdir -p "$(dirname "$f")" "$dir/.blocked"; echo "$id $CLAUDE_CODE_SESSION_ID" > "$f"
+  ( flock -w 5 9 || true
+    awk -v a="$a" -v p="sub:$id" '$1==a{$2=p} {print}' "$dir/.panes" > "$dir/.panes.tmp" && mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
+  echo "$a sub:$id 已登記"; exit 0
+fi
 role="${1:-}"; shift || true; [ -n "$role" ] || dk_die "usage: dk-spawn <role> [alias] [--tier T] [--kind K] [--model M] [--effort E] [--isolated] [--resume] [--split right|down] [--report <絕對路徑>]"
 alias=""; tier=M; kind=""; isolated=0; resume=0; notes=""; split_override=""; handoff=""; kind_explicit=0; model=""; effort=""; report_arg=""; report_set=0
 while [ $# -gt 0 ]; do case "$1" in
@@ -31,6 +49,10 @@ case "$alias" in "$role"-?*)
   echo "dk-spawn: 別名是角色的後綴，'$alias' 改成 '${alias#"$role"-}'（state 名 $role-${alias#"$role"-}）" >&2
   alias="${alias#"$role"-}";; esac
 [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
+if [ "$sub" = 1 ]; then
+  if [ "$kind_explicit" = 1 ]; then ksrc="--kind"; else ksrc="角色檔 roles/$role.md 的 kind"; fi
+  dk_sub_claude_only "$kind" "$ksrc" --kind
+fi
 spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
 if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
 # --model／--effort 各換 spec 的一半，沒給的那半照檔位（--tier S --model sonnet → sonnet/<S 的 effort>）。
@@ -82,6 +104,9 @@ dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args
 guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard；dk-leader 不接
 brief_for="$dir/brief.md"; [ -f "$dir/briefs/$sname.md" ] && brief_for="$dir/briefs/$sname.md"
 report="${report_arg:-$dir/state/$sname.report.md}"
+if [ "$sub" = 1 ] && [ "$resume" = 0 ] && awk -v a="$agent" '$1==a{f=1} END{exit !f}' "$dir/.panes"; then
+  dk_die "$agent 已經派出去了，不能再派一位同名的。要重派：$(dk_respawn_hint "$agent")；要叫它接著做：dk-msg $agent \"[TASK] …\""
+fi
 
 # 成員的家 = 它第一個可改 glob 所在 repo 的 worktree（決策⑧：不另立欄位，第一個 glob 就是宣告）。
 # DK_WORKTREE 為空＝任務還沒實體化（計畫階段的 reviewer），那時只有主樹可用。
@@ -108,19 +133,26 @@ fi
 if [ "$resume" = 1 ]; then
   old=$(awk -v a="$agent" '$1==a{print $2}' "$dir/.panes" | tail -1 || true)
   if [ -n "$old" ]; then
-    herdr pane close "$old" >/dev/null 2>&1 </dev/null || true
+    if [ "$sub" = 1 ]; then dk_sub_stop_hint "$agent"; dk_sub_forget "$agent"
+    else herdr pane close "$old" >/dev/null 2>&1 </dev/null || true; fi
     mkdir -p "$dir/.blocked"   # 改寫 .panes 一律拿 .blocked/panes.lock（與 dk-msg redispatch、dk-wave-close 同一把）
     ( flock -w 5 9 || true
       grep -v "^$agent " "$dir/.panes" > "$dir/.panes.tmp" || true
       mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
-    dk_process "resume $agent: closed old pane $old"
+    if [ "$sub" = 1 ]; then dk_process "resume $agent: replaced old subagent"; else dk_process "resume $agent: closed old pane $old"; fi
   fi
 fi
 
 env_args=(--env "DK_ROOT=$DK_ROOT" --env "DK_TASK_DIR=$dir" --env "DK_ROLE=$role" --env "DK_AGENT=$agent"
   --env "DK_LEADER=$(dk_leader_name)" --env "DK_ISOLATED=$isolated" --env "HERDR_ENV=1")
 tab_no=0; slot=0; tab_id=""
-if [ "$(dk_fm "$rf" worktree)" = false ] && dk_tabs_mode; then
+if [ "$sub" = 1 ]; then
+  # 沒有版面：tab 1 只表示「算進本波」，0 照舊是波外顧問（worktree: false 的角色）
+  pane=sub:pending
+  if [ "$(dk_fm "$rf" worktree)" = false ]; then mcwd="$DK_PROJECT_ROOT"; else tab_no=1; slot=$(awk 'NF>=6 && $5>0{n++} END{print n+1}' "$dir/.panes"); fi
+  prompt_file="$dir/prompts/$agent.md"; mkdir -p "$dir/prompts"
+  dk_sub_first_prompt "$mcwd" "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt" > "$prompt_file"
+elif [ "$(dk_fm "$rf" worktree)" = false ] && dk_tabs_mode; then
   # tabs 模式的 pm：自己一個 tab，不記 DK_TABS —— tab 裡最後一個 pane 關掉時 herdr 會自己收掉 tab
   out=$(herdr tab create --workspace "$DK_WORKSPACE" --cwd "$DK_PROJECT_ROOT" --label "$agent" --no-focus "${env_args[@]}") || dk_die "tab create failed"
   pane=$(echo "$out" | dk_json '.result.root_pane.pane_id // empty')
@@ -150,7 +182,7 @@ else
 fi
 [ -n "$pane" ] || dk_die "pane split returned no pane_id"
 # shellcheck disable=SC2086
-if ! herdr agent start "$agent" --kind "$kind" --pane "$pane" -- $args >/dev/null; then
+if [ "$sub" = 0 ] && ! herdr agent start "$agent" --kind "$kind" --pane "$pane" -- $args >/dev/null; then
   # pane 刻意保留：agent start 失敗多半是 CLI 在啟動時跳了東西（資料夾信任詢問、升級提示、
   # 登入過期），那個畫面就在 pane 裡。關掉它等於把唯一的證據銷毀，領導只會看到「失敗」兩個字。
   dk_process "spawn $agent failed: pane $pane kept for diagnosis"
@@ -180,17 +212,36 @@ if [ -f "$state" ]; then cksum < "$state"; else printf ''; fi > "$dir/.blocked/$
 # 一行「換人」的假裁定，而那次換手其實沒發生。
 [ -z "$handoff" ] || dk_process "ruling: 換 $kind/$tier${model:+ $model}${effort:+ $effort} 接手 $agent 的修復 — $handoff — 若換人也修不好，下一輪就是 ESCALATE，代價是多一輪 pane"
 
-dk_kind_load "$kind"; have=$(kind_mcp_list || true); missing=""
-for m in $(dk_fm_list "$rf" mcp); do grep -qx "$m" <<< "$have" || missing="$missing $m"; done
+dk_kind_load "$kind"; missing=""
+need_mcp=$(dk_fm_list "$rf" mcp); have=$(kind_mcp_list || true)
+[ "$sub" = 0 ] || command -v claude >/dev/null 2>&1 || need_mcp=""   # PATH 上沒有 claude 就查不出來，不亂報缺
+for m in $need_mcp; do grep -qx "$m" <<< "$have" || missing="$missing $m"; done
 if [ -n "$missing" ]; then echo "dk-spawn: mcp missing for $kind:$missing" >&2; dk_process "mcp-missing $agent:$missing"; fi
 
-"$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
+[ "$sub" = 1 ] || "$DK_ROOT/bin/dk-watch" --ensure >/dev/null 2>&1 || true   # a pane just appeared; make sure the safety net is alive
 # 實際模型緊接在 spawn 行之後另記一行（spawn 行一字不改），dk-metrics 靠它分模型算首次通過率。
 # $spec 是傳給 dk_kind_args 的最終值，換 kind 與 --model／--effort 覆寫都已經算進去。
 model_mark=""
 if [ -n "$handoff" ]; then model_mark=" handoff"; elif [ "$resume" = 1 ]; then model_mark=" resume"; fi
 model_line="model ${DK_WAVE:--} $agent $group $kind $tier $spec$model_mark"
-if dk_prompt_start "$agent" "$(dk_first_prompt "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt")"; then
+if [ "$sub" = 1 ]; then
+  dk_process "spawn $agent ($kind $tier)$notes"
+  dk_process "$model_line"
+  cat >&2 <<P
+dk-spawn: 用 Agent 工具派出 $agent，參數照抄：
+  subagent_type: general-purpose
+  description: $agent
+  model: ${spec%%/*}
+  effort: ${spec##*/}
+  prompt: 先完整讀 $prompt_file，照裡面的指示做完。最後的回覆只寫一句結果。
+派出後登記它回的 agent id：$DK_ROOT/bin/dk-spawn --started $agent <agent-id>
+P
+  [ "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE:-}" != 1 ] \
+    || echo "dk-spawn: 警告：設了 CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1，上面的 model 會被蓋成 CLAUDE_CODE_SUBAGENT_MODEL（${CLAUDE_CODE_SUBAGENT_MODEL:-沒設}）；process.md 記的是 ${spec%%/*}" >&2
+  [ -z "${CLAUDE_CODE_EFFORT_LEVEL:-}" ] \
+    || echo "dk-spawn: 警告：設了 CLAUDE_CODE_EFFORT_LEVEL=$CLAUDE_CODE_EFFORT_LEVEL，上面的 effort 會被它蓋掉；process.md 記的是 ${spec##*/}" >&2
+  echo "$agent $pane"
+elif dk_prompt_start "$agent" "$(dk_first_prompt "$agent" "$role" "$dir" "$state" "$resume" "$brief_for" "$report" "$upstream" "$handoff" "$group" "$mrepo" "$mrepo_wt")"; then
   dk_process "spawn $agent ($kind $tier)$notes"
   dk_process "$model_line"
   echo "$agent $pane"

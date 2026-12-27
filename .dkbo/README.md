@@ -3,10 +3,56 @@
 以 herdr 為底的多模型 AI 團隊：一位領導（Claude Code）在主 pane 審查需求、拆波、派工、決策；員工（claude / codex / agy）各佔一個 pane 實作、測試、互相傳訊；所有記憶是小型 markdown，領導失憶可一鍵恢復。設計文件見原始 repo 的 docs/。
 
 ## 前置需求
-- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。
+- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。子代理模式不需要 herdr，改成要在 Claude Code 裡跑（見「窗格或子代理」）。
 - git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的就夠）。`flock` 是軟依賴：缺了 `dk_env_set` 退化成無鎖寫入，不會崩。
 - 至少一個 AI CLI：`claude` / `codex` / `agy`。領導這一側用哪個由 `settings.env` 的 `DK_LEADER_KIND` 決定（預設 `claude`，`/dkbo-init` 會問）；其餘當員工與第二、第三意見。
 - 目標專案是 git repo，且工作樹乾淨。
+
+## 窗格或子代理
+
+領導派的員工與審查員有兩種做法，一個任務選一種：
+
+- **窗格模式**（`panes`，預設）：每位員工一個 herdr 窗格，可以混用 Claude、Codex、agy。想看即時畫面、要不同模型的第二意見、要跑佇列或雜務，選這個。
+- **子代理模式**（`subagents`）：領導用 Claude Code 內建的 Agent 工具開子代理當員工。沒有 herdr、只用 Claude、在旁邊看著跑單一任務，選這個。
+
+怎麼選（`DK_WORKERS` 是專案的規矩，不能寫在 `settings.local.env`）：
+
+- 整個專案：`.dkbo/settings.env` 寫 `DK_WORKERS="panes"` 或 `DK_WORKERS="subagents"`；沒有這個鍵就是 `panes`。
+- 只改這一個任務：開任務時告訴領導「這個用子代理」，它跑 `dk-task-new <短名> "<顯示名>" --workers subagents`。
+- 還沒裝、又沒有 herdr：`.dkbo/install.sh --workers subagents`。
+- 任務開了就定下來，不能中途改；改設定只影響之後開的任務。
+
+| | 窗格模式 | 子代理模式 |
+|---|---|---|
+| 需要 herdr | 要 | 不用，但要在 Claude Code 裡 |
+| 員工與審查員 | Claude、Codex、agy | 只有 Claude |
+| 執行領導 | `/dkbo-run` 時交棒到新的任務 tab，你的 session 空出來 | 就是你叫 `/dkbo-run` 的那個 session，任務做完前都佔著 |
+| 看進度 | 直接看窗格 | `dk-resume` 與 state 檔，看不到即時畫面 |
+| 員工做完、出錯 | 訊息與背景守望叫醒領導 | Claude Code 的完成通知叫醒領導 |
+| 員工互相傳訊 | 直接送到對方窗格 | 記進 `messages.log`，由領導轉達 |
+| 要權限時 | 停在員工的窗格，守望通知領導 | 詢問出現在領導的 session，標明是誰問的；按 Esc 只拒絕那一次 |
+| 領導 `/clear` 之後 | 員工照跑，進度自動補回 | 重新叫 `/dkbo-run`，沒做完的員工要重派 |
+
+brief、所有權、審查、結波的四道閘、關卡與結案，兩種模式都一樣。
+
+子代理模式的限制：
+
+- 只支援 Claude。角色檔或 `DK_REVIEW_KINDS` 指到 Codex、agy 時，派工會被擋下，不會偷偷換成 Claude。
+- 沒有員工 guard：危險指令只靠規範與 Claude Code 自己的權限詢問；改到別人的檔，結波時照樣擋。
+- 沒有守望，也就沒有卡住與逾時提醒。權限詢問沒有人按就會一直等。
+- 員工之間不能直接叫醒對方，都要經過領導。
+- `/clear` 後舊的員工叫不到，要從 state 檔重派；也沒有對話太長的提醒與自動補進度。`/clear` 時還在跑的子代理會不會停，官方文件沒寫、我們也沒驗到，所以先等它做完或停掉再清。想留著它們，用 `/resume` 回到原本的 session。
+- 看不到即時畫面，只看得到 state、report 與訊息紀錄。
+- 換人要自己停舊的：領導先用 TaskStop 停掉再重派，腳本只提醒、停不了它。
+- 模型與 effort 會被環境變數蓋掉：`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 蓋掉模型，`CLAUDE_CODE_EFFORT_LEVEL` 蓋掉 effort；`dk-spawn` 看到會警告。指定 effort 要夠新的 Claude Code，`/dkbo-init` 會檢查版本。
+- 子代理預設還能再開子代理（最多三層）。dkbo 用提示禁止；要確實關掉，設 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`。
+- 同時跑的子代理預設上限 64 個，記憶體 4 GB 以下是 32 個。
+- 這些仍要 herdr：雜務（`dk-chore`）、佇列（`dk-queue`）、BOSS（`dk-boss`）、第二位領導（不帶 `--run` 的 `dk-leader`）、`dk-verify`。因為它們都要另外起一個獨立的 session 並往裡面送訊息，子代理只活在領導自己的 session 裡，做不到。佇列任務一律用窗格模式。
+- `dk-pending` 與 `dk-ship` 的桌面通知仍會叫 herdr；沒有 herdr 就是沒有通知，不影響流程。
+
+領導實際怎麼派工、送訊、換人，寫在 `skills/run/SKILL.md` 的「子代理模式」；員工怎麼回報，寫在 `PROTOCOL.md` 的同名一節。
+
+以上 Claude Code 的行為查自官方文件 [Subagents](https://code.claude.com/docs/en/sub-agents) 與 [環境變數](https://code.claude.com/docs/en/env-vars)，查證日期 2026-12-27。
 
 ## 多 repo 專案（前後端分倉）
 `settings.env` 的 `DK_REPOS` 空字串是單 repo 模式（既有行為不變）；設了它（`/dkbo-init` 會問，見「日常使用」的交棒段），一個任務就會對每個 repo 各切一個 worktree。前端 repo 通常要裝依賴才能跑測試，用 `DK_SETUP_CMD`／`DK_SETUP_CMD_<名>` 這個鉤子，在每個 worktree 切好之後、乾淨環境裡各跑一次，建議寫法：
@@ -123,6 +169,8 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 > ```
 >
 > 全部成功後執行 `/dkbo-init`，依它的提問完成初始化。
+
+沒有 herdr、要用子代理模式：拿掉第一行檢查，第二行改成 `command -v jq git claude >/dev/null || { echo "缺少 jq/git/claude"; exit 1; }`，安裝那行改成 `.dkbo/install.sh --workers subagents`。
 
 預期輸出的最後兩行：
 ```
@@ -342,7 +390,7 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 ## 疑難排解
 | 症狀 | 原因 / 處理 |
 |---|---|
-| `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。 |
+| `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。沒有 herdr 就改用子代理模式的任務；雜務、佇列、BOSS、第二位領導、`dk-verify` 仍要它。 |
 | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
 | 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
 | 重開機或 herdr 重啟後，員工停住不動、`dk-whoami` 認成 leader | herdr 還原的 pane 沒有 `DK_*` 環境變數，`dk-msg` 送不出、guard 沒掛。`dk-resume` 在「在線員工」段後面逐位印 `⚠ …沒有 DK_AGENT 環境變數` 與重派指令，照做即可。偵測靠 `.panes` 記的 pane id，還原後 id 變了就查不到、不會印。 |

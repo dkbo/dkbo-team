@@ -33,5 +33,7 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指�
 ## 評議波（不綁定 diff 的設計題）
 第一輪對 `settings.env` 的 `DK_REVIEW_KINDS` 每個 kind 各派一位：`dk-spawn reviewer a --isolated --kind <k1>`、`dk-spawn reviewer b --isolated --kind <k2>`…，題目寫在 brief，各自寫意見到 state。全部 DONE 後第二輪對每人 `dk-msg` 其他人的 state 路徑，每人只准一則反駁。你裁定，記 ruling 與 decisions.md。
 
+## 子代理模式
+雜務不分模式，`dk-chore` 一律開 herdr 的 pane。沒有 herdr 時判成小的改動改開一個「中」的任務（`/dkbo-plan`），翻譯、整理這類不改程式的請人另開一般 session 做。評議波在 `DK_TASK_WORKERS="subagents"` 的任務裡全派 claude（`dk-spawn reviewer a --isolated --kind claude`，要兩種腦袋就換 `--model`），每位照 run 篇「子代理模式」派工：Agent 工具照抄參數、`dk-spawn --started` 登記；第二輪 `dk-msg` 之後再用 `SendMessage` 送出。
 ## 不做什麼
 不開任務、不寫 brief、不跑波。要開任務叫 `/dkbo-plan`（`.dkbo/skills/plan/SKILL.md`）；任務已經在跑、要推進它叫 `/dkbo-run`（`.dkbo/skills/run/SKILL.md`）。

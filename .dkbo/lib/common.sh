@@ -107,17 +107,44 @@ dk_herdr_check() { # version floor + a one-shot warning above the verified serie
 dk_require_herdr() { [ "${HERDR_ENV:-}" = 1 ] || dk_die "not running inside herdr (HERDR_ENV!=1)"; dk_herdr_check; }
 dk_json() { jq -r "$1"; }
 
+# ── 員工模式：panes（herdr 窗格）或 subagents（Claude Code 的 Agent 工具，見 lib/subagent.sh）──────
+# 專案鍵 DK_WORKERS 只在開任務時讀一次，凍結成任務鍵 DK_TASK_WORKERS；兩個刻意不同名，否則後跑的
+# dk_settings 會蓋掉任務那一份。
+dk_workers_check() { # VALUE SOURCE — 不是合法值就死
+  case "$1" in panes|subagents) ;; *) dk_die "$2 是「$1」，只能是 panes（窗格模式）或 subagents（子代理模式）";; esac
+}
+dk_task_is_sub() { # DIR → 0＝子代理模式。只讀檔，不吃環境繼承值；沒有這個鍵的舊任務是 panes
+  [ "$(sed -n 's/^DK_TASK_WORKERS="\([a-z]*\)"$/\1/p' "$1/.task.env" 2>/dev/null | tail -1)" = subagents ]
+}
+dk_session_key() { # → .sessions/ 底下的綁定檔名：pane id，沒有就用 Claude Code 的 session id；都沒有回非零
+  if [ -n "${HERDR_PANE_ID:-}" ]; then echo "$HERDR_PANE_ID"
+  elif [[ "${CLAUDE_CODE_SESSION_ID:-}" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; then echo "cc-$CLAUDE_CODE_SESSION_ID"
+  else return 1; fi
+}
+dk_need_session_key() { # 子代理模式要綁定任務時用
+  dk_session_key || dk_die "子代理模式要在 Claude Code 裡跑（HERDR_PANE_ID 與 CLAUDE_CODE_SESSION_ID 都沒有，綁不了任務）"
+}
+dk_require_workers() { # 綁定的任務是子代理模式就放行，其餘（含沒有綁定）照舊要 herdr
+  local d
+  if d=$(dk_task_dir 2>/dev/null) && dk_task_is_sub "$d"; then return 0; fi
+  if [ "${HERDR_ENV:-}" != 1 ] && [ -z "$d" ]; then
+    echo "dk: 這個 session 沒有綁定任務；子代理模式的任務先在 Claude Code 裡跑 dk-resume <任務> 綁回來" >&2
+  fi
+  dk_require_herdr
+}
+
 dk_task_dir() {
   # return 0 而不是裸 return：bash 規定 trap handler 裡執行的裸 return 回的是「觸發 trap 的
   # 那個狀態」，不是函式最後一個指令的狀態。dk_env_set 的第一行是 `d=$(dk_task_dir) || return 1`，
   # 所以掛了 rollback 型 trap EXIT 的失敗路徑上，每一次 dk_env_set 都在第一行靜默退出。
   if [ -n "${DK_TASK_DIR:-}" ]; then echo "$DK_TASK_DIR"; return 0; fi
-  local f="$DK_ROOT/.sessions/${HERDR_PANE_ID:-none}"
+  local f; f="$DK_ROOT/.sessions/$(dk_session_key || echo none)"
   [ -f "$f" ] || dk_die "no task bound to this pane; run dk-task-new or dk-resume <task>"
   echo "$DK_ROOT/tasks/$(cat "$f")"
 }
 dk_task_env() {
   local d; d=$(dk_task_dir) || return 1
+  unset DK_TASK_WORKERS   # 舊任務沒有這個鍵：不能吃到繼承來的值
   # shellcheck disable=SC1091
   set -a; . "$d/.task.env"; set +a
 }
@@ -174,7 +201,7 @@ dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同
 }
 dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
-  DK_LAYOUT="grid"
+  DK_LAYOUT="grid"; DK_WORKERS="panes"
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
   DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
