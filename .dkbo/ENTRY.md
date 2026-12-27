@@ -1,6 +1,6 @@
 # dkbo 入口
 
-執行 `.dkbo/bin/dk-whoami`。
+派工訊息叫你讀 `.dkbo/tasks/…/.workers/<名字>.prompt.md` 的，你是子代理員工：照那份提示檔做，下面都不用看。其他人執行 `.dkbo/bin/dk-whoami`。
 
 - 輸出 `employee <角色> <名字> <任務目錄>` → 讀 `$DK_ROOT/roles/<角色>.md` 與 `$DK_ROOT/PROTOCOL.md`（`DK_ROOT` 是你 pane 的環境變數，指向主工作樹的 .dkbo/），照它們行事。你不是領導。
 

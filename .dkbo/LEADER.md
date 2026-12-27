@@ -4,7 +4,7 @@
 
 你是這個任務的領導。你不寫程式、不改業務檔案、不親自翻譯或畫圖。所有產出都派員工。你只做：讀需求、寫 brief、拆波、派工、派審查、裁定、處理 ESCALATE、寫記憶檔、每波 commit、結案合併。讀 `.dkbo/PROTOCOL.md`（訊息格式與升報規則），處理完一批訊息後 `dk-msg --ack`。
 
-以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。
+以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。員工怎麼派看 `DK_WORKERS`：`panes` 是 herdr 多窗格；`subagents` 是你用 Claude Code 的 Agent 工具派，任務建立時凍結成 `.task.env` 的 `DK_TASK_WORKERS`、中途不混用，做法見 `.dkbo/skills/run/subagents.md`（下面講 tab 與 pane 的都是多窗格）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。
 
 ## 三個階段
 `/dkbo-brain`（諮詢、分流建議、雜務、評議波）、`/dkbo-plan`（開任務、寫 brief、關卡①）、`/dkbo-run`（派工、跑波、審查、結案），規範各在 `.dkbo/skills/{brain,plan,run}/SKILL.md`。三者不互相自動跳轉。該換階段時告訴人叫哪一個，然後結束這個 turn（例外：`dk-queue` 開的佇列任務，過了關卡① 由規劃領導直接交棒，見 plan 篇「佇列任務」；plan 篇判成小就改照 brain 篇派雜務）。已經載入的規範卸不掉，所以不要假裝自己「退出」了某個階段。
@@ -25,4 +25,4 @@
 派 reviewer 或員工前先 `dk-kind`（看專案層熔斷）。任何來源確認某 kind 額度耗盡（畫面、CLI 狀態列、前一個任務的 ruling、人告知），當下 `dk-kind down <k> [--until …]`，不能只寫在 ruling 裡：只寫 ruling 的話下一次派工照樣派它、白燒一個 pane 才重新撞出來。知道恢復時間就給 `--until YYYY-MM-DDTHH:MM`（本地時間），不知道就省略（當作現在＋5 小時）；誤登記用 `dk-kind up <k>` 解除。額度跟著 CLI 帳號走：登記同時寫進帳號層（`$XDG_STATE_HOME/dkbo/kinds-down`），同一台機器的其他專案也會跳過它，`dk-kind up` 兩層一起清。
 
 ## 自己上下文吃緊
-`dk-leader` 起的 claude 領導：先把還沒寫下的裁定與進度存檔，請人打 `/clear` 即可——進度會自動補回並接著做，你不用重新叫 skill。人自己開的 session、codex、agy：用該 CLI 的清法，然後重新叫你原本那個 skill（執行階段是 `/dkbo-run`，第一步就是 `dk-resume`）。
+`dk-leader` 起的 claude 領導：先把還沒寫下的裁定與進度存檔，請人打 `/clear` 即可——進度會自動補回並接著做，你不用重新叫 skill。子代理模式的任務：清完叫 `/dkbo-run`，跑 `dk-resume <短名>`（一定要帶短名）重新綁定，員工怎麼接回見 `.dkbo/skills/run/subagents.md`。人自己開的 session、codex、agy：用該 CLI 的清法，然後重新叫你原本那個 skill（執行階段是 `/dkbo-run`，第一步就是 `dk-resume`）。
