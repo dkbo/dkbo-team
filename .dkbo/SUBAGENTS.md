@@ -55,6 +55,7 @@ Claude Code 2.1.358，2026-12-27。「實測」用 `claude -p`；其餘是官方
 | hook 在子代理內擋 Bash、Write | 用 `--agents` 載入時擋得住 | 實測；[hooks](https://code.claude.com/docs/en/hooks) |
 | hook 從 `.claude/agents/` 載入 | `-p` 下略過；互動、已信任的資料夾沒驗到 | 實測、sub-agents |
 | SendMessage 續用做完的子代理 | 派出時有給 `name` 就能用名字，沒給要用 agentId | 實測 |
+| 沒有 herdr 跑完整個任務（計畫審查到自動合併） | 跑得完；一波、一位 dev、審查員都是 claude | 實測（`claude -p`） |
 | `/clear` 之後續用舊子代理 | 沒驗到，所以一律重派 | — |
 | 主對話的權限模式優先 | 文件說法，沒驗到 | [permission-modes](https://code.claude.com/docs/en/permission-modes) |
 | agent teams 開啟時的行為 | 沒驗到；文件說帶 `name` 會變成 teammate，建議關掉 | sub-agents |
