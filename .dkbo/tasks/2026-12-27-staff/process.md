@@ -95,3 +95,7 @@
 2026-12-27T03:56 review 3 verdict a: ok
 2026-12-27T03:56 minor 3: 裁定 qa 的 [BUG] 不成立時結波也會被擋，訊息只教等 [FIXED]；出路是送 dev 說明請他回 [DONE]
 2026-12-27T03:56 review-covered 3
+2026-12-27T04:08 wave-close 3 tests ok (tests/run.sh 整套分 6 份：2045 條，紅 8 條與起點完全相同) 2 agents closed
+2026-12-27T04:08 commit 1e44a05 wave 3
+2026-12-27T04:08 review task skipped: 修復波 3 的 L 檔審查即第 2 輪整枝評議
+2026-12-27T04:08 task-close merged 4cffc52
