@@ -248,3 +248,31 @@ T
   run dk-spawn backend; [ "$status" -eq 0 ]; f="$d/dispatch/backend.md"
   grep -qF "工作目錄：$PROJECT/.worktrees/multi/api" "$f"; grep -qF '「api:」這樣的' "$f"
 }
+@test "qa 送 dev 的 [BUG] 領導漏轉：dk-resume 看得到，dk-wave-close 擋；dev 回過就放行" {
+  dk-wave-open 1 >/dev/null; dk-spawn backend >/dev/null 2>&1; dk-spawn qa >/dev/null 2>&1; dk-process "review 1 skipped: 測試"
+  finish backend; dk-msg --as login-backend leader "[DONE] 好"
+  dk-msg --as login-qa backend "[BUG] 空密碼回 500" >/dev/null; finish qa; dk-msg --as login-qa leader "[DONE] 驗完"
+  run dk-resume login; [ "$status" -eq 0 ]; [[ "$output" != *"login-backend：已交件"* ]]; [[ "$output" == *"login-qa：已交件"* ]]
+  sec=$(sed -n '/^## 未處理訊息/,/^## [^未]/p' <<< "$output"); [[ "$sec" == *"請轉給 login-backend：[BUG] 空密碼回 500"* ]]
+  run dk-wave-close; [ "$status" -ne 0 ]; [[ "$output" == *"login-backend"*"[BUG]"*"dk-msg backend"*"[FIXED]"* ]]
+  grep -q '^login-backend ' "$d/.panes"
+  dk-spawn backend --resume >/dev/null 2>&1; grep -qF -- '- [BUG] 空密碼回 500' "$d/dispatch/backend.md"
+  dk-msg backend "[BUG] 空密碼回 500" >/dev/null 2>&1     # 照原文轉送，不會列成兩則
+  dk-spawn backend --resume >/dev/null 2>&1; [ "$(grep -c '空密碼回 500' "$d/dispatch/backend.md")" -eq 1 ]
+  dk-msg --as login-backend qa "[FIXED] 根因是空值" >/dev/null     # 只回 qa、state 一字不動也算
+  run dk-resume login; [[ "$output" == *"login-backend：已交件"* ]]
+  run dk-wave-close; [ "$status" -eq 0 ]
+}
+@test "重派只帶本波開波之後的訊息" {
+  dk-wave-open 1 >/dev/null
+  echo "2020-01-01T00:00 leader-login -> login-backend [DECISION] 上一波的" > "$d/messages.log"
+  dk-spawn backend >/dev/null 2>&1; dk-msg backend "[ANSWER] 這一波的" >/dev/null 2>&1
+  dk-spawn backend --resume >/dev/null 2>&1
+  grep -q '這一波的' "$d/dispatch/backend.md"; refute_grep '上一波的' "$d/dispatch/backend.md"
+}
+@test "沒收的人擋開波：沒有開著的波就叫人逐位 --agent，不跟 dk-wave-close 互指" {
+  row reviewer-a review; row qa review 2
+  run dk-wave-open 1; [ "$status" -ne 0 ]
+  [[ "$output" == *"dk-wave-close --agent login-reviewer-a"* ]]; [[ "$output" == *"dk-wave-close --agent login-qa"* ]]
+  wave 1; run dk-wave-open 2; [ "$status" -ne 0 ]; [[ "$output" == *"先 dk-wave-close"* ]]; [[ "$output" != *"--agent"* ]]
+}

@@ -41,11 +41,18 @@ dk_staff_member() { # TASK_DIR NAME → .panes 裡的全名（NAME 可以是短�
   done
   echo "$2"; return 1
 }
-dk_staff_pending() { # TASK_DIR AGENT → 領導送他、他還沒用 [DONE]／[FIXED] 回過的訊息，一行一則
+dk_staff_pending() { # TASK_DIR AGENT → 本波領導送他的訊息與同事送他的 [BUG]，他還沒回過的，一行一則
+  # 回過＝之後他對領導的 [DONE]，或對任何人的 [FIXED]。領導照原文轉送同事的 [BUG] 只算一則。
+  local since=""
   [ -f "$1/messages.log" ] || return 0
-  awk -v a="$2" -v l="$(dk_leader_name)" '
-    $2 == a && $4 == l && ($5 == "[DONE]" || $5 == "[FIXED]") { out = "" }
-    $2 == l && $4 == a && $5 ~ /^\[(TASK|BUG|ANSWER|DECISION)\]$/ { s = $0; sub(/^[^ ]+ [^ ]+ -> [^ ]+ /, "", s); out = out "- " s "\n" }
+  [ -z "${DK_WAVE:-}" ] || since=$(dk_ts_pick "$1/process.md" wave-open "$DK_WAVE")
+  awk -v a="$2" -v l="$(dk_leader_name)" -v since="$since" '
+    $1 < since { next }
+    $2 == a && ($5 == "[FIXED]" || ($4 == l && $5 == "[DONE]")) { out = ""; split("", seen) }
+    $4 == a && ($5 == "[BUG]" || ($2 == l && $5 ~ /^\[(TASK|ANSWER|DECISION)\]$/)) {
+      s = $0; sub(/^[^ ]+ [^ ]+ -> [^ ]+ /, "", s)
+      if (!(s in seen)) { seen[s] = 1; out = out "- " s "\n" }
+    }
     END { printf "%s", out }' "$1/messages.log"
 }
 dk_staff_unanswered() { # TASK_DIR AGENT STATE → 0＝state 還是派工或退回當下的內容，他也沒回過（回過的話 dk-msg 會刪快照）
@@ -99,7 +106,7 @@ T
   [ -z "$tdd" ] || printf -- '- %s\n' "$tdd"
   [ -z "$wait_for" ] || printf -- '- %s\n' "$wait_for"
   [ -z "$resume" ] || printf -- '- %s\n' "$resume"
-  [ -z "$pending" ] || printf '\n## 還沒處理的訊息\n領導送給上一位、還沒有人回的，依序做完：\n%s\n' "$pending"
+  [ -z "$pending" ] || printf '\n## 還沒處理的訊息\n領導或同事送給上一位、還沒有人回的，依序做完：\n%s\n' "$pending"
   cat <<T
 
 ## 傳訊息

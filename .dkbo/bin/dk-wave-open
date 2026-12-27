@@ -26,6 +26,9 @@ else
       who="計畫審查的 pane"; ! dk_staff_sub || who="計畫審查員"
       dk_die "$who 還開著（$agents）：先逐個 dk-wave-close --agent <agent> 關掉，再 dk-task-new $DK_SHORT --gate1 過關卡①（見 .dkbo/skills/plan/SKILL.md 第 6 步）"
     fi
+    if dk_staff_sub && [ -z "${DK_WAVE:-}" ]; then   # 沒有開著的波，dk-wave-close 結不了，只能逐位收
+      dk_die "還有 $live 位員工沒收，逐位收掉再開波：$(awk 'NF>=6 && $5==0 {next} NF>0 {printf "%sdk-wave-close --agent %s", s, $1; s="；"}' "$dir/.panes")"
+    fi
     ! dk_staff_sub || dk_die "還有 $live 位員工沒收工（$(tr '\n' ' ' <<< "$names" | sed 's/ *$//')）：先 dk-wave-close"
     dk_die "live panes remain ($live); run dk-wave-close first"
   fi

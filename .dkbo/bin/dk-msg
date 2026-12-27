@@ -189,7 +189,8 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
 fi
 
 if [ "$chore" = 0 ] && [ "$sender" != "$leader" ] && [ "$target" = "$leader" ] \
-   && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then round_answered; fi
+   && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then round_answered
+elif [ "$staff" = subagent ] && [ "$sender" != "$leader" ] && [ "$type" = FIXED ]; then round_answered; fi   # [FIXED] 只回給 qa 也算回過
 
 line="[$type] from $sender: $body"
 
@@ -304,7 +305,11 @@ if [ "$staff" = subagent ]; then
   fi
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
   if [ "$target" = "$leader" ]; then staff_dev_done
-  else note_rework; echo "dk-msg: 已記錄，由領導轉給 $target；在最後回覆提一句，請領導轉"; fi
+  else
+    # 另記一則給領導：dk-resume 的「未處理訊息」與未讀提示只看寄給他的，漏轉才看得到
+    echo "$(dk_now) $sender -> $leader [TASK] 請轉給 $target：[$type] $body" >> "$log"
+    [ "$type" != FIXED ] || staff_dev_done
+    note_rework; echo "dk-msg: 已記錄，由領導轉給 $target；在最後回覆提一句，請領導轉"; fi
   exit 0
 fi
 

@@ -42,11 +42,15 @@ repo_rows=$(dk_repos_rows "$dir" 2>/dev/null || true)
 mainrepo=$(printf '%s\n' "$repo_rows" | awk 'NR==1{print $1}')
 multi=0; dk_repos_multi && multi=1
 changed=""; dgate=0   # dgate=1 ⟺ gate d 真的比到了 diff（gate c 的「本波有變更」靠它）
-while read -r agent _pane _; do   # gate 0: everyone done
+while read -r agent _pane _epoch group _; do   # gate 0: everyone done
   sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"
   if [ ! -f "$sf" ] || ! grep -q '^status: done' "$sf"; then problems="$problems\n  not done: $agent"
   elif dk_staff_sub && dk_staff_unanswered "$dir" "$agent" "$sf"; then
     problems="$problems\n  not done: $agent（派工或退回之後 state 沒動過，也沒回 [DONE]；沒有要改的也要他送一則 [DONE]）"
+  fi
+  # qa 送 dev 的 [BUG] 只落盤，領導漏轉的話 dev 根本不知道
+  if dk_staff_sub && [ "${group:-}" = dev ] && grep -q '^- \[BUG\]' <<< "$(dk_staff_pending "$dir" "$agent")"; then
+    problems="$problems\n  $agent 有還沒回的 [BUG]（內容看 messages.log）：用 dk-msg $sname \"[BUG] …\" 照原文轉給他並用 SendMessage 送出，等他回 [FIXED] 再結波"
   fi
 done < "$dir/.panes"
 if [ "$legacy" = 0 ]; then
