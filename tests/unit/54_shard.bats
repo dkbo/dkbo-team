@@ -146,6 +146,28 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
   for f in 45_ship 45_ship_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
 }
+@test "--changed：設定與說明檔只選讀本倉那一份的測試；腳本仍是提到就選" {
+  changed_repo
+  local u="$R/tests/unit"
+  printf '# 夾具自己寫的 >> "$DK_ROOT/settings.env"\n' > "$u/70_fixture.bats"
+  printf '# grep x "$REPO_ROOT/.dkbo/settings.env"\n' > "$u/71_repo.bats"
+  printf '# 只是講到 PROTOCOL.md\n' > "$u/72_word.bats"
+  printf '# grep x "$DK_ROOT/PROTOCOL.md"\n' > "$u/73_read.bats"
+  printf '# dk-title 與 settings.env\n' > "$u/74_script.bats"
+  echo x > "$R/.dkbo/settings.env"; echo x > "$R/.dkbo/PROTOCOL.md"; rc_commit seed; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/settings.env"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/71_repo.bats' "$BATS_TEST_TMPDIR/l"
+  refute_grep '70_fixture|74_script' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" checkout -q -- .; echo y > "$R/.dkbo/PROTOCOL.md"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/73_read.bats' "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/25_docs_policy.bats' "$BATS_TEST_TMPDIR/l"
+  refute_grep '72_word' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" checkout -q -- .; echo y > "$R/.dkbo/bin/dk-title"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  grep -qx 'tests/unit/74_script.bats' "$BATS_TEST_TMPDIR/l"
+}
 @test "--changed：base 不是 commit 就 exit 2，不會退回跑整套" {
   local a
   for a in '' nope; do run "$REPO_ROOT/tests/run.sh" --changed "$a" --list; [ "$status" -eq 2 ]; done

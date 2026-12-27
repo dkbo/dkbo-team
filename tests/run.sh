@@ -30,6 +30,13 @@ changed_files() { # <base>：印出要跑的測試檔
         ''|.dkbo/tasks/*|.dkbo/decisions.md|changes/*) continue;;
         tests/unit/*.bats|tests/unit/*.bash) if [ -f "$f" ]; then echo "$f"; fi; continue;;
         .dkbo/bin/*|.dkbo/lib/*|.dkbo/hooks/*|.dkbo/kinds/*|tools/*) key=${f##*/};;
+        # 常被提到的設定與說明檔：很多測試只是在夾具裡寫自己的那一份，提到不等於有關。只選真的讀本倉這個檔的；
+        # 漏掉的由 PR 的 CI 整套補上。
+        .dkbo/settings.env) grep -lE 'REPO_ROOT[^ ]*settings\.env' tests/unit/*.bats ${libs[@]+"${libs[@]}"} || true; continue;;
+        README*.md|*/README*.md|CHANGELOG.md|.dkbo/skills/*/SKILL.md|\
+        .dkbo/PROTOCOL.md|.dkbo/SUBAGENTS.md|.dkbo/LEADER.md|.dkbo/PROJECT.md|.dkbo/CLOUD.md|.dkbo/status-schema.md)
+          key=${f#.dkbo/}; printf '%s\n' tests/unit/25_docs_*.bats
+          grep -lE "(REPO_ROOT|DK_ROOT)[^ ]*${key//./\\.}" tests/unit/*.bats ${libs[@]+"${libs[@]}"} || true; continue;;
         *.md) key=${f#.dkbo/}; printf '%s\n' tests/unit/25_docs_*.bats;;
         *) key=${f#.dkbo/};;
       esac
