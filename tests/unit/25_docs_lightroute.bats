@@ -47,7 +47,7 @@ T
   local f
   for f in PROTOCOL.md roles/backend.md roles/frontend.md; do has "$DK_ROOT/$f" '只跑跟改動相關的測試檔' '不跑整套'; done
   line_has "$DK_ROOT/PROTOCOL.md" '- 測試：' '`dk-wave-close`' '`DK_TEST_CMD`' '精簡版' '整枝評議裁定後、合併前' '領導'
-  line_has "$DK_ROOT/skills/run/SKILL.md" '2. 關卡③前先整分支評議' '裁定後、合併前由你跑一次整套' '`tests/run.sh --parallel`' '紅了不合併' '退給原本那位'
+  line_has "$DK_ROOT/skills/run/SKILL.md" '2. 關卡③前先整分支評議' '裁定後、合併前由你跑一次整套' '`tests/run.sh --jobs 4`' '紅了不合併' '退給原本那位'
   line_has "$DK_ROOT/skills/plan/SKILL.md" '3. 寫 `brief.md`' '`## 測試閘`' '只跑跟改動相關的' '`DK_TEST_CMD` 由結波跑'
   line_has "$DK_ROOT/templates/brief.md" '`## 測試閘`' '只跑跟改動相關的' '結波'
   # 舊句子不能留著
@@ -70,8 +70,8 @@ T
 
 @test "lightroute AC17: 三份 README 講輕量路線、平行跑整套、子代理的新行為" {
   local f
-  has "$REPO_ROOT/README.md" '輕量路線' '必改 0' '`DK_RISK_PATHS`' '--parallel'
-  has "$REPO_ROOT/README.en.md" 'light route' '`DK_RISK_PATHS`' '--parallel'
+  has "$REPO_ROOT/README.md" '輕量路線' '必改 0' '`DK_RISK_PATHS`' '--jobs 4'
+  has "$REPO_ROOT/README.en.md" 'light route' '`DK_RISK_PATHS`' '--jobs 4'
   f="$REPO_ROOT/.dkbo/README.md"
   has "$f" '### 輕量路線' '--light --files' 'dk-chore --review <agent>' 'dk-chore --fix <agent>' 'dk-chore --agent-id' \
     '--handoff "<原因>"' '--stopped' '--abandon' '--review-model' '必改 0' '/dkbo-plan'
@@ -83,14 +83,14 @@ T
   line_has "$REPO_ROOT/README.en.md" '- The auto queue, the BOSS layer and chores always use panes' '--light`'
   line_has "$REPO_ROOT/README.en.md" '- There is no watcher' '`dk-*`'
   line_has "$DK_ROOT/skills/run/SKILL.md" '**子代理任務**' '超時提醒' '已結束'
-  has "$REPO_ROOT/.dkbo/PROJECT.md" 'tests/run.sh --parallel'
+  has "$REPO_ROOT/.dkbo/PROJECT.md" 'tests/run.sh --jobs 4'
   [ "$(wc -l < "$REPO_ROOT/.dkbo/PROJECT.md")" -le 40 ]
 }
 
 @test "lightroute AC17: 小檔涵蓋六項、格式合規" {
   local txt w f bad
   txt=$(changes_text 2026-12-27-lightroute '輕量路線') || { echo "讀不到本任務條目"; false; }
-  for w in 'feat(chore)' 'opus/low' '--parallel' '續用原本那位' 'dk-brief-review' '超時' 'docs(cloud)' 'fix(task-close)' '升級（輕量路線）'; do
+  for w in 'feat(chore)' 'opus/low' '--jobs 4' '續用原本那位' 'dk-brief-review' '超時' 'docs(cloud)' 'fix(task-close)' '升級（輕量路線）'; do
     [[ "$txt" == *"$w"* ]] || { echo "條目缺 $w"; false; }
   done
   f="$REPO_ROOT/changes/2026-12-27-lightroute.md"

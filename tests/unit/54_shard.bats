@@ -2,7 +2,7 @@ load ../helpers
 # tests/run.sh --shard：漏掉一個檔，CI 會綠著少測。
 @test "--shard：N 份合起來剛好是 tests/unit 的每一檔，不重不漏" {
   local n i
-  for n in 1 3 4; do
+  for n in 1 3 4 8; do
     diff <(cd "$REPO_ROOT" && printf '%s\n' tests/unit/*.bats | LC_ALL=C sort) \
          <(for ((i = 1; i <= n; i++)); do "$REPO_ROOT/tests/run.sh" --shard "$i/$n" --list; done | LC_ALL=C sort)
   done
@@ -41,8 +41,9 @@ ci_step() { ci_job | grep -vE '^ *#' | awk -v h="      - $1" '/^      - / { on =
   # beta 不跑整套：手動執行那一項排除它，其他項都沒提到它
   grep -qxF "          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta'))" <<< "$s"
   [ "$(grep -c beta <<< "$s")" = 1 ]
-  # 到 master 的 PR 不給 BASE，才會是整套
-  grep -qF "BASE: \"\${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}\"" <<< "$s"
+  # PR（含到 beta 的）一律整套：不帶 --changed、不看 base；分片與並行照寫
+  grep -qF 'tests/run.sh --jobs "$(nproc)" --shard "$SHARD" | awk ' <<< "$s"
+  [ "$(grep -cE -- '--changed|BASE|base_ref|base\.sha' <<< "$s")" = 0 ]
 }
 @test "ci.yml：只有 ci-dedupe 成功且明確輸出 skip 才跳過整套；那一步壞掉不會紅，也不會拖住" {
   local s
@@ -58,10 +59,10 @@ ci_step() { ci_job | grep -vE '^ *#' | awk -v h="      - $1" '/^      - / { on =
   grep -qxF '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' <<< "$s"
   [ "$(grep -c '\${{' <<< "$s")" = 3 ]
 }
-@test "ci.yml：整套記號只在整套那一步成功時才有，精簡版不算" {
+@test "ci.yml：整套記號只在整套那一步成功時才有" {
   local s
   s=$(ci_step 'name: 整套 bats 跑完且全綠'); [ -n "$s" ]
-  grep -qxF "        if: steps.bats.outcome == 'success' && (github.event_name != 'pull_request' || github.base_ref == 'master')" <<< "$s"
+  grep -qxF "        if: steps.bats.outcome == 'success'" <<< "$s"
   [ "$(grep -c 'continue-on-error' <<< "$s$(ci_step 'id: bats')")" = 0 ]   # 有的話，紅了也會往下走
   # 記號排在整套後面
   [ "$(ci_job | grep -E '^      - (id: bats|name: 整套)' | head -1)" = '      - id: bats' ]
@@ -128,89 +129,24 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   echo '# x' >> "$R/tests/helpers.bash"; rc_commit helpers
   diff <("$R/tests/run.sh" --changed "$BASE" --list) <(cd "$R" && printf '%s\n' tests/unit/*.bats)
 }
+@test "--changed：拆檔整組跑——只有一半提到、只在共用的 .bash 提到、或改到其中一檔，兩半都選" {
+  changed_repo
+  local f
+  echo x > "$R/.dkbo/bin/dk-zzz"; printf '# dk-zzz\n' >> "$R/tests/unit/09_watch.bash"; rc_commit seed; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/bin/dk-zzz"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 09_watch 09_watch_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+  refute_grep 'bash$' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" checkout -q -- .
+  echo x > "$R/.dkbo/bin/dk-qqq"; printf '# dk-qqq\n' >> "$R/tests/unit/12_task_close_b.bats"; rc_commit half; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/bin/dk-qqq"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 12_task_close 12_task_close_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+  git -C "$R" checkout -q -- .; echo '# x' >> "$R/tests/unit/45_ship.bash"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 45_ship 45_ship_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+}
 @test "--changed：base 不是 commit 就 exit 2，不會退回跑整套" {
   local a
   for a in '' nope; do run "$REPO_ROOT/tests/run.sh" --changed "$a" --list; [ "$status" -eq 2 ]; done
-}
-
-# --parallel：假的 bats 照檔名印 TAP，不真的跑測試。檔裡的 `# fake:` 決定那一檔怎麼壞
-FAKE_BATS='#!/usr/bin/env bash
-fs=(); for a in "$@"; do case "$a" in *.bats) fs+=("$a");; esac; done
-printf "%s\n" "${fs[@]}" >> "$FAKE_LOG"
-n=$(cat "${fs[@]}" | grep -c "^@test "); echo "1..$n"; i=0; rc=0
-for f in "${fs[@]}"; do
-  if grep -q "^# fake: cut" "$f"; then echo "斷掉了" >&2; exit 1; fi
-  if grep -q "^# fake: short" "$f"; then exit 0; fi
-  while IFS= read -r t; do
-    i=$((i + 1)); t=${t#@test \"}; t=${t%%\"*}
-    if grep -q "^# fake: red" "$f"; then echo "not ok $i $t"; echo "# (in test file $f, line 1)"; echo "#   ok 9 假的"; rc=1; else echo "ok $i $t"; fi
-  done < <(grep "^@test " "$f")
-  if grep -q "^# fake: rc" "$f"; then rc=1; fi
-done
-exit $rc'
-par_repo() { # 五個檔，每檔兩條
-  local f
-  R="$BATS_TEST_TMPDIR/p"; export FAKE_LOG="$BATS_TEST_TMPDIR/ran"; : > "$FAKE_LOG"
-  mkdir -p "$R/tests/unit" "$R/tests/lib/bats-core/bin"; cp "$REPO_ROOT/tests/run.sh" "$R/tests/"
-  for f in a b c d e; do printf '@test "%s 一" { true; }\n@test "%s 二" { true; }\n' "$f" "$f" > "$R/tests/unit/$f.bats"; done
-  printf '%s\n' "$FAKE_BATS" > "$R/tests/lib/bats-core/bin/bats"; chmod +x "$R/tests/lib/bats-core/bin/bats"
-}
-par() { rc=0; "$R/tests/run.sh" "$@" </dev/null > "$BATS_TEST_TMPDIR/out" 2> "$BATS_TEST_TMPDIR/err" || rc=$?; }
-numbers_ok() { # 計畫行在最前面、只有一行，編號 1..N 連號
-  [ "$(head -1 "$BATS_TEST_TMPDIR/out")" = "1..$1" ]; [ "$(grep -c '^1\.\.' "$BATS_TEST_TMPDIR/out")" = 1 ]
-  diff <(sed -nE 's/^(not )?ok ([0-9]+) .*/\2/p' "$BATS_TEST_TMPDIR/out") <(seq 1 "$1")
-}
-@test "--parallel：全綠時 exit 0，合成一份連號的 TAP，每檔剛好跑一次；份數比檔多也行" {
-  local n
-  par_repo
-  for n in '' 1 3 9; do
-    : > "$FAKE_LOG"; par --parallel $n; [ "$rc" = 0 ] || { cat "$BATS_TEST_TMPDIR/err"; false; }
-    numbers_ok 10
-    diff <(LC_ALL=C sort "$FAKE_LOG") <(cd "$R" && printf '%s\n' tests/unit/*.bats)
-    grep -qF '通過 10／10' "$BATS_TEST_TMPDIR/err"
-  done
-}
-@test "--parallel：有紅就 exit 1，說明行跟著那一條，stderr 列出紅的" {
-  par_repo; echo '# fake: red' >> "$R/tests/unit/c.bats"
-  par --parallel 3; [ "$rc" = 1 ]; numbers_ok 10
-  [ "$(grep -c '^not ok ' "$BATS_TEST_TMPDIR/out")" = 2 ]
-  grep -A2 -E '^not ok [0-9]+ c 一$' "$BATS_TEST_TMPDIR/out" | grep -qxF '# (in test file tests/unit/c.bats, line 1)'
-  grep -qxF '#   ok 9 假的' "$BATS_TEST_TMPDIR/out"            # 說明行不重編號、不算條數
-  grep -qF '通過 8／10' "$BATS_TEST_TMPDIR/err"; grep -qE '^  not ok [0-9]+ c 二$' "$BATS_TEST_TMPDIR/err"
-  [ "$(grep -c '^Bail out!' "$BATS_TEST_TMPDIR/out")" = 0 ]
-}
-@test "--parallel：有一份中途斷掉、少跑、沒紅卻 exit 非 0、沒有計畫行，都 exit 1 並指出哪一份" {
-  local how
-  for how in cut short rc; do
-    par_repo; echo "# fake: $how" >> "$R/tests/unit/b.bats"
-    par --parallel 5; [ "$rc" = 1 ] || { echo "$how: $rc"; false; }
-    grep -q '^Bail out!' "$BATS_TEST_TMPDIR/out"               # 只看 stdout 的人也不會當成跑完
-    grep -F '沒跑完' "$BATS_TEST_TMPDIR/err" | grep -qF 'tests/unit/b.bats'
-  done
-  par_repo; printf '#!/bin/sh\nexit 0\n' > "$R/tests/lib/bats-core/bin/bats"
-  par --parallel 2; [ "$rc" = 1 ]; grep -qF '沒跑完' "$BATS_TEST_TMPDIR/err"
-}
-@test "--parallel：沒有 bats-core 時只下載一次；下載失敗就 exit 非 0、什麼都不跑" {
-  par_repo; mv "$R/tests/lib/bats-core" "$BATS_TEST_TMPDIR/src"; mkdir -p "$BATS_TEST_TMPDIR/bin"
-  printf '#!/bin/sh\necho "$@" >> "%s/clones"\ncp -r "%s/src" tests/lib/bats-core\n' "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/git"
-  chmod +x "$BATS_TEST_TMPDIR/bin/git"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" par --parallel 4; [ "$rc" = 0 ]; numbers_ok 10
-  [ "$(grep -c . "$BATS_TEST_TMPDIR/clones")" = 1 ]
-  rm -r "$R/tests/lib/bats-core"; : > "$FAKE_LOG"; printf '#!/bin/sh\nexit 128\n' > "$BATS_TEST_TMPDIR/bin/git"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" par --parallel 4; [ "$rc" != 0 ]
-  [ ! -s "$FAKE_LOG" ]; [ ! -s "$BATS_TEST_TMPDIR/out" ]
-}
-@test "--parallel：跟 --shard、--list 併用或多帶參數 exit 2；跟 --changed 併用只跑挑到的檔" {
-  par_repo
-  par --parallel 2 --shard 1/2; [ "$rc" = 2 ]
-  par --shard 1/2 --parallel; [ "$rc" = 2 ]
-  par --parallel --list; [ "$rc" = 2 ]
-  par --parallel 0; [ "$rc" = 2 ]
-  par --parallel 2 tests/unit/a.bats; [ "$rc" = 2 ]
-  [ ! -s "$FAKE_LOG" ]
-  local r="$R"; changed_repo
-  mkdir -p "$R/tests/lib"; cp -r "$r/tests/lib/bats-core" "$R/tests/lib/"; echo 'tests/lib/' > "$R/.git/info/exclude"
-  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/want"
-  par --changed "$BASE" --parallel 3; [ "$rc" = 0 ] || { cat "$BATS_TEST_TMPDIR/err"; false; }
-  diff <(LC_ALL=C sort "$FAKE_LOG") "$BATS_TEST_TMPDIR/want"
 }

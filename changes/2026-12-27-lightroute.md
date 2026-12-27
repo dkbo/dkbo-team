@@ -3,8 +3,7 @@
   - 測試指令只認 `settings.env`（多 repo 是 `DK_TEST_CMD_<名>`）；只寫在 `settings.local.env` 的不算，派不出去。
   - 判成小的程式改動預設走這條；不帶 `--light` 的 `--code` 行為不變，只留給一兩行的雜事或人指定不用審。
 - feat(roles): `backend`、`frontend` 的 M 檔改成 `opus/low`；其他角色與 `KIND_DEFAULT_TIERS` 不動。
-- feat(tests): `tests/run.sh --parallel [N]` 把整套分 N 份同時跑（預設 4），合成一份 TAP，最後列出通過數、紅的與沒跑完的份；有一份沒跑完就算失敗。
-- docs(run): 修必改、補漏續用原本那位，只有他卡住或上下文快滿才換；員工只跑相關測試，整套由領導在整枝評議後、合併前跑一次。切片沒寫測試閘時的預設文字也跟著改。
+- docs(run): 修必改、補漏續用原本那位，只有他卡住或上下文快滿才換；員工只跑相關測試，整套由領導在整枝評議後、合併前跑一次（本倉用 `tests/run.sh --jobs 4`）。切片沒寫測試閘時的預設文字也跟著改。
 - feat(workers): 補子代理模式的缺口。
   - `dk-review`、`dk-brief-review` 可以用 `--model`、`--effort` 指定審查員。
   - 領導跑 `dk-*` 時，stderr 會提醒哪位子代理超時還沒交件。
@@ -12,4 +11,4 @@
 - docs(cloud): 雲端任務預設用子代理模式，寫明原因與驗證到哪裡，交代範本多一行；本機預設仍是多窗格。
 - fix(task-close): 結案填時間表在 macOS 內建這類 awk（original-awk）會中斷；改成各種 awk 都能用的寫法。gawk 沒實測。
 - 升級（輕量路線）：更新後重跑 `.dkbo/install.sh` 並開新的 Claude Code session（子代理定義檔多掛一支 hook，舊 session 不一定讀得到）。更新不會蓋掉既有角色檔，要用新的 M 檔就自己把 `roles/backend.md`、`roles/frontend.md` 改成 `opus/low`。
-- 測試：+91（12_task_close 4、20_review 3、25_docs_lightroute 6、25_docs_subworker 1、28_brief_review 3、54_shard 5、61_light 44、62_subagents_gap 25）
+- 測試：+86（12_task_close 4、20_review 3、25_docs_lightroute 6、25_docs_subworker 1、28_brief_review_b 3、61_light 44、62_subagents_gap 25）

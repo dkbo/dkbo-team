@@ -238,20 +238,20 @@ example/              給 e2e RUNBOOK 用的最小 Node 專案
 
 ```bash
 tests/run.sh                          # 整套單元測試，bats-core 會自動 clone 進 tests/lib；用 tests/stub 的假 herdr
-tests/run.sh --parallel [N]           # 整套分 N 份同時跑（預設 4），最後列出通過數、紅的與沒跑完的
+tests/run.sh --jobs "$(nproc)"        # 整套，同時跑多個測試檔（快很多）；最後印彙總，少跑一條也算失敗
 tests/run.sh --changed origin/beta    # 精簡：快速檢查加上跟改動有關的測試檔（含未 commit 與未追蹤的）
 tests/integration/herdr-real.sh       # 對真 herdr 0.9.0 驗證 stub 假設的 JSON 形狀，零 token
 tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標與提示行為
 shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh   # 目標零警告
 ```
 
-本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版；整套由領導在任務合併前跑一次，往正式版那條路的 CI 也會跑。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要到出正式版前才紅；想在本機跑整套就 `tests/run.sh --parallel`。
+本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版；整套由領導在任務合併前跑一次（`tests/run.sh --jobs 4`），CI 也會跑（每個 PR，含到 `beta` 的，以及往正式版那條路）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
 
 `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
 
 CHANGELOG 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，不再往 `## Unreleased` 加），出版時用 `tools/changelog-release <版本> --tests <N>` 合成一個版本節；文件測試放 `25_docs_<任務短名>.bats`，用 `changes_text` 讀自己的條目。
 
-shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 執行：shellcheck 每次 push 與 PR 都跑；整套單元測試只在 `release/*`、`hotfix/*`、`master`、到 `master` 的 PR 與 `v*` tag 跑，其中只有 `master` 與到 `master` 的 PR，在同一份內容已於分支上整套通過時（PR 則是分支那次正在跑也算）不重跑；到 `beta` 的 PR 只跑快速檢查與跟改動有關的測試，開發分支可手動執行（版本字串一致性是其中一個 bats 測試，出 beta 前也會單獨跑）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
+shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) 執行：shellcheck 每次 push 與 PR 都跑；整套單元測試在每個 PR（含到 `beta` 的）、`release/*`、`hotfix/*`、`master` 與 `v*` tag 跑，其中只有 `master` 與到 `master` 的 PR，在同一份內容已於分支上整套通過時（PR 則是分支那次正在跑也算）不重跑；開發分支可手動執行（版本字串一致性是其中一個 bats 測試，出 beta 前也會單獨跑）；推 `v*` tag 時另驗 tag 等於 `.dkbo/VERSION` 且 CHANGELOG 有該版條目。
 
 ## 文件
 
