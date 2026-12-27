@@ -6,7 +6,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/title.sh"
-dk_require_herdr
+if [ "${2:-}" != --run ] || [ "$(dk_workers_of_short "${1:-}")" != subagents ]; then dk_require_herdr; fi
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars"
 run=0; display=""
@@ -17,7 +17,7 @@ else
   [[ "$display" != *[\"\$\`\\]* ]] || dk_die "display name must not contain \" \$ \` or backslash"
 fi
 dk_settings
-kind="$DK_LEADER_KIND"; model=""; effort=""; queue=""
+kind="$DK_LEADER_KIND"; model=""; effort=""; queue=""; flags="$*"
 while [ $# -gt 0 ]; do case "$1" in --kind) kind="$2";; --model) model="$2";; --effort) effort="$2";; --queue) queue="$2";; *) dk_die "unknown flag $1";; esac; shift 2; done
 if [ -n "$queue" ]; then
   [ "$run" = 0 ] || dk_die "--queue 不能與 --run 並用"
@@ -117,12 +117,19 @@ if [ "$run" = 1 ]; then
   # 「實體化了沒」＝ .repos 在不在（契約）。不看 .task.env 的 DK_WORKTREE：那是主 repo 的
   # 單一路徑，多 repo 下它只是 N 個之一，而 .repos 是「N 個 worktree 都切好了」的那一份清單。
   materialized=0
+  if dk_subagents; then
+    [ -z "$flags" ] || dk_die "子代理模式的 --run 不開新領導，不收 $flags：執行領導就是目前這個 session，模型用 /model 換"
+    [ -n "$(dk_session_key)" ] || dk_die "子代理模式要在 Claude Code 裡跑：這個 shell 沒有 CLAUDE_CODE_SESSION_ID，認不出領導是哪個 session"
+    if [ -f "$dir/.repos" ] && grep -q '^[^ ]* handoff run-leader ' "$dir/process.md"; then
+      dk_sub_bind "$dir"; echo "dk-leader: 任務 $short 已交棒（子代理模式），這個 session 就是執行領導"; exit 0
+    fi
+  fi
   if [ -f "$dir/.repos" ]; then
     if [ -n "${DK_TASK_TAB:-}" ] && ! herdr tab get "$DK_TASK_TAB" >/dev/null 2>&1; then
       dk_die "任務 $short 已實體化（$dir/.repos 已在）但 tab $DK_TASK_TAB 已不在；先人工收拾再跑"
     fi
     materialized=1
-    if [ "$(pane_agent_name "${DK_ROOT_PANE:-}")" = "leader-$short" ]; then
+    if ! dk_subagents && [ "$(pane_agent_name "${DK_ROOT_PANE:-}")" = "leader-$short" ]; then
       echo "dk-leader: 任務 $short 已交棒（tab $DK_TASK_TAB 根 pane $DK_ROOT_PANE 上的 leader-$short）"
       close_plan_tab; exit 0
     fi
@@ -138,8 +145,9 @@ if [ "$run" = 1 ]; then
     # workspace，開回舊的那一個他根本看不到（BACKLOG #17，人拍板的語意反轉）。
     # 兩者不同時回寫 DK_WORKSPACE 並落盤，好讓 dk-spawn 的溢出 tab 開在同一個 workspace。
     ws="${HERDR_WORKSPACE_ID:-${DK_WORKSPACE:-}}"
-    [ -n "$ws" ] || dk_die "DK_WORKSPACE 與 HERDR_WORKSPACE_ID 都是空的；--run 要在 herdr 環境內跑（要有所屬的 workspace）"
-    if [ -z "${DK_WORKSPACE:-}" ]; then dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
+    if dk_subagents; then ws=""   # 子代理模式沒有 workspace，也不開 tab
+    elif [ -z "$ws" ]; then dk_die "DK_WORKSPACE 與 HERDR_WORKSPACE_ID 都是空的；--run 要在 herdr 環境內跑（要有所屬的 workspace）"
+    elif [ -z "${DK_WORKSPACE:-}" ]; then dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
     elif [ "$ws" != "$DK_WORKSPACE" ]; then
       moved="workspace $DK_WORKSPACE → $ws（--run 開在當下所在的 workspace）"
       dk_env_set DK_WORKSPACE "$ws"; DK_WORKSPACE="$ws"
@@ -187,24 +195,37 @@ if [ "$run" = 1 ]; then
     # 主樹，跑的也是主樹的腳本），員工 pane 照舊各自 --cwd。所以不用 herdr worktree create
     # （plan.md 決策①）。開在人當下所在的 workspace（上面選好的 ws：HERDR_WORKSPACE_ID，
     # 空才退回 DK_WORKSPACE）底下，不再開一個任務專屬 workspace（plan.md tasktab 決策）。
-    label=$(dk_title_make "$dir" tab 準備中)   # handoff 行還沒寫，狀態直接給
-    out=$(herdr tab create --workspace "$ws" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
-            --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
-    new_tab=$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)
-    root_pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
-    [ -n "$new_tab" ] && [ -n "$root_pane" ] \
-      || rb_die "herdr tab create 沒有回 tab_id／root_pane（herdr 版本不符？）：$out"
+    root_pane=""
+    if ! dk_subagents; then
+      label=$(dk_title_make "$dir" tab 準備中)   # handoff 行還沒寫，狀態直接給
+      out=$(herdr tab create --workspace "$ws" --cwd "$DK_PROJECT_ROOT" --label "$label" --no-focus \
+              --env "DK_ROOT=$DK_ROOT" --env "HERDR_ENV=1" 2>/dev/null || true)
+      new_tab=$(printf '%s' "$out" | dk_json '.result.tab.tab_id // empty' 2>/dev/null || true)
+      root_pane=$(printf '%s' "$out" | dk_json '.result.root_pane.pane_id // empty' 2>/dev/null || true)
+      [ -n "$new_tab" ] && [ -n "$root_pane" ] \
+        || rb_die "herdr tab create 沒有回 tab_id／root_pane（herdr 版本不符？）：$out"
 
-    # 先記「這個 label 是 dkbo 設的」再寫 DK_TASK_TAB：守望一看到 tab id 就會來比對，順序反了會判成人改過
-    # 守望可能正在寫規劃 tab 那一列，要在鎖內寫；等不到鎖也得寫，沒有這一列才是真的會判錯
-    dk_title_locked "$(basename "$dir")" dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" \
-      || dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" || true
+      # 先記「這個 label 是 dkbo 設的」再寫 DK_TASK_TAB：守望一看到 tab id 就會來比對，順序反了會判成人改過
+      # 守望可能正在寫規劃 tab 那一列，要在鎖內寫；等不到鎖也得寫，沒有這一列才是真的會判錯
+      dk_title_locked "$(basename "$dir")" dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" \
+        || dk_title_record "$(basename "$dir")" "$new_tab" auto "$label" || true
+    fi
     env_written=1
     dk_env_set DK_TASK_TAB "$new_tab"; dk_env_set DK_ROOT_PANE "$root_pane"; dk_env_set DK_LEADER_PANE "$root_pane"
     dk_env_set DK_WORKTREE "$wt_path"; dk_env_set DK_BASE "$base_sha"
     DK_TASK_TAB="$new_tab"; DK_ROOT_PANE="$root_pane"; DK_LEADER_PANE="$root_pane"
     DK_WORKTREE="$wt_path"; DK_BASE="$base_sha"
-    dk_process "materialize repos $(dk_repos_names "$dir" | tr '\n' ' ' | sed 's/ $//') tab $new_tab"
+    tabnote="tab $new_tab"; ! dk_subagents || tabnote="（子代理模式，沒有 tab）"
+    dk_process "materialize repos $(dk_repos_names "$dir" | tr '\n' ' ' | sed 's/ $//') $tabnote"
+  fi
+  if dk_subagents; then   # 執行領導就是這個 session：綁定、記交棒，不起任何人
+    dk_sub_bind "$dir"; dk_process "handoff run-leader pane -（子代理模式：同一個 session 接著跑）"
+    while read -r rname _rroot rwt _rbase; do
+      case "${rwt:-}" in ""|"$DK_PROJECT_ROOT"|"$DK_PROJECT_ROOT"/*) ;;
+        *) echo "dk-leader: $rname 的 worktree $rwt 不在這個專案底下，子代理寫檔會一直跳權限詢問：先在這個 session 打 /add-dir $rwt" >&2;; esac
+    done <<< "$(dk_repos_rows "$dir")"
+    echo "dk-leader: 任務 $short 交棒完成（子代理模式），這個 session 就是執行領導：讀 .dkbo/skills/run/SKILL.md 與 .dkbo/SUBAGENTS.md，接著 dk-wave-open 1"
+    exit 0
   fi
 
   # 交棒。herdr 的註冊名唯一，所以先把呼叫者 pane 的 leader-<short> 清掉，執行領導才起得來。

@@ -16,6 +16,10 @@
 # 所以 `git commit -m "fix git push docs"`、`echo "rm -rf x"` 不會被誤擋。`bash -c`／`sh -c` 的字串遞迴判一層。
 # 專案自訂：$DK_ROOT/settings.env 的 DK_GUARD_DENY_RE（ERE，空字串＝無），對每一段（去掉前綴後）比對。
 #
+# 子代理模式（.dkbo/agents/*.md 的 frontmatter 掛的）：dk-guard --subagent worker|reviewer。
+# 子代理沒有自己的 DK_* 環境變數，所以 DK_ROOT 由本檔位置推、任務由 session 綁定推、代理名記定義檔名；
+# 另外兩條：dk-msg 沒帶 DK_AGENT=…（會變成用領導的名義送）、reviewer 寫任務 state/ 以外的檔。
+#
 # 失敗放行：stdin 不是 JSON、沒有 .tool_input.command、沒有 jq 時 exit 0；DK_ROOT 沒設、settings.env
 # 讀不到、DK_GUARD_DENY_RE 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。
 # guard 是省停頓用的，不是安全邊界：`xargs rm`、`find -delete`、`eval`、子殼 `( … )`、`{ …; }`
@@ -382,12 +386,40 @@ guard_line() {
   return 0
 }
 
+DK_MSG_CALL_RE='(^|[;&|(]|
+)[[:space:]]*([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*("?[^[:space:]"]*/)?dk-msg"?([[:space:]]|$)'
+subagent_env() { # INPUT_JSON — 補上這個子代理的 DK_ROOT、DK_TASK_DIR、DK_AGENT（只給本檔用）
+  local s t
+  [ -n "${DK_ROOT:-}" ] || DK_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || return 0
+  DK_AGENT=$(printf '%s' "$1" | jq -r '.agent_type // empty' 2>/dev/null)
+  [ -z "${DK_TASK_DIR:-}" ] || return 0
+  s="${HERDR_PANE_ID:-}"; [ -n "$s" ] || s="cc-$(printf '%s' "$1" | jq -r '.session_id // empty' 2>/dev/null)"
+  case "$s" in */*) return 0;; esac
+  if t=$(cat "$DK_ROOT/.sessions/$s" 2>/dev/null) && [ -n "$t" ]; then DK_TASK_DIR="$DK_ROOT/tasks/$t"; fi
+}
+reviewer_write_ok() { # FILE — reviewer 只能寫任務的 state/（意見與報告）
+  case "$1" in */../*|*/..) return 1;; "$DK_ROOT"/tasks/*/state/*) return 0;; esac
+  return 1
+}
 main() {
   command -v jq >/dev/null 2>&1 || exit 0
-  local input cmd
+  local input cmd sub="" f
+  if [ "${1:-}" = --subagent ]; then sub="${2:-worker}"; fi
   input=$(cat) || exit 0
+  if [ -n "$sub" ]; then
+    subagent_env "$input"
+    if [ "$sub" = reviewer ]; then
+      f=$(printf '%s' "$input" | jq -r '(.tool_input.file_path // .tool_input.notebook_path) // empty' 2>/dev/null) || f=""
+      if [ -n "$f" ] && ! reviewer_write_ok "$f"; then
+        _deny "reviewer 寫 $f" "reviewer 只讀不改，只能寫任務 state/ 底下的 state 與報告" || { _log_deny; printf '%s\n' "$GUARD_MSG" >&2; exit 2; }
+      fi
+    fi
+  fi
   cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null) || exit 0
   [ -n "$cmd" ] || exit 0
+  if [ -n "$sub" ] && [[ "$cmd" =~ $DK_MSG_CALL_RE ]] && [[ "$cmd" != *DK_AGENT=* ]]; then
+    _deny "沒帶前綴的 dk-msg" "照你的首段提示檔，整串 DK_ROOT=… DK_AGENT=… 前綴一起帶" || { _log_deny; printf '%s\n' "$GUARD_MSG" >&2; exit 2; }
+  fi
   if [ -n "${DK_ROOT:-}" ] && [ -r "$DK_ROOT/settings.env" ]; then
     # 只取 settings.env 的值：繼承來的同名環境變數不算
     GUARD_RE=$(unset DK_GUARD_DENY_RE; . "$DK_ROOT/settings.env" >/dev/null 2>&1; printf '%s' "${DK_GUARD_DENY_RE:-}")

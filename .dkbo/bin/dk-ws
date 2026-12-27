@@ -211,7 +211,7 @@ cmd_init() {
   cp "$s/.dkbo/templates/seed/settings.seed.env" "$s/.dkbo/settings.env" || fail "複製 settings.env 失敗"
   if ! set_setting "$s/.dkbo/settings.env" DK_PRODUCT "$display" || ! set_setting "$s/.dkbo/settings.env" DK_REPOS "hub=."; then fail "寫不進 settings.env"; fi
   install_in "$s" > "$TMP/install" 2>&1 || { cat "$TMP/install" >&2; fail "install.sh 失敗，沒有建立產品"; }
-  printf '%s\n' '# install.sh 產生的連結，每台機器自己跑' '.claude/skills/' '.agents/' '# 底下的 repo 各自是獨立的 git 倉，不收進來' >> "$s/.gitignore"
+  printf '%s\n' '# install.sh 產生的連結，每台機器自己跑' '.claude/skills/' '.claude/agents/dkbo-*' '.agents/' '# 底下的 repo 各自是獨立的 git 倉，不收進來' >> "$s/.gitignore"
   cat > "$s/README.md" <<E
 # $display
 
@@ -472,14 +472,14 @@ cmd_check() {
 
 # ── upgrade ───────────────────────────────────────────────────────────────────
 dirty_paths() { # 產品資料夾 → 會被動到的範圍裡，git 看得到的改動（含未追蹤），一行一個路徑
-  ro "$1" -c core.excludesFile=/dev/null status --porcelain -z --no-renames --untracked-files=all -- .dkbo .claude/skills .agents "${F3[@]}" \
+  ro "$1" -c core.excludesFile=/dev/null status --porcelain -z --no-renames --untracked-files=all -- .dkbo .claude/skills .claude/agents/dkbo-worker.md .claude/agents/dkbo-reviewer.md .agents "${F3[@]}" \
     | tr '\0' '\n' | cut -c4- | LC_ALL=C sort
 }
 touched_paths() { dirty_paths "$1" > "$TMP/now"; LC_ALL=C comm -13 "$TMP/dirty" "$TMP/now"; }   # 只有這次動到的
 changed_paths() { # 產品資料夾 → 這次動到的加上換掉的：後者可能被產品的 .gitignore 忽略，git status 看不到
   { touched_paths "$1"; sed 's#^#.dkbo/#' "$TMP/put"; } | LC_ALL=C sort -u
 }
-skill_links() { local l; for l in "$1"/.claude/skills/dkbo-* "$1"/.agents/skills/dkbo-*; do if [ -L "$l" ]; then echo "$l"; fi; done; }
+skill_links() { local l; for l in "$1"/.claude/skills/dkbo-* "$1"/.agents/skills/dkbo-* "$1"/.claude/agents/dkbo-*.md; do if [ -L "$l" ]; then echo "$l"; fi; done; }
 undo_upgrade() { # 產品資料夾 — 這次動到的檔原本都跟 HEAD 相同（髒的檔不會被換），所以照 HEAD 還原就是原樣
   local d="${1:?}" f
   changed_paths "$d" > "$TMP/undo"

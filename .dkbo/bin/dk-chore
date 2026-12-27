@@ -4,6 +4,9 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"
+if [ "${HERDR_ENV:-}" != 1 ] && [ "$( dk_settings >/dev/null 2>&1; echo "$DK_WORKERS")" = subagents ]; then
+  echo "dk-chore: 雜務只能用 herdr 多窗格，沒有子代理模式：小事直接自己改，或開一個子代理模式的任務（dk-task-new）" >&2
+fi
 dk_require_herdr
 dk_settings
 role="${1:-}"; instr="${2:-}"; shift 2 || true

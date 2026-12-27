@@ -13,6 +13,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --kinds) kinds="$2"; shift 2;; --tier) tier="$2"; shift 2;; --recheck) recheck=1; shift;;
   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) dk_die "unexpected argument $1（計畫審查不分波；波號是執行階段的概念）";; esac; done
+if dk_subagents; then dk_sub_kinds_check "${kinds:-$DK_REVIEW_KINDS}" "審查用的 kind" "加 --kinds claude"; fi
 if [ "$overcap" = 1 ]; then
   [ "$recheck" = 1 ] || dk_die "--over-cap 只能跟 --recheck 一起用（到上限時人要再審一輪）"
   dk_brief_overcap_check "$overcap_text"
@@ -175,6 +176,8 @@ snapshot "$m"
 sent=""; failed=""; need=""; errf=$(mktemp); trap 'rm -f "$errf"' EXIT
 for a in $members; do
   agent="$DK_SHORT-reviewer-$a"
+  # 子代理模式：上一個對話開的 reviewer 接不回，先除名，下面就會派替補
+  if dk_subagents && dk_sub_lost "$agent" && grep -q "^$agent " "$dir/.panes"; then "$DK_ROOT/bin/dk-wave-close" --agent "$agent" >&2; fi
   if awk -v n="$agent" '$1==n{f=1} END{exit !f}' "$dir/.panes" 2>/dev/null; then
     if narrow_ok "$a"; then slice=$(render_narrow "$a" "$m"); else slice=$(render_recheck "$a" "$m"); fi
     # 前景送才拿得到回傳碼（領導對 .panes 成員的 [TASK] 預設背景送、恆回 0）。dk-msg 送達時重新武裝守望的逾時。

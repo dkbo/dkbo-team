@@ -15,6 +15,8 @@ dk_review_tier() { # TIER_FLAG → M|L；空字串表示沒給 --tier，改取 s
 
 dk_review_kinds() { # WANT CMD LABEL → 可用的 kind（≤3，濾掉本任務已熔斷與專案層已熔斷的）；全滅回非零
   local want="$1" cmd="$2" label="$3" k use="" notice
+  # 子 shell：dk_die 只結束它，由呼叫端決定要不要死
+  if dk_subagents; then ( dk_sub_kinds_check "$want" "審查用的 kind" "加 --kinds claude（寫在 brief 審查欄的就改成 kinds: claude）" ) || return 1; fi
   for k in $want; do
     if [[ " ${DK_KIND_DOWN:-} " == *" $k "* ]]; then
       echo "$cmd: kind $k is down for this task; skipped" >&2; continue
@@ -63,7 +65,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
   # 切片須已產在 briefs/reviewer-<別名>.md。EFFORT 非空就照傳 dk-spawn --effort（檔位照實記）。
   # ROUND 非空（計畫審查第 2 輪起）就把該輪的報告路徑傳給 dk-spawn --report，首段提示才與切片一致
   local kinds="$1" tier="$3" cmd="$4" label="$5" effort="${6:-}" round="${7:-}"
-  local k al out rc rpt spawned="" failed=""
+  local k al out rc rpt spawned="" failed="" calls=""
   # 用位置參數走訪別名：函式的 $@ 在上面五個值存進 local 之後就沒人要了，而 bash 3.2
   # 沒有好用的「取陣列第 n 個」寫法。
   # shellcheck disable=SC2086  # split aliases on purpose
@@ -74,6 +76,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
     if out=$("$DK_ROOT/bin/dk-spawn" reviewer "$al" --isolated --kind "$k" --tier "$tier" ${effort:+--effort "$effort"} ${rpt:+--report "$rpt"}); then rc=0; else rc=$?; fi
     if [ -n "$out" ] && [ "$rc" = 0 ]; then
       spawned="$spawned ${out%% *}($k)"
+      case "$out" in *$'\n'*) calls="$calls${out#*$'\n'}"$'\n';; esac   # 子代理模式：第二行起是要照抄的 Agent 參數
     elif [ -n "$out" ]; then
       spawned="$spawned ${out%% *}($k,prompt-failed)"
       echo "$cmd: first prompt to ${out%% *} failed; herdr agent read it, then re-prompt" >&2
@@ -85,6 +88,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
   spawned="$(dk_review_prev "$label")$spawned"   # 補派：新行＝舊名單＋這次派的（AC4）
   dk_process "$label spawned$spawned"
   echo "$label:$spawned"
+  printf '%s' "$calls"
 }
 
 # ---- 計畫審查收斂迴圈（輪、必改數、走勢）--------------------------------------------

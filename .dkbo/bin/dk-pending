@@ -62,7 +62,7 @@ cmd_add() {
       '{op: "add", n: $n, kind: $kind, task: $task, q: $q, opts: $opts, at: $at}' >> "$log"
     echo "$n"
   )
-  herdr notification show "dkbo: 待決 $n" --body "$q" --sound request >/dev/null 2>&1 </dev/null || true
+  dk_task_notify "$DK_ROOT/tasks/$task" "dkbo: 待決 $n" --body "$q" --sound request
   echo "$n"
 }
 
@@ -109,6 +109,7 @@ record() { # OP N CODE TEXT — 呼叫端持鎖且驗證過；TEXT 是選項文�
 # `undelivered leader-<短名> [DECISION]`。
 notify_leader() { # 資料夾名 編號串 結果
   local td="$DK_ROOT/tasks/$1"
+  if [ "$(dk_workers_of "$td" 2>/dev/null)" = subagents ]; then dk_sub_tell_leader "$td" dk-pending "[DECISION] 待決 $2 $3，見 process.md"; return 0; fi
   if [ "${HERDR_ENV:-}" != 1 ] || [ ! -f "$td/.task.env" ]; then
     printf '%s undelivered leader-%s [DECISION]\n' "$(dk_now)" "${1#????-??-??-}" >> "$td/process.md"; return 0
   fi

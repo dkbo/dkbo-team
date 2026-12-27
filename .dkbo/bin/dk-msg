@@ -2,7 +2,7 @@
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+dk_require_workers
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -82,7 +82,31 @@ wake_watch() {
   "$DK_ROOT/bin/dk-watch" --ensure </dev/null >/dev/null 2>&1 || true
 }
 
+# 子代理模式：員工一有動靜就算報到（dk-resume 靠它分辨「登記了」與「真的開了」）
+relay=0
+if [ "$chore" = 0 ] && dk_subagents; then
+  if [ "$sender" != "$leader" ]; then mkdir -p "$dir/.blocked"; : > "$dir/.blocked/$sender.up"; fi
+  case "${1:-}" in
+    --here) [ "$sender" != "$leader" ] || dk_die "--here 是員工報到用的：你少帶了 DK_AGENT=… 那串前綴（見你的首段提示）"
+      echo "$sender 報到"; exit 0;;
+    --relay) [ "$sender" = "$leader" ] || dk_die "--relay 只有領導能用"; relay=1;;
+  esac
+fi
 if [ "${1:-}" = "--ack" ]; then echo "$(dk_now) $sender [ACK]" >> "$log"; wake_watch; exit 0; fi
+if [ "$relay" = 1 ]; then   # 逐則用原寄件人的名義重跑自己；對象還沒派的留在佇列裡
+  q="$dir/.blocked/relay"; [ -s "$q" ] || { echo "沒有等轉送的訊息"; exit 0; }
+  mv "$q" "$q.now"; rc=0
+  while IFS=$'\t' read -r rfrom rto rtext; do
+    [ -n "$rtext" ] || continue
+    if ! grep -qE "^(${DK_SHORT:-}-)?$rto " "$dir/.panes"; then
+      printf '%s\t%s\t%s\n' "$rfrom" "$rto" "$rtext" >> "$q"; rc=1
+      echo "dk-msg: $rto 還沒派，這一則留著：先 dk-spawn 開他，再 dk-msg --relay（$rtext）" >&2; continue
+    fi
+    DK_AGENT="$rfrom" DK_ISOLATED=0 DK_MSG_RELAY=1 "$0" "$rto" "$rtext" \
+      || { printf '%s\t%s\t%s\n' "$rfrom" "$rto" "$rtext" >> "$q"; rc=1; }
+  done < "$q.now"
+  rm -f "${q:?}.now"; exit "$rc"
+fi
 target="${1:-}"; text="${2:-}"
 [ -n "$target" ] && [ -n "$text" ] || dk_die "usage: dk-msg <target> \"[TYPE] body\""
 [ "$target" = leader ] && target="$leader"
@@ -150,6 +174,9 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
   [ -z "$err" ] || { echo "dk-msg: state 格式錯：$err" >&2; exit 2; }
   round_answered
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  if dk_subagents && agg=$(dk_sub_aggregate); then
+    echo "dk-msg: 你是本波最後一位交件的 dev。最後回覆領導時照抄這一句：$agg"
+  fi
   wake_watch; exit 0
 fi
 
@@ -249,6 +276,38 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
     printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
+
+# 子代理模式：腳本叫不動任何人（Agent、SendMessage 是工具，只有領導能呼叫），所以這裡只記錄、印出下一步。
+if [ "$chore" = 0 ] && dk_subagents; then
+  sent() { echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; }
+  if [ "$sender" = "$leader" ] && [ "$target" = "$leader" ]; then
+    dk_die "寄件人與收件人都是領導：員工要帶首段提示裡 DK_AGENT=… 那整串前綴"
+  elif [ "$target" = "$leader" ]; then   # 員工 → 領導：領導在這一輪結束時收到子代理的回覆
+    sent
+    if [ "$type" = FIXED ] && agg=$(dk_sub_aggregate); then echo "dk-msg: 最後回覆領導時照抄這一句：$agg"; fi
+    echo "dk-msg: 已記下。領導要等你結束這一輪才看得到：要等答覆就把 state 寫好、結束回覆，他會叫醒你"
+  elif [ "$sender" = "$leader" ] || [ -n "${DK_MSG_RELAY:-}" ]; then
+    if ! in_panes "$target"; then
+      echo "$(dk_now) $sender -> $target [UNDELIVERED] [$type] $body" >> "$log"; dk_process "undelivered $target [$type]"
+      dk_die "$target 不在名單上（沒派過或已收工）：先 dk-spawn"
+    fi
+    if dk_sub_lost "$target"; then
+      dk_die "$target 是前一個對話開的，SendMessage 接不回；什麼都沒記。用 dk-spawn <角色> [別名] --resume 重派（reviewer 先 dk-wave-close --agent $target 再補派），現成指令在 dk-resume 的員工段"
+    fi
+    note=$(delivered_note)
+    if [ "$type" = TASK ] || [ "$type" = BUG ]; then redispatch "$target"; fi
+    sent; note_rework || true
+    dk_sub_send "$target" "$line$note"
+  elif [ "$type" = DONE ] && ! in_panes "$target"; then   # 夥伴還沒開：他開工時會自己讀 state
+    sent; echo "dk-msg: 已記下（$target 還沒開工，他會自己讀你的 state）"
+  else   # 員工 ↔ 員工：由領導轉送，訊息才進得了紀錄、對象也由領導叫醒
+    mkdir -p "$dir/.blocked"
+    ( flock -w 5 9 || true; printf '%s\t%s\t%s\n' "$sender" "$target" "$text" >> "$dir/.blocked/relay" ) 9>"$dir/.blocked/relay.lock"
+    echo "$(dk_now) $sender -> $leader [RELAY] $target [$type] $body" >> "$log"
+    echo "dk-msg: 已交給領導轉送給 $target。最後回覆領導時照抄這一句：有訊息要轉送，跑 dk-msg --relay"
+  fi
+  exit 0
+fi
 
 # dev → qa 的 [DONE] 改背景送：qa 多半正在寫探測腳本，前景等它閒下來會把 dev 的 pane 卡住
 # 12–30 分（下游專案 A 的 autofold 22／13 分、下游專案 B 30 分），而 qa 本來就會自己看 dev 的 state 開工。

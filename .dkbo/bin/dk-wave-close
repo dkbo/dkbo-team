@@ -3,13 +3,13 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/layout.sh"; . "$DK_ROOT/lib/herdr.sh"
 . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/tier.sh"
-dk_require_herdr
+dk_require_workers
 dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
 if [ "${1:-}" = --agent ]; then   # close one employee (e.g. a timed-out reviewer) and re-balance its tab
   a="${2:-}"; [ -n "$a" ] || dk_die "usage: dk-wave-close --agent <agent>"
   line=$(awk -v a="$a" '$1==a' "$dir/.panes" | tail -1); [ -n "$line" ] || dk_die "no live pane for $a"
   read -r _ pane _ _ tab _ <<< "$line"
-  herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
+  dk_worker_close "$pane" 2>/dev/null || true
   mkdir -p "$dir/.blocked"   # 與 dk-msg redispatch、dk-spawn 同一把鎖：背景送達的 redispatch 可能同時改寫 .panes
   ( flock -w 5 9 || true
     grep -v "^$a " "$dir/.panes" > "$dir/.panes.tmp" || true; mv "$dir/.panes.tmp" "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"
@@ -201,7 +201,7 @@ while read -r agent pane _epoch _group tab _; do
     [ "$(awk '/^touched:/{t=1; n++; next} t && /^  - /{next} {t=0; n++} END{print n+0}' "$sf")" -le 20 ] \
       || echo "dk-wave-close: state too long: $sf"
   fi
-  herdr pane close "$pane" >/dev/null </dev/null && closed=$((closed+1))
+  dk_worker_close "$pane" && closed=$((closed+1))
   if [ -n "${tab:-}" ] && [[ " $tabs " != *" $tab "* ]]; then tabs="$tabs $tab"; fi
 done < "$dir/.panes"
 mkdir -p "$dir/.blocked"; ( flock -w 5 9 || true; : > "$dir/.panes" ) 9>"$dir/.blocked/panes.lock"

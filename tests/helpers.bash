@@ -10,6 +10,7 @@ setup_project() {
   # 逐一列舉會隨新變數再度過時，所以整片清 —— 回歸測試在 tests/unit/30_isolation.bats。
   local v
   for v in ${!DK_@}; do unset "$v"; done
+  unset CLAUDE_CODE_SESSION_ID   # 沒有 herdr 時它是任務綁定的鍵：在 Claude Code 裡跑測試不能吃到自己的
   PROJECT="$(mktemp -d)"
   fixture_copy_dkbo "$REPO_ROOT" "$PROJECT/.dkbo"
   chmod +x "$PROJECT"/.dkbo/bin/* 2>/dev/null || true

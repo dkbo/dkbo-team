@@ -10,6 +10,7 @@ brief="${1:-}"; [ -n "$brief" ] || brief="$(dk_task_dir)/brief.md"
 # .repos）看 settings.env 的 DK_REPOS。dk_glob_check 自己處理這個退路。
 tdir=$(dirname "$brief")
 fails=0; warns=0
+sub=0; if [ "$(dk_workers_of "$tdir")" = subagents ]; then sub=1; fi
 fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
 warn() { echo "WARN $1: $2"; warns=$((warns+1)); }
 # dk_brief_* 的輸出把欄內的字面管線留成 \|：下面的 IFS='|' read 先把它換成哨兵再切，
@@ -33,6 +34,9 @@ while IFS='|' read -r m globs ro _res; do
   dk_member_role "$m" >/dev/null 2>&1 || fail "所有權 $m" "找不到角色檔（用 add-role skill 建立）"
   [[ "$members" == *" $m "* ]] && fail "所有權 $m" "成員重複"
   members="$members$m "
+  if [ "$sub" = 1 ] && mr=$(dk_member_role "$m" 2>/dev/null) && mk=$(dk_fm "$DK_ROOT/roles/${mr%% *}.md" kind) && [ "$mk" != claude ]; then
+    warn "所有權 $m" "角色 ${mr%% *} 的 kind 是 $mk，子代理模式只支援 claude：派工時明寫 --kind claude，或改角色檔"
+  fi
   # qa 這類 group: review 的成員可以沒有要改的檔（探測腳本與截圖放 scratchpad），可改欄寫 —；
   # 不准它們為了填欄位而劃一個「占位、不得寫入」的 glob：所有權閘只看 glob，擋不住照 glob 寫進
   # worktree 的人（下游專案 B 的 tankart，qa 兩次把腳本寫進 scripts/qa/<任務>/）。
@@ -133,7 +137,10 @@ while IFS='|' read -r w _type m _what tier _done review; do
     kinds:\ ?*)
       read -ra ks <<< "${review#kinds:}"
       [ "${#ks[@]}" -ge 1 ] && [ "${#ks[@]}" -le 3 ] || fail "波次表 $w" "kinds 須 1 至 3 個"
-      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"; done;;
+      for k in "${ks[@]}"; do
+        [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"
+        if [ "$sub" = 1 ] && [ "$k" != claude ]; then fail "波次表 $w" "這個任務是子代理模式，審查欄的 kind 只能是 claude，得到 $k"; fi
+      done;;
     *) fail "波次表 $w" "審查欄須為 預設、skip: <理由> 或 kinds: <k1> [k2] [k3]，得到 '$(unesc "$review")'";;
   esac
 done <<< "$(printf '%s\n' "$waves" | sed "s/\\\\|/$esc/g")"

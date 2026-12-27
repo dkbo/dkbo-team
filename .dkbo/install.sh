@@ -4,7 +4,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
-dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+# catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+if command -v herdr >/dev/null 2>&1; then dk_herdr_check
+else echo "install.sh: 這台沒有 herdr：多窗格、雜務、佇列與 BOSS 都不能用，只能用子代理模式（.dkbo/settings.local.env 寫 DK_WORKERS=\"subagents\"，或 dk-task-new … --workers subagents）" >&2; fi
 target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
 cd "$target"
 append_line() { # FILE LINE — append LINE, first making sure FILE ends with a newline
@@ -21,6 +23,7 @@ for s in init add-role brain plan run auto boss verify; do
     fi
   done
 done
+dk_agents_link "$target" || true   # 子代理模式的員工定義檔（.claude/agents/）
 if ! grep -qs '.dkbo/.sessions' .gitignore; then
   append_line .gitignore '.dkbo/.sessions/*'
   append_line .gitignore '!.dkbo/.sessions/.gitkeep'

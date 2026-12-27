@@ -41,6 +41,7 @@ dk_layout_slot() { # GROUP [PANES_FILE] → "<tab_no> <slot> <anchor> <direction
 dk__layout_amount() { awk -v d="$1" -v t="$2" 'BEGIN{printf "%.3f", d/t}'; }   # cells → fraction of the tab area (herdr --amount unit; see herdr-real.sh NOTE)
 dk_layout_even() { # TAB_NO [PANES_FILE] — equalise the tab's live employee cells; close an emptied tab ≥2. Never fails.
   local tab="$1" panes="${2:-$(dk_task_dir)/.panes}" ids probe snap tid
+  if dk_subagents; then return 0; fi   # 子代理沒有窗格
   ids=$(awk -v t="$tab" 'NF>=6 && $5==t {print $2}' "$panes")
   if [ -z "$ids" ]; then
     if [ "$tab" -ge 2 ]; then

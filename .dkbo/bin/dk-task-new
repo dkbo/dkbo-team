@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree]
+# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree] [--workers panes|subagents] [--review-kinds "<k> [k]"]
+#   --workers 蓋過 settings.env 的 DK_WORKERS，兩者都凍結進 .task.env，之後不能改；--review-kinds 只換這個任務的審查 kind
 # dk-task-new <short> --gate1 [--over-cap "<人的原話>" | --auto]
 #   --auto（佇列任務）：低風險才由腳本放行。退出碼 0 放行／6 停下等人（記 gate1-held、建待決項）／1 既有的閘沒過
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/ownership.sh"
-dk_require_herdr
+if [ "$(dk_new_mode "$@")" = panes ]; then dk_require_herdr; fi   # 子代理模式不需要 herdr；不合法的值下面會擋
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars: '$short'"
-display=""; from="人的口頭需求"; worktree=1; gate1=0; auto=0; overcap=0; overcap_text=""
+display=""; from="人的口頭需求"; worktree=1; gate1=0; auto=0; overcap=0; overcap_text=""; workers=""; rkinds=""
 while [ $# -gt 0 ]; do case "$1" in
   --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;; --auto) auto=1; shift;;
+  --workers) [ $# -ge 2 ] || dk_die "--workers 要帶 panes 或 subagents"; workers="$2"; shift 2;;
+  --review-kinds) [ -n "${2:-}" ] || dk_die "--review-kinds 要帶 kind，例：--review-kinds \"claude\""; rkinds="$2"; shift 2;;
   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) display="$1"; shift;; esac; done
+[ "$gate1" = 0 ] || [ -z "$workers$rkinds" ] || dk_die "--workers、--review-kinds 只在開任務時決定，進行中的任務不能改"
 if [ "$overcap" = 1 ]; then
   [ "$gate1" = 1 ] || dk_die "--over-cap 只能跟 --gate1 一起用（到上限時人決定照現狀開工）"
   dk_brief_overcap_check "$overcap_text"
@@ -230,6 +234,22 @@ fi
 # 跳掉的那一項 —— 計畫可能拖幾天，乾不乾淨要以 dk-leader --run 真的要從 HEAD 切 worktree
 # 的那一刻為準，不是現在。
 dk_settings
+# 員工怎麼開：在建任何東西之前定案、該擋的先擋。佇列（含 BOSS 派的）一律多窗格：執行器靠 herdr 看著它們。
+wnote=""; [ -z "$workers" ] || dk_workers_check "$workers" --workers
+if [ -d "$(dk_queue_dir "$short")" ]; then
+  [ "$workers" != subagents ] || dk_die "佇列任務（含 BOSS 派的）只能用多窗格，不能 --workers subagents：執行器要靠 herdr 看著它"
+  if [ -z "$workers" ] && [ "$DK_WORKERS" = subagents ]; then wnote="workers panes：專案預設是 subagents，但佇列任務一律用多窗格"; fi
+  workers=panes
+fi
+if [ -z "$workers" ]; then workers="$DK_WORKERS"; dk_workers_check "$workers" "settings.env（或 settings.local.env）的 DK_WORKERS"; fi
+if [ -n "$rkinds" ]; then
+  [[ "$rkinds" =~ ^[a-z]+(\ [a-z]+){0,2}$ ]] || dk_die "--review-kinds 要是 1 到 3 個 kind，空白分隔：'$rkinds'"
+  for k in $rkinds; do [ -f "$DK_ROOT/kinds/$k.sh" ] || dk_die "--review-kinds：不認得的 kind $k"; done
+fi
+if [ "$workers" = subagents ]; then
+  dk_sub_kinds_check "${rkinds:-$DK_REVIEW_KINDS}" "審查用的 kind（${rkinds:+--review-kinds }${rkinds:-DK_REVIEW_KINDS=\"$DK_REVIEW_KINDS\"}）" "加 --review-kinds claude 只換這個任務，或改 DK_REVIEW_KINDS"
+  [ -n "$(dk_session_key)" ] || dk_die "子代理模式要在 Claude Code 裡跑：這個 shell 沒有 CLAUDE_CODE_SESSION_ID，認不出領導是哪個 session"
+fi
 dk_repos_check --no-clean
 date=$(dk_today); name="$date-$short"; dir="$DK_ROOT/tasks/$name"
 [ ! -e "$dir" ] || dk_die "task exists: $dir"
@@ -240,8 +260,10 @@ ls -d "$DK_ROOT/tasks/"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$short" >/dev
 # base sha 也以交棒當下的 HEAD 為準，計畫拖幾天才開工時那才是對的起點。
 branch="dk/$short"
 ws="${HERDR_WORKSPACE_ID:-}"; root_pane="${HERDR_PANE_ID:-}"   # 人的 workspace 與 pane；計畫階段的 reviewer 填在這裡的右側
+[ "$workers" = panes ] || { ws=""; root_pane=""; }              # 子代理模式沒有窗格，就算人剛好在 herdr 裡
+skey=$(dk_session_key)
 rollback() { # 後面任一步死掉都不該留下半寫的任務資料夾或綁定
-  rm -rf "$dir"; [ -z "${HERDR_PANE_ID:-}" ] || rm -f "$DK_ROOT/.sessions/$HERDR_PANE_ID"
+  rm -rf "${dir:?}"; [ -z "$skey" ] || rm -f "${DK_ROOT:?}/.sessions/${skey:?}"
 }
 trap rollback EXIT
 
@@ -254,9 +276,22 @@ dk_render "$DK_ROOT/templates/brief.md"   "WORKTREE=（/dkbo-run 交棒時建立
 dk_render "$DK_ROOT/templates/process.md" "${vars[@]}" > "$dir/process.md"
 dk_render "$DK_ROOT/templates/task.env"   "${vars[@]}" > "$dir/.task.env"
 [ ! -d "$(dk_queue_dir "$short")" ] || echo 'DK_QUEUED="1"' >> "$dir/.task.env"   # 移出佇列後仍認得（見 dk_brief_queued）
+printf 'DK_TASK_WORKERS="%s"\n' "$workers" >> "$dir/.task.env"
+[ -z "$rkinds" ] || printf 'DK_TASK_REVIEW_KINDS="%s"\n' "$rkinds" >> "$dir/.task.env"
+if [ "$workers" = subagents ]; then wnote="workers subagents"; fi
+if [ -n "$wnote" ]; then echo "$(dk_now) $wnote" >> "$dir/process.md"; fi
 if [ -f "$from" ]; then cp "$from" "$dir/request.md"      # --from 指向真的檔案：逐字複製，不是塞路徑
 else dk_render "$DK_ROOT/templates/request.md" "${vars[@]}" > "$dir/request.md"; fi
 : > "$dir/messages.log"
+if [ "$workers" = subagents ]; then   # 領導就是這個 session：不改名、不起守望，到這裡就建好了
+  dk_sub_bind "$dir"
+  dk_index_add "$date" "$display" task planning "—"
+  trap - EXIT
+  dk_sub_preflight
+  echo "dk-task-new: 子代理模式：你就是領導，員工與審查員用 Agent 工具開，步驟見 $DK_ROOT/SUBAGENTS.md" >&2
+  echo "$dir"; exit 0
+fi
+[ -z "$wnote" ] || echo "dk-task-new: $wnote" >&2
 mkdir -p "$DK_ROOT/.sessions"; echo "$name" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
 
 pane_agent_name() { herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.name // empty' || true; }
