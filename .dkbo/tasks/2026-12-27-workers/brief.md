@@ -42,8 +42,8 @@ BOSS、佇列、雜務（dk-chore）照舊用 herdr，不改。
 | 成員 | 可改 | 只讀 | 獨佔資源 |
 |---|---|---|---|
 | backend-core | .dkbo/bin/dk-pending, tests/unit/43_pending.bats, tests/unit/23_leader_kind.bats, .dkbo/lib/common.sh, .dkbo/lib/workers.sh, .dkbo/lib/title.sh, .dkbo/bin/dk-task-new, .dkbo/bin/dk-leader, .dkbo/bin/dk-resume, .dkbo/bin/dk-task-close, .dkbo/bin/dk-brief-check, .dkbo/bin/dk-watch, .dkbo/settings.env, .dkbo/install.sh, .gitignore, .dkbo/templates/**, tests/helpers.bash, tests/unit/01_common.bats, tests/unit/05_task_new.bats, tests/unit/09_watch.bats, tests/unit/10_resume.bats, tests/unit/12_task_close.bats, tests/unit/13_leader.bats, tests/unit/14_install.bats, tests/unit/16_brief_check.bats, tests/unit/52_settings_local.bats, tests/unit/59_workers_core.bats | .dkbo/** | — |
-| backend-disp | .dkbo/lib/review.sh, .dkbo/lib/prompt.sh, .dkbo/lib/kinds.sh, .dkbo/bin/dk-spawn, .dkbo/bin/dk-msg, .dkbo/bin/dk-wave-open, .dkbo/bin/dk-wave-close, .dkbo/bin/dk-review, .dkbo/bin/dk-brief-review, .dkbo/hooks/dk-guard, tests/unit/06_msg.bats, tests/unit/07_spawn.bats, tests/unit/08_wave_close.bats, tests/unit/18_wave_open.bats, tests/unit/20_review.bats, tests/unit/28_brief_review.bats, tests/unit/40_guard.bats, tests/unit/60_workers_disp.bats, tests/unit/61_workers_e2e.bats | .dkbo/** | — |
-| backend-doc | tests/unit/21_version.bats, README.md, README.en.md, .dkbo/README.md, .dkbo/LEADER.md, .dkbo/PROTOCOL.md, .dkbo/CLOUD.md, .dkbo/PROJECT.md, .dkbo/ENTRY.md, .dkbo/skills/**, changes/**, tests/unit/25_docs_workers.bats | .dkbo/** | — |
+| backend-disp | .dkbo/README.md, changes/**, .dkbo/lib/review.sh, .dkbo/lib/prompt.sh, .dkbo/lib/kinds.sh, .dkbo/bin/dk-spawn, .dkbo/bin/dk-msg, .dkbo/bin/dk-wave-open, .dkbo/bin/dk-wave-close, .dkbo/bin/dk-review, .dkbo/bin/dk-brief-review, .dkbo/hooks/dk-guard, tests/unit/06_msg.bats, tests/unit/07_spawn.bats, tests/unit/08_wave_close.bats, tests/unit/18_wave_open.bats, tests/unit/20_review.bats, tests/unit/28_brief_review.bats, tests/unit/40_guard.bats, tests/unit/60_workers_disp.bats, tests/unit/61_workers_e2e.bats | .dkbo/** | — |
+| backend-doc | tests/unit/21_version.bats, README.md, README.en.md, .dkbo/LEADER.md, .dkbo/PROTOCOL.md, .dkbo/CLOUD.md, .dkbo/PROJECT.md, .dkbo/ENTRY.md, .dkbo/skills/**, tests/unit/25_docs_workers.bats | .dkbo/** | — |
 | qa | — | .dkbo/** | herdr-claude |
 
 ## 共用契約
@@ -65,3 +65,4 @@ BOSS、佇列、雜務（dk-chore）照舊用 herdr，不改。
 | 2 | 待命 | backend-core | 只修 qa 或 backend-disp 回報的 BUG | M | 回報的都修完 | |
 | 2 | 實作 | backend-doc | AC14；行為以波 1 的程式為準，實測結果等 qa 回報後補進限制段 | M | 25_docs_workers 與既有 25_docs_*、04_docs 過 | |
 | 2 | 驗收 | qa | 逐條驗 AC1–AC16，AC15 的實跑與 AC15 列的各項實測；實測可先做，結果 dk-msg 給 backend-doc | L | 每條 AC 有證據 | |
+| 3 | 實作 | backend-disp | 修復整枝評議 I1（沒有 herdr 時 dk_kinds_available 要能偵測到 claude）、M1（文件補多 repo 只看主 repo）、M2（多 repo 加子代理模式補一條測試）；見 waves/3.fix.md | M | 自己的測試與 60、61、25_docs_workers 過 | 預設 |
