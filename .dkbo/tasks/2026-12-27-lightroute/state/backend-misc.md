@@ -1,9 +1,33 @@
-status: working
+status: done
 wave: 1
-current: AC12–AC17 都寫好了，正在跑完成條件列的測試檔
-touched: []
-todo:
-  - 跑 25_docs_*、04、07、10、12、15、18、41、42、54
-  - changes 測試數、report、touched
+current: AC12–AC17 完成，等領導續傳訊再核對一次文件的指令名與旗標
+touched:
+  - .dkbo/CLOUD.md
+  - .dkbo/PROJECT.md
+  - .dkbo/PROTOCOL.md
+  - .dkbo/README.md
+  - .dkbo/bin/dk-task-close
+  - .dkbo/lib/brief.sh
+  - .dkbo/roles/README.md
+  - .dkbo/roles/backend.md
+  - .dkbo/roles/frontend.md
+  - .dkbo/roles/reviewer.md
+  - .dkbo/skills/add-role/SKILL.md
+  - .dkbo/skills/init/SKILL.md
+  - .dkbo/skills/plan/SKILL.md
+  - .dkbo/skills/run/SKILL.md
+  - .dkbo/templates/brief.md
+  - README.md
+  - README.en.md
+  - changes/2026-12-27-lightroute.md
+  - tests/run.sh
+  - tests/unit/07_spawn.bats
+  - tests/unit/12_task_close.bats
+  - tests/unit/18_wave_open.bats
+  - tests/unit/25_docs_lightroute.bats
+  - tests/unit/25_docs_policy.bats
+  - tests/unit/25_docs_tierstats.bats
+  - tests/unit/54_shard.bats
+todo: []
 report: state/backend-misc.report.md
-notes: AC14、AC16 的紅綠都已確認
+notes: 小檔測試數 +73 是交件當下的數，light／subs 再加測試要重數

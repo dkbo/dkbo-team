@@ -23,6 +23,9 @@ not ok 28 lightroute AC9: --model／--effort 傳到派工，model 行是指定�
 14_install 那條紅的根因：測試把定義檔的所有 command 抓出來串著跑，以前只有 guard 一條，多了新 hook 之後 exit code 變成最後一條的。改成只取 dk-guard 那條，斷言沒放寬
 整套沒跑（照全域約束）
 第二輪（補實測結果）：`tests/run.sh tests/unit/25_docs_subworker.bats tests/unit/62_subagents_gap.bats` → 1..40，40 條 ok。
+第三輪（shellcheck）：`shellcheck -f gcc .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/hooks/dk-subagent-mark`
+改之前 common.sh 148（SC2119）、202（SC2120）；改之後整條指令零輸出。根因：common.sh 裡第一次出現不帶參數的 `dk_settings` 呼叫。移到 workers.sh 的 `dk_overdue_report` 裡叫，`dk_settings` 沒動
+`tests/run.sh tests/unit/62_subagents_gap.bats` → 1..19，19 條 ok，沒有 skip（含掃新 hook）
 ## 自我審查
 - 官方文件寫明 `background_tasks`、`session_crons` 是整個 session 的，不是那位子代理的。所以只忽略 type 是 `subagent` 的，其他任何一項都不留標記。代價：領導自己開著背景指令時，會照舊被要求先停人。
 - 「已交件」比 AC 字面多要求一件：領導最後一次傳話（含 DECISION、ANSWER）之後他回過 `[DONE]`／`[FIXED]`。只看 `.redispatch` 快照會漏掉 `[DECISION]`。
@@ -31,6 +34,6 @@ not ok 28 lightroute AC9: --model／--effort 傳到派工，model 行是指定�
 - AC9 驗的是「實際會派的名單」：已熔斷而跳過的 kind 不驗。
 - `25_docs_subworker.bats` 有一條期望字串跟著 misc 改過的 CLOUD.md 換：「可以不裝 herdr」→「不用裝 herdr」，意思沒變。
 ## 疑慮
-- 這台沒有 shellcheck：`37_shellcheck.bats` 前三條與 62 裡掃新 hook 那一段都是 skip，**沒有驗到**，要靠 CI。新 hook 不在 CI 的清單裡，所以 CI 也只會在 test job 有裝 shellcheck 時經由 62 掃到它。
+- shellcheck 後來裝上，已驗到零警告（見「測試」第三輪）。新 hook 不在 CI 的 shellcheck 清單裡，CI 只會經由 62 掃到它。
 - AC11 的 Agent 工具實測由領導做完（2026-12-27，2.1.358），結果照領導給的寫進 SUBAGENTS.md。沒實測到的只剩「自己開著背景指令就停下」。
 - 改過定義檔，要開新 session 才確定載入。

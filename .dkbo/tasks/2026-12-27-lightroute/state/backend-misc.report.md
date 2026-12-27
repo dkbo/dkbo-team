@@ -18,7 +18,12 @@ not ok 1–6（6 條全紅）
 ```
 ### 綠
 ```
-@@GREEN@@
+tests/run.sh tests/unit/12_task_close.bats      127 條無紅（gawk 那條 skip）
+tests/run.sh tests/unit/54_shard.bats           18/18
+tests/run.sh tests/unit/25_docs_lightroute.bats 6/6
+tests/run.sh tests/unit/<檔>，逐檔跑：25_docs_* 全部、04、10、15、18、24、41、42 無紅
+07_spawn：整檔 72 條紅 1 條（--model 那條的舊期望值），改好後只重跑 -f 'model|effort' 13 條全綠，沒有再跑整檔
+shellcheck -x tests/run.sh .dkbo/bin/dk-task-close .dkbo/lib/brief.sh   零警告
 ```
 ## 自我審查
 - 改了輸入的既有測試（M 檔已是 opus/low，照舊的輸入會測不出「有換」）：`07_spawn` 三條（`--model opus`→`sonnet` 兩條、`--effort low`→`high` 一條）、`25_docs_tierstats` 一條（frontend-cart 換成 `sonnet/high`，才會跟 backend 分成兩列）。檢查沒有減少。
@@ -26,6 +31,6 @@ not ok 1–6（6 條全紅）
 - `--parallel` 另在暫存副本用真的 bats-core 跑 4 檔 49 條（含一條故意紅）：exit 1、編號連續、清單正確。沒有用它跑過真的整套。
 ## 疑慮
 - gawk 沒實測：容器沒裝，那條 skip。macOS 內建 awk 也沒實測，用同源的 original-awk 代替。
-- shellcheck 沒裝，`37_shellcheck` 會 skip；`tests/run.sh`、`dk-task-close`、`lib/brief.sh` 的改動沒被 shellcheck 看過，要靠 CI。
+- `37_shellcheck` 我跑的時候 shellcheck 還沒裝（skip）；裝好後只掃了我改的三支，沒重跑整檔。
 - `CLOUD.md` 寫的是 Agent 工具與 `SendMessage` 在雲端未驗證（照 process 13:55 的 ruling）。領導之後若實測到，要更新那一行。
 - 小檔的測試數 +73 是寫的當下數的；light、subs 之後若再加測試要重數。

@@ -36,3 +36,21 @@
 2026-12-27T14:01 agent-id lightroute-backend-light 34472e13-6677-4276-8bfa-52b47253f815
 2026-12-27T14:01 agent-id lightroute-backend-subs 36854876-117d-447e-a99a-50dcce722e40
 2026-12-27T14:01 agent-id lightroute-backend-misc 7330d65e-42ea-4316-9da3-7835b90466b8
+2026-12-27T15:04 known-red add 6 base d918d56 sum 2226729740-940 (tests/run.sh tests/unit/09_watch.bats tests/unit/12_task_close.bats tests/unit/26_watch_events.bats tests/unit/39_procs.bats tests/unit/45_ship.bats)
+2026-12-27T15:04 known-red test tests/unit/12_task_close.bats: queue AC3: 沒有 flock → stderr 警告、記 merge-lock unavailable、照舊合併
+2026-12-27T15:04 known-red test tests/unit/26_watch_events.bats: dk-task-close 兩條都收，訂閱器不會變成沒人管的常駐行程
+2026-12-27T15:04 known-red test tests/unit/39_procs.bats: dk-wave-close 收掉綁在本任務 worktree 上的 listen 行程並記 reap；主樹的不動
+2026-12-27T15:04 known-red test tests/unit/39_procs.bats: dk-wave-open 收掉綁在本專案已刪除 worktree 上的孤兒（明文路徑與 scratchpad 編碼兩種），現存 worktree 的不動
+2026-12-27T15:04 known-red test tests/unit/39_procs.bats: dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
+2026-12-27T15:04 known-red test tests/unit/45_ship.bats: AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
+2026-12-27T15:04 known-red env missing 1: 乾淨 worktree 少了 1 個被忽略的檔或資料夾；DK_SETUP_CMD 是空的
+2026-12-27T15:04 dev-done wave 1 (3: backend-light, backend-subs, backend-misc)
+2026-12-27T15:05 ruling: 已知紅登記 6 條而非 8 條；09_watch 兩條只在 POSIX 語系紅，dk 工具自己設 C.UTF-8 時是綠，關卡不需要放行
+2026-12-27T15:06 tier 1 heavy lines 854 files 15: 碰到危險類別；危險類別：專案指定路徑（.dkbo/bin/dk-chore-close 等 2 個檔）、刪除或覆蓋資料（.dkbo/bin/dk-chore 等 2 個檔）
+2026-12-27T15:06 spawn lightroute-reviewer-a (claude L) isolated override-kind override-effort high
+2026-12-27T15:06 model 1 lightroute-reviewer-a review claude L opus/high
+2026-12-27T15:06 spawn lightroute-reviewer-b (claude L) isolated override-kind override-effort high
+2026-12-27T15:06 model 1 lightroute-reviewer-b review claude L opus/high
+2026-12-27T15:06 ruling: 15:06 那兩行審查員 opus/high 是領導探用法時誤派的登記（沒帶 --effort），人沒有起；照交代「一律 opus/low」，兩位實際用 opus/low 起，分工 a 核對驗收、b 找漏洞照用；misc 改完文件後重打差異包才起人
+2026-12-27T15:06 model 1 lightroute-reviewer-a review claude L opus/low
+2026-12-27T15:06 model 1 lightroute-reviewer-b review claude L opus/low

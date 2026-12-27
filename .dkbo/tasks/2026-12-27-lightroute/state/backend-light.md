@@ -15,4 +15,4 @@ touched:
   - tests/unit/61_light.bats
 todo: []
 report: state/backend-light.report.md
-notes: 這台沒裝 shellcheck，新程式沒掃過；09_watch 有 2 條起點就紅（見報告）
+notes: shellcheck 警告已修（我的檔零警告）；09_watch 有 2 條起點就紅（見報告）

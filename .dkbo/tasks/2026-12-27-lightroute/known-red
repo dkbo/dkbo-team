@@ -1,0 +1,10 @@
+# dkbo known-red v1
+task lightroute
+base d918d5612434161bb34ce1a02672cc09f5c816c9
+cmd tests/run.sh tests/unit/09_watch.bats tests/unit/12_task_close.bats tests/unit/26_watch_events.bats tests/unit/39_procs.bats tests/unit/45_ship.bats
+tests/unit/12_task_close.bats	queue AC3: 沒有 flock → stderr 警告、記 merge-lock unavailable、照舊合併
+tests/unit/26_watch_events.bats	dk-task-close 兩條都收，訂閱器不會變成沒人管的常駐行程
+tests/unit/39_procs.bats	dk-wave-close 收掉綁在本任務 worktree 上的 listen 行程並記 reap；主樹的不動
+tests/unit/39_procs.bats	dk-wave-open 收掉綁在本專案已刪除 worktree 上的孤兒（明文路徑與 scratchpad 編碼兩種），現存 worktree 的不動
+tests/unit/39_procs.bats	dk-task-close 刪 worktree 前收掉綁在它上面的 listen 行程
+tests/unit/45_ship.bats	AC1: pushurl 是同一個倉的另一種寫法（https、ssh、scp）→ 放行
