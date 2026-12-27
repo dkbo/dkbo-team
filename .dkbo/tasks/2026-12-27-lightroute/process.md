@@ -67,3 +67,4 @@
 2026-12-27T15:36 rework 1 backend-light minor
 2026-12-27T15:36 rework 1 backend-misc minor
 2026-12-27T15:36 ruling: 採納 reviewer-a 必改 1，在 dk_settings --project-tests 清掉 DK_TEST_CMD_* 再載 — 不帶 --light 的 --code --repo 也因此補上同一個原本就有的洞，符合既有註解寫的原意 — 若錯：只把多 repo 測試指令寫在本機設定的專案，雜務收尾會變成要寫進專案設定
+2026-12-27T15:49 ruling: 依賴鉤子 DK_SETUP_CMD_* 維持可用本機設定 — 既有註解本來就准，不是合併的閘 — 若錯：另開一件改
