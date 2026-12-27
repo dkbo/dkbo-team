@@ -1,0 +1,293 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # KR_* 是給呼叫端讀的結果
+# 已知的紅測試：任務開工前就紅的測試，登記過才放行。dk-known-red 登記，dk-wave-close 的 gate c 與
+# dk-task-close 接主分支後的重測放行，兩邊用同一套判讀（dk_kr_simple＋dk_kr_parse）。
+# 原則：認不出來就擋。這裡每一條「擋」都是為了不把「沒跑完」「別的東西壞了」當成「只有那幾條紅」。
+# 需要先 source common.sh、procs.sh。dk_kr_at 會借用 EXIT／INT／TERM／HUP 的 trap，不能放在 $(…) 裡叫。
+#
+# 登記檔 <任務>/known-red：四行標頭（# dkbo known-red v1、task、base、cmd），之後一行一條「測試檔<TAB>測試名稱」。
+# process.md：known-red add K base <短sha> sum <校驗值> (<指令>)、known-red test …、known-red recheck …、known-red pass …
+
+KR_WHY=""; KR_SAY=""; KR_RED=""; KR_LIST=""; KR_PASS=""; KR_K=0; KR_RC=0; KR_OUT=""; KR_BASE=""; KR_CMD=""
+KR_TMP=""; KR_PIDS=""
+
+dk_kr_sum() { cksum < "$1" | awk '{print $1 "-" $2}'; }
+dk_kr_count() { printf '%s' "$1" | grep -c . || true; }
+dk_kr_show() { printf '%s\n' "$1" | sed "s/$(printf '\t')/: /; s/^/  /"; }   # 清單 → 「  檔: 名稱」
+dk_kr_minus() { printf '%s\n' "$1" | LC_ALL=C grep -vxF -f <(printf '%s\n' "$2") || true; }   # A 有、B 沒有的行
+dk_kr_say() { KR_SAY="${KR_SAY:+$KR_SAY
+}$1"; }
+
+dk_kr_simple() { # CMD → 0＝單一條簡單指令；不是就把原因放 KR_WHY
+  # 複合指令的退出碼分不出是誰紅的：`bats a && npm test` 紅在 bats 時後半根本沒跑。
+  case "$1" in
+    *[![:space:]]*) ;;
+    *) KR_WHY="測試指令是空的"; return 1;;
+  esac
+  case "$1" in *[[:cntrl:]]*|*[\;\&\|\<\>\`\(\)]*)
+    KR_WHY="測試指令不是單一條簡單指令（不能有 ; & | < > 反引號、括號、換行）：$1"; return 1;;
+  esac
+}
+
+dk_kr_parse() { # STDOUT檔 退出碼 WORKTREE → 0＝認得：KR_RED（排好序的「檔<TAB>名稱」）、KR_GREEN；認不得＝非零，原因在 KR_WHY
+  local r phys tab
+  tab=$(printf '\t'); KR_RED=""; KR_GREEN=0
+  if [ "$2" != 1 ]; then KR_WHY="退出碼是 $2 不是 1，測試沒有正常跑完"; return 1; fi
+  if [ "$(tr -d '\000' < "$1" | wc -c)" -ne "$(wc -c < "$1")" ]; then KR_WHY="stdout 有 NUL 字元"; return 1; fi
+  phys=$(cd "$3" 2>/dev/null && pwd -P) || phys="$3"
+  # 路徑走 ENVIRON：awk -v 會把反斜線當跳脫
+  r=$(KR_A="${3%/}/" KR_B="${phys%/}/" LC_ALL=C awk '
+    function bad(w) { if (why == "") { gsub(/[[:cntrl:]]/, "?", w); why = w } }
+    function done_() { if (open) bad("抓不到是哪個測試檔：" name); open = 0 }
+    function strip(f, p) { return index(f, p) == 1 ? substr(f, length(p) + 1) : f }
+    /bats warning:/ { bad("bats 印了警告：" $0) }
+    /# timeout after/ { bad("有測試逾時：" $0) }
+    /^$/ { next }
+    /^1\.\.[0-9]+$/ { done_(); plans++; n = substr($0, 4) + 0; next }
+    /^(not )?ok [0-9]+( |$)/ {
+      done_()
+      red = ($1 == "not"); num = red ? $3 : $2
+      if (num != ++seen "") bad("測試編號不連續（第 " seen " 條印的是 " num "）")
+      name = $0; sub(/^(not )?ok [0-9]+ ?/, "", name)
+      if (!red) { if (name !~ /# [sS][kK][iI][pP]/) green++; next }   # 跳過的不算綠
+      reds++; open = 1; head = 0
+      if (name == "") bad("有一條紅的測試沒有名稱")
+      if (name ~ /[[:cntrl:]]/) bad("測試名稱有 tab 或控制字元：" name)
+      if (name ~ /^(setup|teardown)_(file|suite)( failed)?$/ || name == "bats-gather-tests") bad("不是單條測試的紅：" name)
+      next
+    }
+    /^#/ {
+      if (!open) next
+      # bats 緊接在 not ok 後面印堆疊：「# (…,」「#  …,」…，最後一行是「in test file <檔>, line N)」。
+      # 只認這一塊，後面測試自己印的東西不看。
+      if ($0 !~ (head ? "^#  " : "^# [(]")) { done_(); next }
+      head = 1
+      if (match($0, /in test file .+, line [0-9]+\)$/)) {
+        f = substr($0, RSTART + 13); sub(/, line [0-9]+\)$/, "", f)
+        f = strip(strip(f, ENVIRON["KR_A"]), ENVIRON["KR_B"])
+        while (index(f, "./") == 1) f = substr(f, 3)
+        if (f ~ /^\// || f ~ /(^|\/)\.\.(\/|$)/) bad("測試檔不在 worktree 裡：" f)
+        if (f ~ /[[:cntrl:]]/) bad("測試檔名有 tab 或控制字元：" f)
+        key = f "\t" name
+        if (key in got) bad("同一個檔有兩條同名的紅：" f ": " name)
+        got[key] = 1; list = list "R\t" key "\n"; open = 0
+      } else if ($0 !~ /,$/) done_()
+      next
+    }
+    { bad(/^Bail out!/ ? "測試中途放棄：" $0 : "stdout 有 TAP 以外的內容：" $0) }
+    END {
+      done_()
+      if (plans != 1) bad("TAP 的 1..N 要剛好一行，這次有 " plans + 0 " 行")
+      else if (n < 1) bad("一條測試都沒有（1..0）")
+      else if (seen != n) bad("計畫 " n " 條，只有 " seen + 0 " 條結果")
+      if (!reds) bad("退出碼 1 卻沒有紅的測試，是別的東西壞了")
+      if (why != "") print "E\t" why; else printf "G\t%d\n%s", green, list
+    }' "$1") || { KR_WHY="判讀失敗"; return 1; }
+  case "$r" in
+    "E$tab"*) KR_WHY="${r#*"$tab"}"; return 1;;
+    "G$tab"*) ;;
+    *) KR_WHY="判讀失敗"; return 1;;
+  esac
+  KR_GREEN=$(sed -n "s/^G$tab//p" <<< "$r")
+  KR_RED=$(sed -n "s/^R$tab//p" <<< "$r" | LC_ALL=C sort)
+}
+
+dk_kr_clean() { # → KR_CLEAN：剝掉 DK_*、HERDR_* 的 env 前綴（同 dk-wave-close 的 gate c）
+  local v
+  KR_CLEAN=(env)
+  # shellcheck disable=SC2086  # 要斷詞，一個變數名一個元素
+  for v in ${!DK_@} ${!HERDR_@}; do KR_CLEAN+=(-u "$v"); done
+}
+dk_kr_exec() { # DIR CMD LOG — 有登記檔時的跑法：stdout 另外留一份在 KR_OUT 給判讀，LOG 照舊兩者都有。退出碼放 KR_RC
+  dk_kr_clean; KR_RC=0; KR_OUT="$3.out"
+  (cd "$1" && "${KR_CLEAN[@]}" bash -c "$2") > "$3.out" 2> "$3.err" </dev/null 7>&- || KR_RC=$?
+  cat "$3.err" "$3.out" > "$3"; rm -f "$3.err"   # TAP 放後面：擋下時印的是最後 20 行
+  [ "$KR_RC" != 0 ] || rm -f "$KR_OUT"
+}
+
+# ── 在某個 commit 的乾淨 worktree 跑一次 ────────────────────────────────────────────
+dk_kr_tied() { # PATH → 還綁在它上面的 pid（cwd 在裡面，或命令列寫著它）。PATH 是 mktemp 的唯一路徑，不會認錯人
+  local self pid
+  self=$(dk__self_chain)
+  { if [ -d /proc/self ]; then
+      # shellcheck disable=SC2012  # 一次列完所有行程的 cwd；逐一 readlink 太慢
+      ls -l /proc/[0-9]*/cwd 2>/dev/null | KR_A="$1" awk '(i = index($0, " -> ")) && index(substr($0, i + 4) "/", ENVIRON["KR_A"] "/") == 1 {
+        s = substr($0, 1, i - 1); sub(/\/cwd$/, "", s); sub(/.*\/proc\//, "", s); print s }' || true
+    elif command -v lsof >/dev/null 2>&1; then
+      lsof -a -d cwd -Fpn 2>/dev/null | KR_A="$1" awk '/^p/ { p = substr($0, 2) } /^n/ && index(substr($0, 2) "/", ENVIRON["KR_A"] "/") == 1 { print p }' || true
+    fi
+    ps -axww -o pid=,args= 2>/dev/null | KR_A="$1" awk 'index($0, ENVIRON["KR_A"] "/") { print $1 }' || true
+  } | sort -u | while read -r pid; do
+    case "$self" in *" $pid "*) ;; *) echo "$pid";; esac
+  done
+}
+dk_kr_alive() { # → 還活著的行程群組（-pid）與綁在 KR_TMP 上的 pid
+  local p
+  for p in $KR_PIDS; do if kill -0 -- "-$p" 2>/dev/null; then echo "-$p"; fi; done
+  [ -z "$KR_TMP" ] || dk_kr_tied "$KR_TMP"
+}
+dk_kr_cleanup() { # 收掉背景行程與 worktree。只動自己開的那一個，不跑 worktree prune（會動到別人的）
+  local p i left
+  trap '' INT TERM HUP
+  left=$(dk_kr_alive)
+  if [ -n "$left" ]; then
+    for p in $left; do kill -TERM -- "$p" 2>/dev/null || true; done
+    for ((i = 0; i < 20; i++)); do
+      left=$(dk_kr_alive); [ -n "$left" ] || break
+      sleep 0.1
+    done
+    for p in $left; do kill -KILL -- "$p" 2>/dev/null || true; done
+  fi
+  KR_PIDS=""
+  if [ -n "$KR_TMP" ]; then
+    if ! git -C "$DK_PROJECT_ROOT" worktree remove --force --force "$KR_TMP/wt" >/dev/null 2>&1; then
+      # 有 submodule、唯讀目錄這類 git 不肯刪的：先自己刪掉資料夾，再讓 git 忘記它
+      chmod -R u+rwx "$KR_TMP" 2>/dev/null || true; rm -rf "$KR_TMP/wt" || true
+      git -C "$DK_PROJECT_ROOT" worktree remove --force --force "$KR_TMP/wt" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$KR_TMP" || true
+    KR_TMP=""
+  fi
+}
+dk_kr_bg() { # DIR CMD OUT ERR — 自己一個行程群組、放背景等：INT／TERM 才會當場處理，不必等測試跑完
+  KR_RC=0
+  set -m
+  (cd "$1" && exec "${KR_CLEAN[@]}" bash -c "$2") > "$3" 2> "$4" </dev/null 7>&- &
+  KR_PIDS="$KR_PIDS $!"
+  set +m
+  wait "$!" || KR_RC=$?
+}
+dk_kr_at() { # SHA CMD LOG前綴 → 0＝有認得的紅（KR_RED、KR_GREEN）；2＝退出碼 0、沒有紅；1＝不能用，原因在 KR_WHY
+  local rc=0
+  KR_WHY=""; KR_RED=""; KR_GREEN=0; KR_TMP=""; KR_PIDS=""
+  dk_kr_simple "$2" || return 1
+  dk_kr_clean
+  trap dk_kr_cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+  dk_kr__at "$@" || rc=$?
+  dk_kr_cleanup; trap - EXIT INT TERM HUP
+  return "$rc"
+}
+dk_kr__at() {
+  local t
+  mkdir -p "$(dirname "$3")"
+  KR_TMP=$(mktemp -d "${TMPDIR:-/tmp}/dkbo-known-red.XXXXXX") || { KR_WHY="開不了暫存目錄"; return 1; }
+  t=$(cd "$KR_TMP" && pwd -P) || { KR_WHY="進不去暫存目錄"; return 1; }
+  KR_TMP="$t"
+  if ! git -C "$DK_PROJECT_ROOT" worktree add --detach "$KR_TMP/wt" "$1" > "$3.setup.log" 2>&1 </dev/null 7>&-; then
+    KR_WHY="在 ${1:0:7} 開不了 worktree（見 $3.setup.log）"; return 1
+  fi
+  if [ -n "${DK_SETUP_CMD:-}" ]; then
+    dk_kr_bg "$KR_TMP/wt" "$DK_SETUP_CMD" "$3.setup.log" "$3.setup.err"
+    cat "$3.setup.err" >> "$3.setup.log"; rm -f "$3.setup.err"
+    if [ "$KR_RC" != 0 ]; then KR_WHY="依賴鉤子 DK_SETUP_CMD 失敗（見 $3.setup.log）"; return 1; fi
+  fi
+  dk_kr_bg "$KR_TMP/wt" "$2" "$3.test.log.out" "$3.test.log.err"
+  cat "$3.test.log.err" "$3.test.log.out" > "$3.test.log"; rm -f "$3.test.log.err"
+  if [ "$KR_RC" = 0 ]; then t=2
+  elif dk_kr_parse "$3.test.log.out" "$KR_RC" "$KR_TMP/wt"; then t=0
+  else KR_WHY="$KR_WHY（log：$3.test.log）"; t=1; fi
+  rm -f "$3.test.log.out"
+  return "$t"
+}
+
+# ── 登記檔 ─────────────────────────────────────────────────────────────────────
+dk_kr_valid() { # TASK_DIR → 0＝登記有效（KR_BASE、KR_CMD、KR_LIST）；非零時原因在 KR_WHY
+  local f="$1/known-red" last now
+  [ -f "$f" ] || { KR_WHY="沒有登記"; return 1; }
+  last=$(awk '$2 == "known-red" && $3 == "add" { s = $8 } END { print s }' "$1/process.md" 2>/dev/null) || last=""
+  if [ -z "$last" ] || [ "$(dk_kr_sum "$f")" != "$last" ]; then
+    KR_WHY="登記檔的內容跟 process.md 最後一次登記的對不上，可能被改過"; return 1
+  fi
+  if [ "$(sed -n 1,2p "$f")" != "# dkbo known-red v1
+task $DK_SHORT" ]; then KR_WHY="登記檔不是這個任務的"; return 1; fi
+  KR_BASE=$(sed -n '3s/^base //p' "$f"); KR_CMD=$(sed -n '4s/^cmd //p' "$f"); KR_LIST=$(sed 1,4d "$f")
+  now=""; [ -z "${DK_BASE:-}" ] || now=$(git -C "$DK_PROJECT_ROOT" rev-parse -q --verify "$DK_BASE^{commit}" 2>/dev/null) || now=""
+  if [ -z "$now" ] || [ "$KR_BASE" != "$now" ]; then KR_WHY="登記的起點不是任務現在的起點"; return 1; fi
+  [ -n "$KR_CMD" ] && [ -n "$KR_LIST" ] || { KR_WHY="登記檔缺指令或測試"; return 1; }
+}
+
+# 放行判定。先用 dk_kr_exec 跑過、KR_RC 非零才叫。0＝這次的紅全都登記過（KR_PASS、KR_K）；
+# 非零＝照擋。要給人看的話都在 KR_SAY，由呼叫端印。
+dk_kr_allow() { # TASK_DIR 標籤(wave N｜main-sync) CMD WORKTREE
+  local out="$KR_OUT" red list base cmd mb rc=0 miss
+  KR_SAY=""; KR_PASS=""; KR_K=0
+  if ! dk_kr_valid "$1"; then rm -f "$out"; dk_kr_say "已知紅的登記無效，照擋：$KR_WHY。要用就重跑 dk-known-red add"; return 1; fi
+  list="$KR_LIST"; base="$KR_BASE"; cmd="$KR_CMD"
+  if ! dk_kr_simple "$3" || ! dk_kr_parse "$out" "$KR_RC" "$4"; then
+    rm -f "$out"; dk_kr_say "有已知紅的登記，但認不出這次的結果，照擋：$KR_WHY"; return 1
+  fi
+  rm -f "$out"; red="$KR_RED"
+  miss=$(dk_kr_minus "$red" "$list")
+  if [ -n "$miss" ]; then dk_kr_say "這些紅沒有登記，照擋："; dk_kr_say "$(dk_kr_show "$miss")"; return 1; fi
+  # 接過較新的主分支：某條測試可能在主分支已經修好、合起來才又紅。只看舊起點會誤放，所以在
+  # 「已經接進來的主分支」那個 commit 再跑一次，那裡也還是紅的才算數。
+  if [ "$4" != "$DK_PROJECT_ROOT" ]; then
+    if git -C "$4" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+      dk_kr_say "worktree 有還沒 commit 的 merge，分不出接到哪裡，照擋；先把 merge commit 完再重跑"; return 1
+    fi
+    mb=$(git -C "$4" merge-base --all HEAD "$(git -C "$DK_PROJECT_ROOT" rev-parse HEAD)" 2>/dev/null) || mb=""
+    if [ "$(dk_kr_count "$mb")" != 1 ]; then dk_kr_say "任務分支與主分支的共同起點不是剛好一個，照擋"; return 1; fi
+    if [ "$mb" != "$base" ]; then
+      echo "已知紅：任務已接進較新的主分支，在 ${mb:0:7} 再確認一次（$cmd）" >&2
+      dk_kr_at "$mb" "$cmd" "$1/waves/known-red.${mb:0:7}" || rc=$?
+      case "$rc" in
+        0) miss=$(dk_kr_minus "$red" "$KR_RED");;
+        2) miss="$red";;
+        *) dk_process "known-red recheck $2 ${mb:0:7} blocked ($cmd)"
+           dk_kr_say "在主分支的 ${mb:0:7} 再確認時認不出結果，照擋：$KR_WHY"; return 1;;
+      esac
+      if [ -n "$miss" ]; then
+        dk_process "known-red recheck $2 ${mb:0:7} blocked ($cmd)"
+        dk_kr_say "這些測試在主分支上（${mb:0:7}）已經是綠的或沒跑到，是合起來才紅，照擋："; dk_kr_say "$(dk_kr_show "$miss")"; return 1
+      fi
+      dk_process "known-red recheck $2 ${mb:0:7} ok ($cmd)"
+    fi
+  fi
+  KR_BASE="$base"; KR_PASS="$red"; KR_K=$(dk_kr_count "$red")
+  dk_kr_say "有 $KR_K 條起點就紅的測試，不是全過（已登記，放行）："; dk_kr_say "$(dk_kr_show "$red")"
+}
+dk_kr_note_pass() { # 標籤 — 放行的逐條記進 process.md
+  local file name
+  while IFS=$'\t' read -r file name; do dk_process "known-red pass $1: $file: $name"; done <<< "$KR_PASS"
+}
+dk_kr_passed() { # TASK_DIR → 放行過的測試，去重，一行一條
+  sed -nE 's/^[^ ]+ known-red pass (wave [^ :]+|main-sync): //p' "$1/process.md" 2>/dev/null | LC_ALL=C sort -u
+}
+dk_kr_ever() { # TASK_DIR → 0＝有任一波或接主分支是靠登記放行的
+  grep -qE '^[^ ]+ (wave-close [^ ]+|main-sync) tests known-red ' "$1/process.md" 2>/dev/null
+}
+
+dk_kr_report() { # TASK_DIR — 把「## 已知的紅測試」整段寫進 report.md；沒登記就完全不動
+  local f="$1/known-red" r="$1/report.md" sec where old now
+  [ -f "$f" ] && [ -f "$r" ] || return 0
+  where=$(awk '
+    $2 == "wave-close" && $4 == "tests" && $5 == "known-red" { k = "波 " $3; n = $6 }
+    $2 == "main-sync" && $3 == "tests" && $4 == "known-red" { k = "接主分支"; n = $5 }
+    k != "" { if (!(k in c)) o[++m] = k; c[k] = n; k = "" }
+    END { for (i = 1; i <= m; i++) printf "%s%s（%s 條）", (i > 1 ? "、" : ""), o[i], c[o[i]] }' "$1/process.md" 2>/dev/null) || where=""
+  now=$(sed 1,4d "$f" | sed "s/$(printf '\t')/: /")
+  old=$(dk_kr_minus "$(dk_kr_passed "$1")" "$now")
+  sec=$(mktemp) || return 0
+  { echo '## 已知的紅測試'
+    echo '這不是測試全過：下面這些測試在任務開工前就是紅的，登記後照樣放行，沒有修好。'
+    echo "- 起點：$(sed -n '3s/^base //p' "$f")"
+    echo "- 登記用的指令：$(sed -n '4s/^cmd //p' "$f")"
+    echo "- 放行過：${where:-還沒有}"
+    echo "- 登記的測試（$(dk_kr_count "$now") 條）："
+    printf '%s\n' "$now" | sed 's/^/  - /'
+    if [ -n "$old" ]; then echo '- 之前登記並放行過、現在的登記裡沒有的：'; printf '%s\n' "$old" | sed 's/^/  - /'; fi
+  } > "$sec"
+  # 位置：「## 驗證」那段之後；沒有就在「## 時間」之前；都沒有就放最後
+  awk 'NR == FNR { s = s $0 "\n"; next }
+    $0 == "## 已知的紅測試" { skip = 1; next }
+    /^## / { skip = 0 }
+    skip { next }
+    { l[++n] = $0
+      if (v && !at && /^## /) at = n
+      if (/^## 驗證/) v = 1
+      if (!t && /^## 時間/) t = n }
+    END { if (!at) at = (!v && t) ? t : n + 1
+      for (i = 1; i <= n; i++) { if (i == at) printf "%s", s; print l[i] }
+      if (at > n) printf "%s", s }' "$sec" "$r" > "$r.tmp" && mv "$r.tmp" "$r"
+  rm -f "$sec"
+}

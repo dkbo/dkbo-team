@@ -178,6 +178,7 @@ SUB_RULES='
 擋 dk-task-close
 擋 dk-wave-open
 擋 dk-wave-close
+擋 dk-known-red
 擋 dk-spawn
 擋 dk-leader
 擋 dk-review

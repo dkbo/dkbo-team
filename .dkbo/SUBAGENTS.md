@@ -86,6 +86,7 @@ dev 的最後一句結果也會帶這個提醒。
 
 ## 波與審查
 - `dk-wave-close` 四道閘照舊。`--agent` 只移除名單，腳本停不了子代理：照它印的用 `TaskStop` 自己停掉那位（2026-12-26 用 2.1.358 實測可停：`TaskStop` 收 agentId，執行中的 Bash 也一起停）。
+- 起點就紅的測試：員工照常 `status: done` 並在 report 註明，不要停在 blocked；由領導跑 `dk-known-red add` 登記後結波，做法與多窗格一樣（見 `README.md` 的「已知的紅測試」）。
 - `dk-wave-open` 會記下主樹的 `git status` 與 HEAD（多 repo 時每個 repo 各一份）。`dk-wave-close` 列出之後多出來或內容變了的檔（記 `main-drift N: …`），以及新 commit 動到的檔（記 `main-commits N: …`），並警告；`.dkbo/tasks/`、`.dkbo/.sessions/` 不算。子代理沒被關在 worktree 裡，看到警告要查是誰改的。
 - `dk-brief-review --recheck`：人還在名單上就印續傳訊內容，不在就派替補。
 - `dk-watch` 印「子代理模式不用守望」、exit 0，不起背景行程。
@@ -98,7 +99,7 @@ dev 的最後一句結果也會帶這個提醒。
 - 擋下的指令記進任務的 `guard.log`，帶員工名；查不到名字記 `agent_id`。
 - 多窗格員工擋的那些（推送、`reset --hard` 等）子代理一樣擋。
 - 子代理另外擋只准人或領導做的事。看 hook 輸入有沒有 `agent_id`，帶不帶環境變數都擋：
-  - 全擋：`dk-ship`、`dk-queue`、`dk-task-new`、`dk-task-close`、`dk-wave-open`、`dk-wave-close`、`dk-spawn`、`dk-leader`、`dk-review`、`dk-brief-review`、`dk-verify`、`dk-chore`、`dk-chore-close`、`dk-chore-tidy`。
+  - 全擋：`dk-ship`、`dk-queue`、`dk-task-new`、`dk-task-close`、`dk-wave-open`、`dk-wave-close`、`dk-known-red`、`dk-spawn`、`dk-leader`、`dk-review`、`dk-brief-review`、`dk-verify`、`dk-chore`、`dk-chore-close`、`dk-chore-tidy`。
   - `dk-pending` 擋 `answer`／`grant`／`drop`；`dk-kind up`／`down`、`dk-title set`／`auto` 擋，查詢照常。
   - `dk-boss` 只准 `status`、`pending`；`dk-ws` 只准不帶參數、`list`、`check`。
   - `dk-msg` 沒在同一條指令給 `DK_AGENT` 也擋。

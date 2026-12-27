@@ -11,7 +11,7 @@
 # 多 repo（wsrepo AC1–AC3）：每個有變更的 repo 各自接主分支，接過就把有變更的 repo 全部重測，全綠、全部
 #   預檢過才合；子 repo 先、主 repo 最後。exit 4 之後排除原因重跑會接著合，已合的不重合。見 ms_* 函式。
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/title.sh"; . "$DK_ROOT/lib/known-red.sh"
 dk_require_host   # 子代理任務不需要 herdr，下面每個 herdr 呼叫都先看 subs
 # DK_FINISH 只認 .task.env 裡關卡①凍結的值：舊任務沒有這個鍵時，不能吃到呼叫端環境繼承來的值
 # （否則 shell 裡殘留一個 DK_FINISH=merge 就會讓等人的任務自動合併）。
@@ -52,12 +52,15 @@ set_result_line() { # VALUE
     }
     { print }' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
-commit_memory() {
+commit_memory() { fill_known_red; commit_task_memory; }
+# 「## 已知的紅測試」跟著每一次記憶 commit 更新，合併前、合併後、退回等人時才都是最新的。沒登記就不動。
+fill_known_red() { [ "$abandon" = 1 ] || dk_kr_report "$dir"; }
+commit_task_memory() {
   dk_commit_memory "dkbo memory: task $DK_SHORT — $DK_DISPLAY" "$dir" "$DK_ROOT/tasks/INDEX.md" "$DK_ROOT/decisions.md" \
     || echo "dk-task-close: 任務記憶沒 commit 成功，請自己 git add \"$dir\" 並 commit" >&2
 }
 # 三個真的結案的出口用這支：任務不會再跑了，紀錄裡的家目錄路徑（帶使用者名稱）換成 ~ 再進版控。
-final_memory() { dk_scrub_home "$dir"; commit_memory; }
+final_memory() { fill_known_red; dk_scrub_home "$dir"; commit_task_memory; }
 index_set() {
   dk_index_set "$DK_DISPLAY" "$1" "$2" \
     || echo "dk-task-close: INDEX 沒有名稱為「$DK_DISPLAY」的列；狀態沒更新，請自己改 $DK_ROOT/tasks/INDEX.md" >&2
@@ -76,11 +79,12 @@ finish_note() {
 # autofinish AC5：每一次合併成功（帶不帶 --auto、含 in-tree）在「結果：」行下一行寫摘要。
 # 已有「摘要：」開頭的行（範本的佔位行、前一次的值）就拿掉再寫；沒有「結果：」行就整份不動。
 set_summary_line() { # merged|in-tree SHA
-  local f="$dir/report.md" n m line
+  local f="$dir/report.md" n m k line
   [ -f "$f" ] && grep -q '^結果：' "$f" || return 0
   n=$(grep -cF ' ruling: [自主]' "$dir/process.md" 2>/dev/null || true)
   m=$(awk '/^## /{s=($0 ~ /^## 未完成 \/ 遺留/); next} s && /^- /{c++} END{print c+0}' "$f")
   line="摘要：$1 $2・自主裁定 ${n:-0} 條・遺留 $m 條"
+  k=$(dk_kr_count "$(dk_kr_passed "$dir")"); [ "$k" = 0 ] || line="$line・已知紅 $k 條"
   awk -v l="$line" '/^摘要：/{next} {print} !done && /^結果：/{print l; done=1}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 }
 # wsrepo AC3：多 repo 結案在「摘要：」行下一行列出每個 repo 的合併 sha。沒有「結果：」行就沒有摘要行，也不寫。
@@ -105,6 +109,7 @@ set_decline_line() { # REASONS（空＝拿掉）
 # `ruling:`、`更正:` 這類自由文字行裡提到同樣字樣不算。`ruling: [自主]` 的條數不是條件。
 # 結果累積在 $declines，以「；」分隔，不成立的全部列出（不是遇到第一條就停）。
 declines=""
+KR_DECLINE="有起點就紅的測試（已登記），等人看過"
 decline() { declines="${declines:+$declines；}$1"; }
 # 「段是 ok」：verdict 之後的文字依 / 切段，每段要有「<別名>:」且其後去掉前導空白是 ok 開頭
 # （ok、ok (…)、ok（…、ok — … 都算；important N、skipped (…)、沒有別名的段都不算）。
@@ -173,6 +178,8 @@ auto_check_rest() { # ③–⑦、⑩（⑧ 在接主分支那一步判、⑨ �
   if [ "$multi" = 1 ]; then ms_check_cmds; fi
   # ⑥ 補（parallel AC4）：接主分支後紅過一次就等人，之後開修復波修好也一樣（與「紅過就退回」一致）
   if grep -qE '^[^ ]+ main-sync tests failed' "$p" 2>/dev/null; then decline "接主分支後測試紅過"; fi
+  # ⑥ 補：紅的測試靠登記放行過，不是全綠，合併要人看過
+  if dk_kr_ever "$dir"; then decline "$KR_DECLINE"; fi
   # ⑥ 補：測試指令被某台主機的 settings.local.env 換過，綠燈不代表專案那份測試是綠的
   if [ -n "${DK_TEST_LOCAL:-}" ] || grep -qE '^[^ ]+ tests-local: ' "$p" 2>/dev/null; then
     decline "測試指令被本機設定換過，沒跑專案那份"
@@ -268,7 +275,7 @@ sync_query_failed() { # [哪個 sha 找不到]
   echo "dk-task-close: 查不出要不要接主分支（git 指令失敗，分支 $DK_BRANCH${1:+；$1}）；沒有合併，worktree 與分支保留。先看 git 的狀態再重跑"; exit 1
 }
 # 上一次接入的測試結果：最後一條 commit 行之後的最後一條 `main-sync <前> <主> <後>`，<後> 仍是
-# 分支 HEAD 時印它後面最後一條 tests 行的結果（ok／failed／skipped），一條都沒有就印 pending
+# 分支 HEAD 時印它後面最後一條 tests 行的結果（ok／known-red／failed／skipped），一條都沒有就印 pending
 # （三 sha 行在測試之前就記下，測試跑到一半被中斷就是這樣）。找不到適用的三 sha 行時再問 git：最後一次結波的
 # commit（沒有就 DK_BASE）到分支 HEAD 之間有 merge commit，就是有人手動解衝突、或 merge 完還沒記行
 # 就被中斷，一樣沒有測試結果 → 也印 pending。不補寫三 sha 行：⑩ 會因此放行手動解的 commit。都沒有 → none。
@@ -292,7 +299,7 @@ sync_state() {
   if [ -n "$merges" ]; then echo pending; else echo none; fi
 }
 # 接主分支（merge，不 rebase）並重跑測試。結果放 sync_result：none（不需要接）／conflict／
-# failed／skipped（沒有 DK_TEST_CMD）／ok；衝突檔放 sync_files，測試 log 放 sync_log。
+# failed／skipped（沒有 DK_TEST_CMD）／known-red（紅的全都登記過）／ok；衝突檔放 sync_files，測試 log 放 sync_log。
 sync_result=none; sync_files=""; sync_log=""; sync_repos=""; sync_stuck=""
 main_sync() {
   local before mfull msha after out rc=0
@@ -323,11 +330,29 @@ sync_test() {
   # shellcheck disable=SC2086  # ${!DK_@}／${!HERDR_@} 要斷詞，一個變數名一個元素
   for v in ${!DK_@} ${!HERDR_@}; do clean+=(-u "$v"); done
   mkdir -p "$dir/waves"; sync_log="$dir/waves/main-sync.test.log"
+  if [ -f "$dir/known-red" ]; then   # 有已知紅的登記：判讀與放行同 dk-wave-close，見 lib/known-red.sh
+    dk_kr_exec "$DK_WORKTREE" "$DK_TEST_CMD" "$sync_log"
+    if [ "$KR_RC" = 0 ]; then dk_process "main-sync tests ok ($DK_TEST_CMD)"; sync_result=ok
+    elif dk_kr_allow "$dir" main-sync "$DK_TEST_CMD" "$DK_WORKTREE"; then
+      echo "dk-task-close: $KR_SAY"
+      dk_process "main-sync tests known-red $KR_K ($DK_TEST_CMD; base ${KR_BASE:0:7})"; dk_kr_note_pass main-sync
+      sync_result=known-red
+    else
+      echo "dk-task-close: $KR_SAY"
+      dk_process "main-sync tests failed ($DK_TEST_CMD)"; sync_result=failed
+    fi
+    return 0
+  fi
   if (cd "$DK_WORKTREE" && "${clean[@]}" bash -c "$DK_TEST_CMD") > "$sync_log" 2>&1 </dev/null 7>&-; then
     dk_process "main-sync tests ok ($DK_TEST_CMD)"; sync_result=ok
   else
     dk_process "main-sync tests failed ($DK_TEST_CMD)"; sync_result=failed
   fi
+}
+# 接主分支後紅了，之後才（重新）登記的已知紅：准重跑測試，放不放行由判讀決定。登記比那次紅早就不算。
+kr_since_red() {
+  awk '$2 == "main-sync" && $3 == "tests" && $4 == "failed" { r = NR } $2 == "known-red" && $3 == "add" { a = NR }
+    END { exit !(a > r) }' "$dir/process.md" && dk_kr_valid "$dir"
 }
 # ── wsrepo AC1–AC3：多 repo 的接主分支、重測與合併 ──────────────────────────────────
 # ms_load 把 .repos 攤成平行陣列（bash 3.2 沒有關聯陣列），索引 0 是主 repo：
@@ -505,6 +530,7 @@ ms_test() {
   local i n v key cmd log
   local -a clean=(env)
   ms_need_wts; mkdir -p "$dir/waves"; sync_result=ok; sync_repos=""
+  [ ! -f "$dir/known-red" ] || echo "dk-task-close: 已知紅的登記不支援多 repo，紅的測試照擋" >&2
   # shellcheck disable=SC2086  # 要斷詞，一個變數名一個元素（同 sync_test）
   for v in ${!DK_@} ${!HERDR_@}; do clean+=(-u "$v"); done
   for ((i = 0; i < ms_n; i++)); do
@@ -704,6 +730,7 @@ fi
 if [ "$presync" = 0 ] && [ "$multi" = 1 ] && sync_eligible; then ms_flow
 elif [ "$presync" = 0 ] && sync_eligible; then
   prev=$(sync_state) || sync_query_failed "$prev"
+  if [ "$prev" = failed ] && kr_since_red; then prev=pending; fi
   # 紅了之後不准直接重跑過關：還沒有修復波就停
   if [ "$auto" = 0 ] && [ "$prev" = failed ]; then   # --auto 由 ⑥ 先退回
     dk_process "main-sync blocked: 接主分支後測試紅、還沒有修復波"; commit_memory
@@ -738,6 +765,7 @@ elif [ "$presync" = 0 ] && sync_eligible; then
     ok)
       if [ "$auto" = 1 ]; then check_tip; [ -z "$declines" ] || auto_decline; fi;;
   esac
+  if [ "$auto" = 1 ] && dk_kr_ever "$dir"; then decline "$KR_DECLINE"; auto_decline; fi   # 這次接入才靠登記放行的
   # 測試跑了一段時間，主分支可能又動了（雜務不進佇列）：合併前再查一次。不自動重接，免得沒有上限。
   if [ "$sync_result" != none ] && [ "$nosync" = 0 ]; then
     rc=0; needs_sync || rc=$?
