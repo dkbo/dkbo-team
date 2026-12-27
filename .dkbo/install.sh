@@ -4,8 +4,18 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
-dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
 target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
+target_staff() { # 目標專案自己的 DK_STAFF；繼承來的環境變數不算，檔案不在或有語法錯誤印空
+  local f="$target/.dkbo/settings.env"
+  bash -n "$f" 2>/dev/null || return 0
+  # shellcheck disable=SC1090
+  (unset DK_STAFF; set +eu; . "$f" >/dev/null 2>&1 </dev/null; printf '%s' "${DK_STAFF:-}")
+}
+if command -v herdr >/dev/null 2>&1; then dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
+elif [ "$(target_staff)" = subagent ]; then echo "install.sh: 沒有 herdr：只能跑子代理任務，佇列／BOSS／雜務不能用" >&2
+else   # 不叫 dk_herdr_check：沒有指令時它在取版本那行就退出，一個字都不印
+  dk_die "沒有 herdr（跑不了 herdr --version），什麼都沒裝。先裝 herdr $DK_HERDR_MIN 以上；只用子代理模式的話，在 .dkbo/settings.env 寫 DK_STAFF=\"subagent\" 再重跑 .dkbo/install.sh"
+fi
 cd "$target"
 append_line() { # FILE LINE — append LINE, first making sure FILE ends with a newline
   [ ! -s "$1" ] || [ -z "$(tail -c1 "$1")" ] || echo >> "$1"

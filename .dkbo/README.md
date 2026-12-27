@@ -3,7 +3,7 @@
 以 herdr 為底的多模型 AI 團隊：一位領導（Claude Code）在主 pane 審查需求、拆波、派工、決策；員工（claude / codex / agy）各佔一個 pane 實作、測試、互相傳訊；所有記憶是小型 markdown，領導失憶可一鍵恢復。設計文件見原始 repo 的 docs/。
 
 ## 前置需求
-- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。
+- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。只用子代理模式可以不裝（先設 `DK_STAFF="subagent"`，見「員工怎麼派」的「沒有 herdr 怎麼裝」）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。
 - git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的就夠）。`flock` 是軟依賴：缺了 `dk_env_set` 退化成無鎖寫入，不會崩。
 - 至少一個 AI CLI：`claude` / `codex` / `agy`。領導這一側用哪個由 `settings.env` 的 `DK_LEADER_KIND` 決定（預設 `claude`，`/dkbo-init` 會問）；其餘當員工與第二、第三意見。
 - 目標專案是 git repo，且工作樹乾淨。
@@ -191,11 +191,76 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 - 結案方式：在關卡①由你決定並凍結：`等人`（預設，現況）、`自動合併`、`自動合併並關 tab`，寫在 brief 標頭的 `結案方式：` 那一行，`dk-task-new <short> --gate1` 把它凍結成 `.task.env` 的 `DK_FINISH`（`wait`／`merge`／`merge-close`；沒有這一行的舊 brief 視為等人）。執行領導不得改 `DK_FINISH`；要中途改，由你自己編輯 `.task.env`。選了自動的任務，領導寫完報告後跑 `dk-task-close --auto`，**十個條件全部成立才合併**：① 結案方式是 merge 或 merge-close；② 不是 in-tree 任務（多 repo 任務逐 repo 判，差異見「產品資料夾與多倉」）；③ 每一波的審查都是全 ok；④ 有通過的整枝評議（或單波、修復波被波審查取代）；⑤ 沒有 `review-drift`（審查後沒有改動；只改了一般文件記 `review-docs`，不算）；⑥ 每一波測試都跑過、沒有紅過、沒有被跳過，process 也沒有 `main-sync tests failed`（接入紅過就算紅過，即使之後開了修復波；原因「接主分支後測試紅過」）；⑦ brief 的 AC 行沒有 `【未達成】`；⑧ 需要接主分支時，接上了而且接入後測試綠（`main-sync tests ok`）；衝突退回「接主分支有衝突」（exit 6，不回 3）、測試紅退回「接主分支後測試紅」、沒有 `DK_TEST_CMD` 退回「接主分支後沒有測試」，legacy 任務（沒有 `DK_BASE`）照舊不成立，測試期間主分支又動了也不成立；⑨ 合併預檢沒有衝突；⑩ 任務分支 HEAD 就是最後一次結波的 commit，或是順著它之後每一條 `main-sync <前> <主> <後>` 行（`<前>` 要接得上目前的 sha）走到的 `<後>`——本次接入的那一條也算，所以接入之後會再驗一次。③–⑦ 與 ⑩ 任一不成立就退回，**不接主分支**、不動任務分支。條件刻意從嚴、之後依實跑數據再放寬，所以選了自動合併之後，只有每一波一次就綠、沒有純文件波、結波後沒有手動 commit、接主分支後測試一次就綠的任務才會自動合併，其餘仍停在關卡③，這不是功能壞了。不成立的條件全部列出：stdout 印 `auto-declined: <原因>`、process 記同一行、report 第 2 行寫 `⚠ 未自動合併：<原因>`，退出碼 6（帶 `--auto` 不回 3，合併衝突也是 6）；什麼都不合併，人或領導不帶 `--auto` 重跑 `dk-task-close` 照常合併並拿掉那一行（例外：因「接主分支後測試紅」退回的，重跑只會得到 `main-sync blocked`、exit 7，要先開修復波）。自主裁定（`ruling: [自主]`）不擋合併，是事後複核。自動合併是一個 merge commit，要退回用 `git revert -m 1 <sha>` 一次退乾淨；`merge-close` 會在 stdout 印完後 `DK_TAB_CLOSE_DELAY` 秒（預設 5）關掉任務 tab。
 - 人多時的版面：領導在 tab 1 左欄，員工填右側 2×2（或 3×2）；第 5 位起自動開 `<short>-2` 等 tab，每 tab 6 位。
 
+## 員工怎麼派：多窗格或子代理
+每個任務二選一，流程、閘、紀錄都一樣：
+- `herdr`（多窗格，預設）：每位員工一個 herdr pane。
+- `subagent`（子代理）：領導用 Claude Code 的 Agent 工具開員工與審查員，任務本身不呼叫 herdr。
+
+### 怎麼設
+- 專案預設：`settings.env` 的 `DK_STAFF="herdr"` 或 `"subagent"`；沒有這個鍵就是 `herdr`，其他值報錯。
+- 單次指定：`dk-task-new <short> "<名稱>" --staff herdr|subagent`，或開任務時跟領導說。
+- 開任務時定下來（`.task.env` 的 `DK_TASK_STAFF`，process 記 `staff <值>`），**開了之後不能改**，之後改 `DK_STAFF` 也不影響它。要換就放棄重開。
+- `DK_STAFF` 不能放 `settings.local.env`，寫了會被略過並警告；某台機器要不一樣就每次帶 `--staff`。
+- 佇列（含 BOSS 派的）任務一律 `herdr`：預設是 `subagent` 時照開 herdr 並說明，明寫 `--staff subagent` 就擋下。
+
+| 你的情況 | 選 |
+|---|---|
+| 要 codex、agy 的第二意見，或角色用它們 | `herdr` |
+| 要放著讓它自己跑、用佇列或 BOSS、想看或插話每位員工 | `herdr` |
+| 沒有 herdr 的地方（雲端 session、桌面 App、一般終端機），只用 Claude，一次一個任務 | `subagent` |
+| 沒把握 | `herdr` |
+
+### 沒有 herdr 怎麼裝
+`install.sh` 看專案的 `settings.env`：`DK_STAFF="subagent"` 時沒有 herdr 也照裝，只提醒佇列、BOSS、雜務不能用；`DK_STAFF` 是 `herdr` 或沒設就停下。有 herdr 但版本太舊，兩種都停下。所以第一次安裝要先改設定：照「手動安裝」第 1 步複製好 `.dkbo/`（已拿掉 `settings.env`），在專案根目錄跑
+
+```bash
+sed 's/^DK_STAFF="herdr"/DK_STAFF="subagent"/' .dkbo/templates/seed/settings.seed.env > .dkbo/settings.env
+.dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
+```
+
+再到 Claude Code 執行 `/dkbo-init`，`DK_STAFF` 那一題維持 `subagent`。之後更新 dkbo 會保留 `settings.env`，不用再改。
+
+### 差在哪
+| | `herdr` | `subagent` |
+|---|---|---|
+| 可用的 AI | claude、codex、agy | 只有 claude |
+| 在哪裡跑 | herdr 的 pane 裡 | Claude Code 的 session 裡（`CLAUDECODE=1`） |
+| `/dkbo-run` 交棒 | 開任務 tab、換執行領導 | 只切 worktree，由同一個 session 接著跑 |
+| 派工 | `dk-spawn` 直接開好人 | `dk-spawn` 寫派工單、印卡片 → 領導用 Agent 工具開 → `dk-spawn --started <員工> <agentId>` |
+| 傳話 | `dk-msg` 直接送達 | `dk-msg` 只記錄，領導再用 SendMessage 送；員工互傳也由領導轉 |
+| 守望 | 有，自動推 `[BLOCKED]`、`[TIMEOUT]`、`[LIMIT]` | 沒有守望 |
+| 員工 guard | claude 員工自動掛 `dk-guard` | 不自動掛 |
+| 領導 `/clear` 之後 | 員工還在 | 舊的子代理接不回來，`dk-resume <任務>` 後要重派 |
+| S/M/L 三檔 | 照檔位給 model／effort | 一樣，另記實際值 `model-actual`；讀不到記 `unknown` |
+
+領導的逐步做法在 `skills/run/SKILL.md` 的「子代理模式」。
+
+### 子代理模式的限制
+- 沒有守望：員工卡住、逾時、撞額度都不會自動通知，也不會自動熔斷，領導或你要自己看 `dk-resume`。`DK_WAVE_TIMEOUT_MIN` 不起作用；`DK_REVIEW_TIMEOUT_MIN` 只剩 `dk-resume` 會在逾時的審查員旁標 `TIMEOUT?`。
+- 沒有窗格可看，也不能在窗格裡對員工插話；要說什麼都跟領導說。沒有任務 tab，所以 tab 標題與「自動合併並關 tab」的關 tab 都不適用（合併照做）。
+- 只支援 Claude：角色或審查名單是 codex、agy 就擋下、不會偷換。兩條出路：明寫 `--kind claude`（審查是 `--kinds claude`），或改用 `herdr` 開任務。`dk-brief-check` 在計畫階段就會先提醒。
+- `dk-guard` 不會自動掛上，危險指令只靠派工單的規則與 Claude Code 自己的權限。
+- 「`dk-*` 只准跑 `dk-msg`」「你是誰」（`--as`）「不開子代理」都只是派工單上的文字，擋不住不照做的子代理：他的 shell 跟領導長得一樣，腳本分不出來。仍會機械檢查的是結波的四道閘（含真實 diff 比對所有權）。
+- 佇列、BOSS、雜務（`dk-chore`）、實跑驗收（`dk-verify`）與 `dk-leader` 開第二位領導，仍然要 herdr。
+- 一個 session 同時只綁一個任務；要並跑就開另一個 Claude Code session。
+- `dk-task-new <short> --gate1 --auto` 停下等人時，會經 `dk-pending` 試著叫一次 herdr 發通知；沒有 herdr 就叫不到，不影響結果。
+- 舊版 Claude Code 的 Agent 工具沒有 `effort` 參數（版本門檻寫在 run 篇「子代理模式」第 2 條與[官方文件](https://code.claude.com/docs/en/sub-agents#choose-an-effort-level)）：員工的 effort 就不照檔位，以 `model-actual` 為準。
+- 環境變數會蓋掉檔位：`CLAUDE_CODE_EFFORT_LEVEL` 蓋 effort；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 蓋 model，改用 `CLAUDE_CODE_SUBAGENT_MODEL`，沒設就用領導的模型（[文件](https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model)）。這兩種 `dk-spawn` 會警告並記 `env-override`。組織或設定檔限制模型、effort 上限時也可能被換掉，這種不會警告，看 `model-actual`。
+- 同時能跑的子代理有上限：目前預設 64 個，記憶體 4 GB 以下是 32 個，舊版可能更少；用 `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` 調（[文件](https://code.claude.com/docs/en/sub-agents#concurrent-subagent-limit)）。
+
+### 子代理本身能做什麼（2026-12-27 查）
+| 問題 | 答案 | 來源 |
+|---|---|---|
+| 再開子代理 | 可以，預設最多三層。dkbo 的派工單寫明不准，但沒有機械擋；要真的關掉，設 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`。 | [文件](https://code.claude.com/docs/en/sub-agents#let-subagents-spawn-their-own-subagents) |
+| 做完能不能續傳 | 能。用 SendMessage 帶 agentId，他接著做，記得先前的對話。 | [文件](https://code.claude.com/docs/en/sub-agents#resume-subagents)、實測 |
+| 重啟或壓縮後怎麼接 | 用 `claude --resume` 接回同一個 session：能續傳（做到一半被中斷的子代理沒實測）。接回後若說沒有綁定任務，跑 `dk-resume <任務>`，先試 SendMessage，回 `No transcript found` 才重派。領導的對話壓縮：子代理的紀錄不受影響（壓縮後再續傳沒實測）。`/clear` 或開新 session：session id 換了，舊 agentId 回 `No transcript found`；先 `dk-resume <任務>`，再照它印的 `dk-spawn … --resume` 重派，新的人從 state 檔接著做（用全新 session 接手到合併實測過；互動模式的 `/clear` 沒實測）。紀錄預設保留 30 天。 | [續傳](https://code.claude.com/docs/en/sub-agents#resume-subagents)、[`/clear` 換 id](https://code.claude.com/docs/en/env-vars#variables)；接回、接不回、重派接手是實測 |
+| 權限詢問 | 沿用領導 session 的權限模式。背景子代理要問權限時，詢問會跳到領導的 session 並寫明是誰在問；選了「整個 session 都允許」就連領導一起生效。用 `claude -p` 跑又沒有人能答時，會問的動作直接被拒絕。這一題都照文件，dkbo 沒實測。 | [權限模式](https://code.claude.com/docs/en/sub-agents#permission-modes)、[背景子代理](https://code.claude.com/docs/en/sub-agents#run-subagents-in-foreground-or-background)、[`-p`](https://code.claude.com/docs/en/hooks#permissionrequest) |
+
 ## 每台主機自己的設定
 `settings.env` 進版控、每台機器共用。某一台要不一樣（自己的電腦、VPS、雲端 session）就放一份 `.dkbo/settings.local.env`，只寫要改的行；沒有這個檔行為完全不變。範本在 `templates/settings.local.env`，`install.sh` 會把它加進 `.gitignore`。
 
 - 能設的鍵：`DK_RC`、`DK_LAYOUT`、`DK_TAB1_SLOTS`、`DK_LEADER_KIND`、`DK_REVIEW_KINDS`、`DK_REVIEW_TIMEOUT_MIN`、`DK_WAVE_TIMEOUT_MIN`、`DK_CTX_WARN`、`DK_TEST_CMD`、`DK_SETUP_CMD`（含 `_<名>`），兩個描述這台 GitHub 能力的鍵，以及 `DK_PRIVATE_WORDS`。
-- 不能設的：審查人數與檔位、員工 guard、關卡①、`DK_REPOS` 等其餘的鍵。那是專案的規矩，寫了會被略過並警告一次。
+- 不能設的：審查人數與檔位、員工 guard、關卡①、`DK_STAFF`、`DK_REPOS` 等其餘的鍵。那是專案的規矩，寫了會被略過並警告一次。
 - `DK_GH`：`"auto"`（預設）照 `gh auth status` 判斷；`"api"` 是這台只有 `gh api` 能用（例如經過代理的雲端主機，`gh auth status` 會誤報沒登入），查 CI 照用、PR 指令與 `deliver` 直接拒絕；`"off"` 完全不用 `gh`，查 CI 改走 `curl`。
 - `DK_PUSH_MAIN="0"`：這台不能動遠端主分支，`dk-ship push`、`dk-ship pr-merge` 與 `dk-ship deliver` 一開始就 exit 2。
 - `DK_PRIVATE_WORDS`：交付前要擋下的私有字，只能寫在這個檔（見「PR 交付」）。
@@ -342,7 +407,8 @@ rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update 
 ## 疑難排解
 | 症狀 | 原因 / 處理 |
 |---|---|
-| `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試。 |
+| `dk: not running inside herdr` | 不是從 herdr 的 pane 執行。`herdr` 開啟終端後再試；子代理任務先跑 `dk-resume <任務>` 重新綁定，要開新的加 `--staff subagent`。 |
+| `這個 session 沒有綁定任務` | 子代理任務換了 session（`/clear` 或開新的）。跑 `dk-resume <任務>`，再照它印的重派員工。 |
 | 員工 pane 說找不到 `.dkbo/` | 安裝後沒 commit，worktree 看不到。commit 後重新 `dk-spawn`。 |
 | 員工卡住不動 | 卡在審批對話框。claude 員工會先等 `KIND_BLOCK_GRACE_SEC` 秒讓它自己解開（記 `block self-cleared`），超過才通知領導（任務員工與雜務員工都會），其他 kind 當場通知；領導重派並叫它改用不需審批的做法，或你切到該 pane 按同意，或檢查 `kinds/<kind>.sh` 的免審批旗標。 |
 | 重開機或 herdr 重啟後，員工停住不動、`dk-whoami` 認成 leader | herdr 還原的 pane 沒有 `DK_*` 環境變數，`dk-msg` 送不出、guard 沒掛。`dk-resume` 在「在線員工」段後面逐位印 `⚠ …沒有 DK_AGENT 環境變數` 與重派指令，照做即可。偵測靠 `.panes` 記的 pane id，還原後 id 變了就查不到、不會印。 |

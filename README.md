@@ -43,6 +43,19 @@
 
 **版面**：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
 
+## 員工怎麼派（二選一）
+
+| | 多窗格 `herdr`（預設） | 子代理 `subagent` |
+|---|---|---|
+| 員工在哪 | 每人一個 herdr pane，看得到、能插話 | Claude Code 的子代理，沒有窗格 |
+| 可用的 AI | claude、codex、agy | 只有 claude；其他的會擋下 |
+| 要 herdr 嗎 | 要 | 跑任務不用；佇列、BOSS、雜務仍要 |
+| 守望與 guard | 自動 | 沒有，卡住或逾時要自己看 |
+| 領導 `/clear` 之後 | 員工還在 | 員工要重派，從 state 檔接著做 |
+| 適合 | 要多家模型、放著跑、並跑多個任務 | 沒有 herdr 的地方、只用 Claude、一次一個任務 |
+
+專案預設寫在 `settings.env` 的 `DK_STAFF`，單次用 `dk-task-new … --staff herdr|subagent`。開任務時定下來，中途不能改；`DK_STAFF` 不能放 `settings.local.env`。兩種走同一套流程、閘與紀錄。限制與子代理的能力見 [.dkbo/README.md](.dkbo/README.md) 的「員工怎麼派」。
+
 ## 快速開始
 
 前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。
@@ -57,6 +70,13 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
   && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 .dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
 .dkbo/bin/dk-whoami   # 預期印出 leader
+```
+
+沒有 herdr、只用子代理模式（見「員工怎麼派」）：跳過上面第一行的 herdr 檢查，複製好 `.dkbo/` 之後先改設定，再跑 `install.sh`：
+
+```bash
+sed 's/^DK_STAFF="herdr"/DK_STAFF="subagent"/' .dkbo/templates/seed/settings.seed.env > .dkbo/settings.env
+.dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
 ```
 
 然後執行 `/dkbo-init`：它偵測已裝的 AI CLI、選領導 kind（`DK_LEADER_KIND`）與員工主模型、選第二三意見、寫 `settings.env`、佈線入口檔、預填 `PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突。細節、手動安裝與更新方式見 [.dkbo/README.md](.dkbo/README.md)。
@@ -140,7 +160,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 指令一覽
 
-全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
+全部在 `.dkbo/bin/`，封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
 
 | 指令 | 做什麼 |
 |---|---|
@@ -149,7 +169,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看 |
 | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` | 列出熔斷中的 kind 與恢復時間（本專案的，加上同一台機器其他專案登記的帳號層熔斷）；解除一個 kind 的熔斷；從其他來源確認額度耗盡時手動登記（沒給 `--until` 就猜現在＋5 小時） |
-| `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log |
+| `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log（子代理模式只記錄，由領導用 SendMessage 送） |
 | `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級 |
 | `dk-tier [N]` | 看 diff 判審查等級 small／medium／heavy（程式行數、危險類別）；`--raise heavy "<理由>"` 往上調 |
 | `dk-wave-close` | 四道閘後關 pane，並在 worktree 內 commit 這一波 |
@@ -179,7 +199,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   skills/             init、add-role、auto（自動佇列）、boss（BOSS 層）、verify（實跑驗收），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_STAFF、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
   settings.local.env  這台主機專用、不進版控的蓋寫（可省略；範本在 templates/）；DK_PRIVATE_WORDS 只能寫在這裡
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔
