@@ -12,6 +12,7 @@ tdir=$(dirname "$brief")
 fails=0; warns=0
 fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
 warn() { echo "WARN $1: $2"; warns=$((warns+1)); }
+sub=0; [ "$(dk_task_staff "$tdir")" != subagent ] || sub=1   # 子代理模式只能派 claude
 # dk_brief_* 的輸出把欄內的字面管線留成 \|：下面的 IFS='|' read 先把它換成哨兵再切，
 # 用到欄位內容時再換回來。少了這一步，「做什麼」欄寫個 a\|b 難度與審查欄就全部錯位一格。
 esc=$(printf '\034')
@@ -133,7 +134,9 @@ while IFS='|' read -r w _type m _what tier _done review; do
     kinds:\ ?*)
       read -ra ks <<< "${review#kinds:}"
       [ "${#ks[@]}" -ge 1 ] && [ "${#ks[@]}" -le 3 ] || fail "波次表 $w" "kinds 須 1 至 3 個"
-      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"; done;;
+      for k in "${ks[@]}"; do [ -f "$DK_ROOT/kinds/$k.sh" ] || fail "波次表 $w" "未知 kind $k"
+        [ "$sub" = 0 ] || [ "$k" = claude ] || fail "波次表 $w" "子代理模式只能用 claude 審查，審查欄寫了 $k：改成 kinds: claude"
+      done;;
     *) fail "波次表 $w" "審查欄須為 預設、skip: <理由> 或 kinds: <k1> [k2] [k3]，得到 '$(unesc "$review")'";;
   esac
 done <<< "$(printf '%s\n' "$waves" | sed "s/\\\\|/$esc/g")"
@@ -144,8 +147,18 @@ while IFS=$'\t' read -r nc w m; do
 done <<< "$(printf '%s\n' "$waves" | dk_brief_ncols 1 3)"
 for w in $(printf '%s\n' "$waves" | cut -d'|' -f1 | grep -E '^[0-9]+$' | sort -un); do
   [ -n "$(dk_brief_wave_review "$brief" "$w")" ] || fail "波次表 $w" "審查欄未填（預設 / skip: <理由> / kinds: …）"
+  if [ "$sub" = 1 ] && [ "$(dk_brief_wave_review "$brief" "$w")" = 預設 ]; then
+    for k in $DK_REVIEW_KINDS; do
+      [ "$k" != claude ] || continue
+      warn "波次表 $w" "子代理模式只能派 claude，預設審查名單（DK_REVIEW_KINDS）含 $k：派審查時要帶 --kinds claude"; break
+    done
+  fi
   devs=0
   for m in $(printf '%s\n' "$waves" | awk -v n="$w" "$DK__BRIEF_SPLIT"'c[1]==n{print c[3]}'); do
+    if [ "$sub" = 1 ] && r=$(dk_member_role "$m" 2>/dev/null); then
+      k=$(dk_fm "$DK_ROOT/roles/${r%% *}.md" kind)
+      [ -z "$k" ] || [ "$k" = claude ] || warn "波次表 $w $m" "子代理模式只能派 claude，角色 ${r%% *} 的 kind 是 $k：dk-spawn 時要帶 --kind claude"
+    fi
     [ "$(dk_member_group "$m" 2>/dev/null || true)" = dev ] && devs=$((devs+1))
   done
   dk_tabs_mode || [ "$devs" -le "$DK_TAB1_SLOTS" ] || warn "波次表 $w" "dev 成員 $devs 位超過 tab 1 的 $DK_TAB1_SLOTS 格，建議拆波"

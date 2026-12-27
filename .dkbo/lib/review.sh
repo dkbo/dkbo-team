@@ -31,6 +31,16 @@ dk_review_kinds() { # WANT CMD LABEL → 可用的 kind（≤3，濾掉本任務
   printf '%s' "$use"
 }
 
+dk_review_staff_check() { # KINDS — 子代理模式只派得了 claude：名單有別的就整批不派
+  local k
+  dk_staff_sub || return 0
+  dk_require_host subagent
+  for k in $1; do
+    [ "$k" = claude ] || echo "dk: 審查名單「$1」含 $k，整批不派；帶 --kinds claude 就派得出去" >&2
+    dk_staff_kind_check "$k" "審查名單"
+  done
+}
+
 dk_review_prev() { # LABEL → 最新一行 `<LABEL> spawned` 的名單（前導空白、原樣 token）；沒有就空
   # dk-wave-close 與 dk-task-new --gate1 都只讀最後一行，所以補派時新行要帶著這份舊名單（AC4）
   local p="${DK_TASK_DIR:-}/process.md"
@@ -63,7 +73,8 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
   # 切片須已產在 briefs/reviewer-<別名>.md。EFFORT 非空就照傳 dk-spawn --effort（檔位照實記）。
   # ROUND 非空（計畫審查第 2 輪起）就把該輪的報告路徑傳給 dk-spawn --report，首段提示才與切片一致
   local kinds="$1" tier="$3" cmd="$4" label="$5" effort="${6:-}" round="${7:-}"
-  local k al out rc rpt spawned="" failed=""
+  local k al out rc rpt spawned="" failed="" look="check herdr"
+  ! dk_staff_sub || look="看上面 dk-spawn 的訊息"
   # 用位置參數走訪別名：函式的 $@ 在上面五個值存進 local 之後就沒人要了，而 bash 3.2
   # 沒有好用的「取陣列第 n 個」寫法。
   # shellcheck disable=SC2086  # split aliases on purpose
@@ -81,7 +92,7 @@ dk_review_spawn() { # KINDS ALIASES TIER CMD LABEL [EFFORT] [ROUND] — ALIASES 
       echo "$cmd: could not spawn reviewer $al ($k)" >&2; failed="$failed $k"
     fi
   done
-  [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); check herdr, then retry $cmd or record: dk-process \"$label skipped: <理由>\""
+  [ -n "$spawned" ] || dk_die "no reviewer spawned (dk-spawn failed for:$failed); $look, then retry $cmd or record: dk-process \"$label skipped: <理由>\""
   spawned="$(dk_review_prev "$label")$spawned"   # 補派：新行＝舊名單＋這次派的（AC4）
   dk_process "$label spawned$spawned"
   echo "$label:$spawned"

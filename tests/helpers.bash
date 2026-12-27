@@ -9,7 +9,7 @@ setup_project() {
   # worktree 與 8 個分支；員工手動跑全綠，因為員工的 shell 沒 source 過 common.sh。
   # 逐一列舉會隨新變數再度過時，所以整片清 —— 回歸測試在 tests/unit/30_isolation.bats。
   local v
-  for v in ${!DK_@}; do unset "$v"; done
+  for v in ${!DK_@} CLAUDECODE CLAUDE_CONFIG_DIR ${!CLAUDE_CODE_@}; do unset "$v"; done   # 在 Claude Code 裡跑與在 CI 跑要一樣
   PROJECT="$(mktemp -d)"
   fixture_copy_dkbo "$REPO_ROOT" "$PROJECT/.dkbo"
   chmod +x "$PROJECT"/.dkbo/bin/* 2>/dev/null || true
@@ -17,7 +17,7 @@ setup_project() {
   # fixture 不能原樣繼承：gate c 會在假 worktree 裡跑一個不存在的指令，每條「閘全過」的
   # wave-close 測試都紅。要測 gate c 的測試自己往 settings.env append 一行蓋掉即可。
   # DK_PR_BASE 同理：本倉走 PR 交付，夾具一律當成沒有這回事；要測的自己 append 一行。
-  sed -i 's/^DK_TEST_CMD=.*/DK_TEST_CMD=""/; s/^DK_PR_BASE=.*/DK_PR_BASE=""/' "$PROJECT/.dkbo/settings.env"
+  sed -i 's/^DK_TEST_CMD=.*/DK_TEST_CMD=""/; s/^DK_PR_BASE=.*/DK_PR_BASE=""/; s/^DK_STAFF=.*/DK_STAFF="herdr"/' "$PROJECT/.dkbo/settings.env"
   git -C "$PROJECT" init -q
   git -C "$PROJECT" config user.name t; git -C "$PROJECT" config user.email t@t
   git -C "$PROJECT" commit -q --allow-empty -m init
@@ -164,7 +164,7 @@ fixture_task() { # $1=short $2=display —— setup_multirepo 跑過的話，照
   ( . "$DK_ROOT/lib/common.sh"
     dk_render "$DK_ROOT/templates/task.env" "SHORT=$1" "DISPLAY=$2" "BRANCH=dk/$1" \
       "WORKTREE=$WORKTREE_PATH" "WORKSPACE=wB" "TASK_TAB=" "ROOT_PANE=wB:p1" "LEADER_PANE=" \
-      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" ) > "$d/.task.env" || return 1
+      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" "STAFF=${FIXTURE_STAFF:-herdr}" ) > "$d/.task.env" || return 1
   fixture_env_check "$DK_ROOT/templates/task.env" "$d/.task.env" || return 1
   # .repos 在真實流程裡是 dk-leader --run 寫的；fixture 直接落一份，單 repo 模式也有（一列，
   # 名字固定 main），這樣每個讀 .repos 的呼叫端只有一條路。
