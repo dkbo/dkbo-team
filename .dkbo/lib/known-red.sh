@@ -199,9 +199,10 @@ dk_kr_at() { # SHA CMD LOG前綴 [任務WORKTREE] → 0＝有認得的紅（KR_R
   return "$rc"
 }
 # 任務 worktree 有、乾淨 worktree 沒有的被忽略檔（.env、手動裝的依賴）：測試可能只是因為少了它們才紅。
-# 只提醒不擋。KR_ENV＝記進 process.md 的那一句（沒少東西是空的），KR_ENV_LIST＝前 5 個，一行一個。
+# 只提醒不擋。KR_ENV＝記進 process.md 的那一句（沒少東西是空的），KR_ENV_LIST＝前 5 個，一行一個，
+# 只給畫面印：process.md 與 report.md 會進版控，檔名可能是不該公開的。
 dk_kr_env() { # 任務WORKTREE 乾淨WORKTREE
-  local p n=0 names=""
+  local p n=0
   if ! git -C "$1" ls-files -o -i --exclude-standard --directory -z > "$KR_TMP/ignored" 2>/dev/null; then
     KR_ENV="unknown: 查不出乾淨 worktree 少了哪些被忽略的檔"; return 0
   fi
@@ -210,9 +211,9 @@ dk_kr_env() { # 任務WORKTREE 乾淨WORKTREE
     if [ -e "$2/${p%/}" ] || [ -L "$2/${p%/}" ]; then continue; fi
     n=$((n + 1)); [ "$n" -le 5 ] || continue
     p="${p//[[:cntrl:]]/?}"
-    KR_ENV_LIST="${KR_ENV_LIST:+$KR_ENV_LIST$KR_NL}$p"; names="${names:+$names、}$p"
+    KR_ENV_LIST="${KR_ENV_LIST:+$KR_ENV_LIST$KR_NL}$p"
   done < "$KR_TMP/ignored"
-  [ "$n" = 0 ] || KR_ENV="missing $n: 乾淨 worktree 少了被忽略的 $names$([ "$n" -le 5 ] || echo " 等 $n 個")$([ -n "${DK_SETUP_CMD:-}" ] || echo "；DK_SETUP_CMD 是空的")"
+  [ "$n" = 0 ] || KR_ENV="missing $n: 乾淨 worktree 少了 $n 個被忽略的檔或資料夾$([ -n "${DK_SETUP_CMD:-}" ] || echo "；DK_SETUP_CMD 是空的")"
 }
 dk_kr__at() {
   local t

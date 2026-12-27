@@ -354,10 +354,11 @@ at_base() { git add tests; git commit -q -m base; W merge -q main; sed -i "s/^DK
   add; [[ "$output" != *⚠* ]]; refute_grep ' known-red env ' "$d/process.md"
   printf '.env\ndeps/\n*.tmp\n' >> .git/info/exclude; mkdir "$WORKTREE_PATH/deps"; touch "$WORKTREE_PATH/deps/m" "$WORKTREE_PATH/.env"
   add; has ⚠ "missing 2" "    .env" "    deps/" "DK_SETUP_CMD 是空的" 確認原因
-  grep -Eq '^[^ ]+ known-red env missing 2: .*\.env、deps/.*DK_SETUP_CMD 是空的' "$d/process.md"
-  printf '# r\n' > "$d/report.md"; dk-known-red report; grep -q '^- 登記時的環境：missing 2: .*deps/' "$d/report.md"
+  grep -Eq '^[^ ]+ known-red env missing 2: .*DK_SETUP_CMD 是空的' "$d/process.md"
+  refute_grep 'deps/' "$d/process.md"   # 檔名不進版控的紀錄
+  printf '# r\n' > "$d/report.md"; dk-known-red report; grep -q '^- 登記時的環境：missing 2: ' "$d/report.md"
   touch "$WORKTREE_PATH"/{1,2,3,4,5}.tmp; echo 'DK_SETUP_CMD="touch .env"' >> "$DK_ROOT/settings.env"
-  add; has "missing 6" "等 6 個"; [[ "$output" != *"    .env"* && "$output" != *是空的* ]]; [ "$(grep -c '^    ' <<< "$output")" -eq 5 ]
+  add; has "missing 6" "6 個"; [[ "$output" != *"    .env"* && "$output" != *是空的* ]]; [ "$(grep -c '^    ' <<< "$output")" -eq 5 ]
   fake git 'case "$*" in *"ls-files -o -i"*) exit 128;; esac; exec "$REAL" "$@"'
   PATH="$BATS_TEST_TMPDIR/fake:$PATH" run dk-known-red add; ok; has ⚠ 查不出; grep -q ' known-red env unknown: ' "$d/process.md"
   # 都補齊了就不警告；report 只看最後一次登記
