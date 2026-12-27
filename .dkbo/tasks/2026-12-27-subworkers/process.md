@@ -80,3 +80,11 @@
 2026-12-27T04:42 ruling: AC13 由領導以真的子代理在暫存專案跑到合併（計畫審查 1、dev 1、qa 1、審查 1），過 — 步驟表見 report — 無
 2026-12-27T04:42 minor 2: SUBAGENTS.md 清對話節「已交件」判準認不出剛指派還沒動手的人，應改成最後一次指派之後有 [DONE]/[FIXED]
 2026-12-27T04:42 minor 2: SUBAGENTS.md 沒有守望一條「等於停住」說重了
+2026-12-27T05:46 wave-close 2 tests ok (整套 2048 條，新紅 0，起點既有紅 8；第 1 份後段拆 4 份續跑) 3 agents closed
+2026-12-27T05:46 commit 21d8b1b wave 2
+2026-12-27T05:46 tier task heavy: 碰到危險類別
+2026-12-27T05:46 spawn subworkers-reviewer-a (claude L) isolated override-effort high
+2026-12-27T05:46 model task subworkers-reviewer-a review claude L opus/high
+2026-12-27T05:46 spawn subworkers-reviewer-b (claude L) isolated override-effort high
+2026-12-27T05:46 model task subworkers-reviewer-b review claude L opus/high
+2026-12-27T05:46 review task spawned subworkers-reviewer-a(claude) subworkers-reviewer-b(claude)

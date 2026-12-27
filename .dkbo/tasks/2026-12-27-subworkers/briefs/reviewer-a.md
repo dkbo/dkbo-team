@@ -1,10 +1,10 @@
-# 員工可選子代理 — 波 2 審查（reviewer 切片）
+# 員工可選子代理 — 波 整枝評議 審查（reviewer 切片）
 你是本波的 reviewer：只讀、不改碼、不跑會寫入的指令。意見只給領導（`dk-msg leader`），不直接對 dev 說。
 
 ## 要讀的
-1. 差異包 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/waves/2.diff（commit 清單、stat、-U10 diff；含未 commit 的工作樹）
+1. 差異包 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/waves/task.diff（commit 清單、stat、-U10 diff；含未 commit 的工作樹）
 2. 完整 brief /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/brief.md（驗收標準、共用契約、所有權）
-3. 本波成員：backend-docs(M) qa(M)
+3. 本波成員：backend-task(L) backend-dispatch(L) backend-docs(M) qa(M)
 
 ## 全域約束（全文，逐條當硬要求檢查）
 - 多窗格模式的行為、輸出、紀錄格式不變：既有 bats 一個字都不改就要全過；真的非改不可就 ESCALATE。既有測試有文件行數上限（run 篇 60 行、plan 篇 25 行、LEADER 30 行），放不下的細節寫進新檔 `.dkbo/SUBAGENTS.md`、篇裡只指路。
@@ -15,9 +15,20 @@
 - 測試一律用 `tests/helpers.bash` 的暫存專案，不碰真的 repo、herdr、claude。
 - 子代理能力的敘述只准照「查證結果」一節寫，不照記憶。
 
-
+## 你的分工：照驗收標準逐條核對
+這一波有兩位 reviewer 分開看。你逐條對 brief 的驗收標準與共用契約：每一條找到實作它的那幾行與測到它的測試，找不到就是 ❌。漏洞與異常情況由另一位專看，你順手看到照樣寫。
 ## 本任務累積的 Minor
-（逐波審查不 triage 累積的 Minor；整枝評議才做）
+- minor 1: dk-resume 沒登記的成員 stderr 漏 No such file
+- minor 1: 子代理模式沒派成時訊息仍叫人 check herdr（review.sh、dk-brief-review）
+- minor 1: hooks/dk-session 在 herdr 內 /clear 或對話太長仍呼叫 herdr
+- minor 1: 員工忘了 --as 寄給別的員工會被當成領導送的
+- minor 1: 員工忘了 --as 跑 --ack 會記成領導的 ACK
+- minor 1: dev 送 [FIXED] 時 state 還是 working 沒提示，漏記 dev-done
+- minor 1: dk-leader --run 安裝中再跑一次會誤報上次中斷並教人刪 worktree
+- minor 1: dk-leader 先寫 DK_WORKTREE 後寫 DK_BASE，斷在中間會誤判已交棒
+- minor 1: 沒登記的審查員不擋結波，上一波同名審查員可能蓋掉下一波報告（寫進限制）
+- minor 2: SUBAGENTS.md 清對話節「已交件」判準認不出剛指派還沒動手的人，應改成最後一次指派之後有 [DONE]/[FIXED]
+- minor 2: SUBAGENTS.md 沒有守望一條「等於停住」說重了
 
 上面每一條是先前各波放掉的風格／可讀性意見。逐條判：哪些**必須**在 merge 前修掉、
 哪些可以留著。判定寫進報告的 `## Minor` 段開頭，一條一行。
@@ -31,4 +42,4 @@
 （風格、可讀性；每條附 file:line）
 
 ## 完成
-state 檔 `status: done`，然後 `dk-msg leader "[DONE] review 波 2: Important N 條，見 report"`。
+state 檔 `status: done`，然後 `dk-msg leader "[DONE] review 波 整枝評議: Important N 條，見 report"`。
