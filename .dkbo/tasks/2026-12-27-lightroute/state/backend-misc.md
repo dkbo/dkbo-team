@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: AC12–AC17 完成，等領導續傳訊再核對一次文件的指令名與旗標
+current: AC12–AC17 完成，文件已對照 light、subs 的實作核對過
 touched:
   - .dkbo/CLOUD.md
   - .dkbo/PROJECT.md
@@ -30,4 +30,4 @@ touched:
   - tests/unit/54_shard.bats
 todo: []
 report: state/backend-misc.report.md
-notes: 小檔測試數 +73 是交件當下的數，light／subs 再加測試要重數
+notes: 小檔測試數重數仍是 +73；CLOUD 交代範本多一句「找不到 dkbo-worker 就停下來說」待領導確認

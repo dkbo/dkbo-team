@@ -31,6 +31,10 @@ shellcheck -x tests/run.sh .dkbo/bin/dk-task-close .dkbo/lib/brief.sh   零警�
 - `--parallel` 另在暫存副本用真的 bats-core 跑 4 檔 49 條（含一條故意紅）：exit 1、編號連續、清單正確。沒有用它跑過真的整套。
 ## 疑慮
 - gawk 沒實測：容器沒裝，那條 skip。macOS 內建 awk 也沒實測，用同源的 original-awk 代替。
-- `37_shellcheck` 我跑的時候 shellcheck 還沒裝（skip）；裝好後只掃了我改的三支，沒重跑整檔。
-- `CLOUD.md` 寫的是 Agent 工具與 `SendMessage` 在雲端未驗證（照 process 13:55 的 ruling）。領導之後若實測到，要更新那一行。
-- 小檔的測試數 +73 是寫的當下數的；light、subs 之後若再加測試要重數。
+- 雲端「先提交再開新 session」還不夠：定義檔在 `.gitignore`，要靠 setup script 在 session 啟動前跑 `install.sh`。`CLOUD.md` 照這樣寫；交代範本也多一句「找不到 dkbo-worker 就停下來說」，這會讓執行 session 多一個停下的時機，請領導確認。
+
+## 第二輪（light、subs 交件後核對）
+- 指令名、旗標、檔名對照實作都相符。補了四個行為細節：不是 claude 的 kind 預設用 S 檔、`--files` 太寬也擋、腳本自己乾淨接主分支的 commit 不用重審、超時提醒平常不含 `dk-process`。
+- `CLOUD.md` 換成實測結果（內容照領導給的，我沒有自己重測）；升級說明加「重跑 install.sh 後開新 session」。
+- 測試數重數：仍是 +73，八檔的數字都沒變。
+- 測試（`LC_ALL=C.UTF-8`，逐檔 `tests/run.sh tests/unit/<檔>.bats`）全綠：25_docs_lightroute 6、25_docs_cloudchief 11、25_docs_subworker 21、25_docs_lanes 12（1 條 skip）、25_docs_policy 28、37_shellcheck 8（沒有 skip）、04_docs 10、42_changelog_release 24。

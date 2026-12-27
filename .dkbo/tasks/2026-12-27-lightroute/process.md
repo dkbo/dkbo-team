@@ -54,3 +54,6 @@
 2026-12-27T15:06 ruling: 15:06 那兩行審查員 opus/high 是領導探用法時誤派的登記（沒帶 --effort），人沒有起；照交代「一律 opus/low」，兩位實際用 opus/low 起，分工 a 核對驗收、b 找漏洞照用；misc 改完文件後重打差異包才起人
 2026-12-27T15:06 model 1 lightroute-reviewer-a review claude L opus/low
 2026-12-27T15:06 model 1 lightroute-reviewer-b review claude L opus/low
+2026-12-27T15:10 ruling: CLOUD.md 範本保留「Agent 工具找不到 dkbo-worker 就停下來說」；比默默改用沒有 dk-guard 的子代理保守
+2026-12-27T15:10 agent-id lightroute-reviewer-a 7a0f0017-64b1-4f2a-85e2-ef028ef49004
+2026-12-27T15:10 agent-id lightroute-reviewer-b af769ede-02e9-4ee6-839f-635d1b200cde
