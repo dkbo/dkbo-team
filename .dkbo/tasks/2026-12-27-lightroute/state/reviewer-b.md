@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: 審查完成，Important 3 條、Minor 4 條
+current: 第 2 輪複看完成，Important 0 條、Minor 2 條
 touched: []
-report: state/reviewer-b.report.md
-notes: Important 都在拋棄式專案重現過；沒改任何程式
+report: state/reviewer-b.r2.report.md
+notes: 上一輪 3 條 Important、4 條 Minor 都修好；沒改任何程式

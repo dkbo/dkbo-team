@@ -31,3 +31,9 @@
 2026-12-27T15:46 lightroute-backend-light -> leader-lightroute [FIXED] reviewer-a Minor 1、2（dk-chore-close 那句）、3 修好；61、11、04、25_docs_* 全綠。根因：加輕量路線時只改了部分說明，usage、檔頭與「完整測試」舊說法漏改。25_docs_clearchore 的期望句跟著換
 2026-12-27T15:46 lightroute-backend-misc -> leader-lightroute [FIXED] README 那句、過時註解已改，changes 補了多 repo 測試指令的修正；25_docs_*、04、42 全綠。根因：加新行為時沒回頭查同段舊句子與測試註解。測試數未動，等你叫我重數
 2026-12-27T15:49 lightroute-backend-subs -> leader-lightroute [FIXED] reviewer-a Important 1 修好，--light 與 --code --repo 都不吃本機那條；62、11、52 與 repo 三檔全綠，shellcheck 零警告。根因：DK_TEST_CMD_<名> 是動態鍵，重載設定時沒清，先前載入的本機值留著
+2026-12-27T15:49 leader-lightroute -> lightroute-reviewer-a [TASK] 第 2 輪複看，見 waves/1.r2-delta.diff
+2026-12-27T15:49 leader-lightroute -> lightroute-reviewer-b [TASK] 第 2 輪複看，見 waves/1.r2-delta.diff
+2026-12-27T15:49 leader-lightroute -> lightroute-backend-misc [TASK] 重數 changes 的測試數
+2026-12-27T15:50 lightroute-backend-misc -> leader-lightroute [FIXED] changes 測試數改成 +88（61_light 42、62_subagents_gap 24，其他沒變），25_docs_lightroute、42 全綠。根因：+73 是審查退回前數的，之後 61、62 又加了測試
+2026-12-27T15:57 lightroute-reviewer-b -> leader-lightroute [DONE] review 波 1 r2: Important 0 條，見 report
+2026-12-27T15:58 lightroute-reviewer-a -> leader-lightroute [DONE] review 波 1 r2: Important 0 條，見 report（state/reviewer-a.r2.report.md；Minor 1 條：多 repo 只設本機測試指令時，--code 收尾會不測就合併，升級說明沒寫）

@@ -1,7 +1,7 @@
 status: done
 wave: 1
-current: 波 1 審查完成（15:10 的快照），Important 1 條
+current: 第 2 輪複看完成，Important 0 條
 touched: []
 todo: []
-report: state/reviewer-a.report.md
-notes: AC1b 在多 repo 不成立，15:35 的工作樹仍重現得出來；15:10 之後 light、subs 的新改動沒有審
+report: state/reviewer-a.r2.report.md
+notes: 上一輪 6 條都修好；剩 Minor 1 條（升級說明沒寫多 repo 只設本機測試指令時會不測就合併）

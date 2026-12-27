@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: reviewer-a 退回的 Minor 2（README）、Minor 4 已修，changes 已補一條
+current: 測試數重數為 +88，changes 已更新
 touched:
   - .dkbo/CLOUD.md
   - .dkbo/PROJECT.md
@@ -30,4 +30,4 @@ touched:
   - tests/unit/54_shard.bats
 todo: []
 report: state/backend-misc.report.md
-notes: 小檔測試數 +73 要等 subs 交件後重數；CLOUD 交代範本多一句「找不到 dkbo-worker 就停下來說」待領導確認
+notes: 之後再加測試就要再重數 changes 的測試數

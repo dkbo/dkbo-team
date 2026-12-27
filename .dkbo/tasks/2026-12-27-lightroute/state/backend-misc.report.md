@@ -45,3 +45,9 @@ shellcheck -x tests/run.sh .dkbo/bin/dk-task-close .dkbo/lib/brief.sh   零警�
 - `changes/` 多一條 `fix(chore)`：多 repo 收尾只認 `settings.env` 的 `DK_TEST_CMD_<名>`。看過 `lib/common.sh` 的修法，說法一致；那個修正我沒有自己測。
 - 測試數照指示沒改（仍寫 +73），等領導叫我重數。
 - 測試：25_docs_* 16 檔、04_docs、42_changelog_release 全綠。這輪沒改腳本；我先前改的三支重跑 `shellcheck -x` 零警告。
+
+## 第四輪（重數測試）
+- `changes/` 測試數 +73 → +88：61_light 32 → 42、62_subagents_gap 19 → 24，其他檔沒變。拿起點 d918d56 逐檔比 `@test` 條數。
+- 根因：審查退回後 light、subs 又加了測試，+73 是在那之前數的。
+- `CLOUD.md` 範本那句停下條件，領導已裁定保留。
+- 測試：25_docs_lightroute 6/6、42_changelog_release 24/24。
