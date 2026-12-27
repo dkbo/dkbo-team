@@ -21,6 +21,7 @@ S
   chmod +x tests/t.sh; git add tests; git commit -q -m tests
   echo 'DK_TEST_CMD="bash tests/t.sh"' >> "$DK_ROOT/settings.env"
   task
+  private_tmp   # no_leftover 掃 $TMPDIR：不私有的話，同機另一個正在跑的測試會讓它看到別人的暫存目錄
 }
 teardown() { teardown_project; }
 

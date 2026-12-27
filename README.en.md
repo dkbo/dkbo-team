@@ -237,13 +237,14 @@ example/              minimal Node project used by the e2e RUNBOOK
 
 ```bash
 tests/run.sh                          # full unit suite; clones bats-core into tests/lib on first run; uses the fake herdr in tests/stub
+tests/run.sh --jobs "$(nproc)"        # full suite, several test files at once (much faster); prints a summary and fails if even one test is missing
 tests/run.sh --changed origin/beta    # trimmed: quick checks plus tests related to your changes (uncommitted and untracked included)
 tests/integration/herdr-real.sh       # verifies the JSON shapes the stub assumes against a real herdr 0.9.0; zero tokens
 tests/smoke/kind-smoke.sh             # verifies each kind's flags and prompt behaviour against real AI CLIs
 shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh   # target: zero warnings
 ```
 
-This repo's `DK_TEST_CMD` is `tests/run.sh --changed origin/beta`: closing a wave or a task locally runs only the trimmed set, and CI runs the full suite on the way to a release. The trade-off is that a local green only covers tests related to your changes, so a miss shows up late; run `tests/run.sh` for the full suite locally.
+This repo's `DK_TEST_CMD` is `tests/run.sh --changed origin/beta`: closing a wave or a task locally runs only the trimmed set, and CI runs the full suite (on every PR, including those into `beta`, and on the way to a release). The trade-off is that a local green only covers tests related to your changes, so a miss shows up at the PR; run `tests/run.sh --jobs "$(nproc)"` for the full suite locally. CI splits it into 8 shards balanced by the seconds in `tests/durations.tsv`; refresh them with `tests/run.sh --jobs "$(nproc)" --record` and commit (files not in the table are estimated from their test count, never skipped).
 
 `tests/e2e/RUNBOOK.md` walks a full task by hand with `example/` as the target project. Every script change starts with a failing bats test.
 

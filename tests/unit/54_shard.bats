@@ -2,7 +2,7 @@ load ../helpers
 # tests/run.sh --shard：漏掉一個檔，CI 會綠著少測。
 @test "--shard：N 份合起來剛好是 tests/unit 的每一檔，不重不漏" {
   local n i
-  for n in 1 3 4; do
+  for n in 1 3 4 8; do
     diff <(cd "$REPO_ROOT" && printf '%s\n' tests/unit/*.bats | LC_ALL=C sort) \
          <(for ((i = 1; i <= n; i++)); do "$REPO_ROOT/tests/run.sh" --shard "$i/$n" --list; done | LC_ALL=C sort)
   done
@@ -41,8 +41,9 @@ ci_step() { ci_job | grep -vE '^ *#' | awk -v h="      - $1" '/^      - / { on =
   # beta 不跑整套：手動執行那一項排除它，其他項都沒提到它
   grep -qxF "          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta'))" <<< "$s"
   [ "$(grep -c beta <<< "$s")" = 1 ]
-  # 到 master 的 PR 不給 BASE，才會是整套
-  grep -qF "BASE: \"\${{ github.base_ref != 'master' && github.event.pull_request.base.sha || '' }}\"" <<< "$s"
+  # PR（含到 beta 的）一律整套：不帶 --changed、不看 base；分片與並行照寫
+  grep -qF 'tests/run.sh --jobs "$(nproc)" --shard "$SHARD" | awk ' <<< "$s"
+  [ "$(grep -cE -- '--changed|BASE|base_ref|base\.sha' <<< "$s")" = 0 ]
 }
 @test "ci.yml：只有 ci-dedupe 成功且明確輸出 skip 才跳過整套；那一步壞掉不會紅，也不會拖住" {
   local s
@@ -58,10 +59,10 @@ ci_step() { ci_job | grep -vE '^ *#' | awk -v h="      - $1" '/^      - / { on =
   grep -qxF '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}' <<< "$s"
   [ "$(grep -c '\${{' <<< "$s")" = 3 ]
 }
-@test "ci.yml：整套記號只在整套那一步成功時才有，精簡版不算" {
+@test "ci.yml：整套記號只在整套那一步成功時才有" {
   local s
   s=$(ci_step 'name: 整套 bats 跑完且全綠'); [ -n "$s" ]
-  grep -qxF "        if: steps.bats.outcome == 'success' && (github.event_name != 'pull_request' || github.base_ref == 'master')" <<< "$s"
+  grep -qxF "        if: steps.bats.outcome == 'success'" <<< "$s"
   [ "$(grep -c 'continue-on-error' <<< "$s$(ci_step 'id: bats')")" = 0 ]   # 有的話，紅了也會往下走
   # 記號排在整套後面
   [ "$(ci_job | grep -E '^      - (id: bats|name: 整套)' | head -1)" = '      - id: bats' ]
@@ -127,6 +128,23 @@ rc_commit() { git -C "$R" add -A; git -C "$R" -c user.name=t -c user.email=t@t c
   changed_repo
   echo '# x' >> "$R/tests/helpers.bash"; rc_commit helpers
   diff <("$R/tests/run.sh" --changed "$BASE" --list) <(cd "$R" && printf '%s\n' tests/unit/*.bats)
+}
+@test "--changed：拆檔整組跑——只有一半提到、只在共用的 .bash 提到、或改到其中一檔，兩半都選" {
+  changed_repo
+  local f
+  echo x > "$R/.dkbo/bin/dk-zzz"; printf '# dk-zzz\n' >> "$R/tests/unit/09_watch.bash"; rc_commit seed; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/bin/dk-zzz"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 09_watch 09_watch_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+  refute_grep 'bash$' "$BATS_TEST_TMPDIR/l"
+  git -C "$R" checkout -q -- .
+  echo x > "$R/.dkbo/bin/dk-qqq"; printf '# dk-qqq\n' >> "$R/tests/unit/12_task_close_b.bats"; rc_commit half; BASE=$(git -C "$R" rev-parse HEAD)
+  echo y > "$R/.dkbo/bin/dk-qqq"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 12_task_close 12_task_close_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
+  git -C "$R" checkout -q -- .; echo '# x' >> "$R/tests/unit/45_ship.bash"
+  "$R/tests/run.sh" --changed "$BASE" --list > "$BATS_TEST_TMPDIR/l"
+  for f in 45_ship 45_ship_b; do grep -qx "tests/unit/$f.bats" "$BATS_TEST_TMPDIR/l"; done
 }
 @test "--changed：base 不是 commit 就 exit 2，不會退回跑整套" {
   local a
