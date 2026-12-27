@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: AC9–AC11 完成；shellcheck 零警告
+current: reviewer-b Minor 1 的空窗已關掉
 touched:
   - .dkbo/bin/dk-review
   - .dkbo/bin/dk-brief-review
