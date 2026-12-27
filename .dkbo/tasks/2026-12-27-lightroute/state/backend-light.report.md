@@ -107,3 +107,21 @@ $ bats tests/unit/61_light.bats
 1..41（ok 41、not ok 0，exit 0）
 ```
 shellcheck 對 4 支 bin 與 `lib/light.sh` 零警告；其他測試檔這次沒重跑。子代理走完整條那條測試補了「交件後留下停下標記」，照真實順序走。
+
+## 返工：波 1 審查（reviewer-a）Minor 1、2（dk-chore-close 那句）、3
+- 根因：加 `--stopped` 與輕量路線時只改了檔頭第一行與 brain 篇一處，usage 字串、檔頭說明與舊的「完整測試」說法沒有一起改。
+- `dk-chore-close`：usage 補 `[--stopped]`；檔頭改成「雜務不自動合併危險改動（一般雜務沒有審查，輕量的只有一位審）」；同檔另一處註解的「完整測試」也改成 `DK_TEST_CMD`。
+- brain 篇兩處「完整測試才合併」與一處「完整測試可能很久」改成說 `DK_TEST_CMD` 那條測試指令，仍是 40 行。
+- `25_docs_clearchore.bats` 釘著舊句子，期望值換成新句子（沒有放寬）；它因此列進 touched。
+### 紅
+```
+$ bats -f 'usage 列得出|brain 篇講何時' tests/unit/61_light.bats tests/unit/25_docs_clearchore.bats     （改文字之前）
+not ok 1 usage 列得出 --stopped …  # 輸出缺「[--stopped]」
+not ok 2 clearchore AC7: brain 篇講何時用雜務 …  # 缺 會先跑 `DK_TEST_CMD` 那條測試指令，綠了才合併
+```
+### 綠
+```
+$ bats 61_light 11_chore 04_docs 25_docs_*（19 檔同時跑）
+61：42／42　11：103／103　04：10／10　25_docs 16 檔：全綠，0 紅
+```
+shellcheck `dk-chore-close` 零警告。`.dkbo/README.md:263` 那句不是我的檔，沒有動。

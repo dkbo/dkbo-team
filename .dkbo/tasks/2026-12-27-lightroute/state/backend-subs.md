@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: reviewer-b Minor 1 的空窗已關掉
+current: reviewer-a Important 1 修好（dk_settings --project-tests 先清動態鍵）
 touched:
   - .dkbo/bin/dk-review
   - .dkbo/bin/dk-brief-review

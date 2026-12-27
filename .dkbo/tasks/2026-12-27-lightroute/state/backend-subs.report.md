@@ -29,6 +29,9 @@ not ok 28 lightroute AC9: --model／--effort 傳到派工，model 行是指定�
 第四輪（reviewer-b Minor 1）：先加兩條測試再改，`tests/run.sh tests/unit/62_subagents_gap.bats`
 紅：not ok 12「還沒交件時領導又傳話…」、not ok 13「重派的那位還沒交件時領導又傳話…」，都是 said_stop 失敗（沒叫人先停）
 綠：`tests/run.sh tests/unit/62_subagents_gap.bats tests/unit/25_docs_subworker.bats` → 1..42，42 條 ok；`shellcheck -f gcc .dkbo/lib/workers.sh .dkbo/bin/dk-spawn` 零輸出。其他測試檔這輪沒重跑
+第五輪（reviewer-a Important 1）：62 先加三條多 repo 測試再改
+紅：not ok 22（--light 照樣派出）、not ok 23（--code --repo 收尾跑了本機那條，證實舊洞也在）、not ok 24（舊的 DK_TEST_CMD_* 沒清）
+綠：`tests/run.sh tests/unit/<檔>` 逐檔跑：62 24 條、11_chore 103、52_settings_local 6、33_repos 25、49_multirepo_close 33、25_docs_wsrepo 19，全 ok；`shellcheck -f gcc .dkbo/bin/* .dkbo/lib/*.sh` 零輸出
 ## 自我審查
 - 官方文件寫明 `background_tasks`、`session_crons` 是整個 session 的，不是那位子代理的。所以只忽略 type 是 `subagent` 的，其他任何一項都不留標記。代價：領導自己開著背景指令時，會照舊被要求先停人。
 - 「已交件」比 AC 字面多要求一件：領導最後一次傳話（含 DECISION、ANSWER）之後他回過 `[DONE]`／`[FIXED]`。只看 `.redispatch` 快照會漏掉 `[DECISION]`。
@@ -37,8 +40,11 @@ not ok 28 lightroute AC9: --model／--effort 傳到派工，model 行是指定�
 - AC9 驗的是「實際會派的名單」：已熔斷而跳過的 kind 不驗。
 - `25_docs_subworker.bats` 有一條期望字串跟著 misc 改過的 CLOUD.md 換：「可以不裝 herdr」→「不用裝 herdr」，意思沒變。
 - reviewer-b Minor 1 根因：`dk_worker_ended` 只看「最後一次傳話之後有沒有 [DONE]」，沒看傳話當下他是不是還有一件沒交，於是把第一件的 [DONE] 算成第二件的。「標記要比傳話新」關不掉：他是傳話之後才停下，標記本來就比較新。改成這一任期間只要在他還沒交件時傳過話，就一直當還在跑，重派才重算；`dk-spawn` 派人時把 messages.log 當下的行數記在 `.blocked/<agent>.since`，前一位的來往不算。代價：員工中途問過問題、領導回答過的，之後會多叫人停一次。
+- reviewer-a Important 1 根因：`dk_settings` 只重設列得出名字的鍵，`DK_TEST_CMD_<名>` 是動態鍵不在內。同一支腳本先跑過一次不帶旗標的，本機那條就已載入並 export；之後 `--project-tests` 只是不再讀，舊值還在。改成帶 `--project-tests` 時先 unset 所有 `DK_TEST_CMD_*` 再載，不帶旗標的行為沒變。
+- `DK_SETUP_CMD_*` 沒動：既有程式與註解的 `--project-tests` 只排除測試指令，依賴鉤子本來就准用本機那條（單 repo 的 `DK_SETUP_CMD` 也一樣），所以不是同一個問題。
 ## 疑慮
 - shellcheck 後來裝上，已驗到零警告（見「測試」第三輪）。新 hook 不在 CI 的 shellcheck 清單裡，CI 只會經由 62 掃到它。
 - AC11 的 Agent 工具實測由領導做完（2026-12-27，2.1.358），結果照領導給的寫進 SUBAGENTS.md。沒實測到的只剩「自己開著背景指令就停下」。
 - 改過定義檔，要開新 session 才確定載入。
 - 輕量雜務的 `dk_light_stopped`（lib/light.sh，不是我的檔）自己判交件，沒有用 `dk_worker_ended`；同一種空窗在那邊有沒有，我沒驗。
+- 沿伸：合併前跑的依賴鉤子可以來自 `settings.local.env`（單、多 repo 都是，原本就這樣）。要不要也只認專案那份是規則問題，我沒改。

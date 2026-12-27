@@ -38,3 +38,10 @@ shellcheck -x tests/run.sh .dkbo/bin/dk-task-close .dkbo/lib/brief.sh   零警�
 - `CLOUD.md` 換成實測結果（內容照領導給的，我沒有自己重測）；升級說明加「重跑 install.sh 後開新 session」。
 - 測試數重數：仍是 +73，八檔的數字都沒變。
 - 測試（`LC_ALL=C.UTF-8`，逐檔 `tests/run.sh tests/unit/<檔>.bats`）全綠：25_docs_lightroute 6、25_docs_cloudchief 11、25_docs_subworker 21、25_docs_lanes 12（1 條 skip）、25_docs_policy 28、37_shellcheck 8（沒有 skip）、04_docs 10、42_changelog_release 24。
+
+## 第三輪（reviewer-a 退回）
+- Minor 2（README 那句）：「雜務沒有審查」改成「雜務不自動合併」，並註明輕量雜務碰到 `DK_RISK_PATHS` 時帶 `--allow-risk` 也不放行。根因：加輕量路線時只改了該段開頭，沒回頭查同段的舊句子。
+- Minor 4：過時註解改掉。根因：第二輪更新 `CLOUD.md` 時沒一起改測試註解；斷言本身沒變。
+- `changes/` 多一條 `fix(chore)`：多 repo 收尾只認 `settings.env` 的 `DK_TEST_CMD_<名>`。看過 `lib/common.sh` 的修法，說法一致；那個修正我沒有自己測。
+- 測試數照指示沒改（仍寫 +73），等領導叫我重數。
+- 測試：25_docs_* 16 檔、04_docs、42_changelog_release 全綠。這輪沒改腳本；我先前改的三支重跑 `shellcheck -x` 零警告。

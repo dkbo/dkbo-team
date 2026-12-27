@@ -1,6 +1,6 @@
 status: done
 wave: 1
-current: AC12–AC17 完成，文件已對照 light、subs 的實作核對過
+current: reviewer-a 退回的 Minor 2（README）、Minor 4 已修，changes 已補一條
 touched:
   - .dkbo/CLOUD.md
   - .dkbo/PROJECT.md
@@ -30,4 +30,4 @@ touched:
   - tests/unit/54_shard.bats
 todo: []
 report: state/backend-misc.report.md
-notes: 小檔測試數重數仍是 +73；CLOUD 交代範本多一句「找不到 dkbo-worker 就停下來說」待領導確認
+notes: 小檔測試數 +73 要等 subs 交件後重數；CLOUD 交代範本多一句「找不到 dkbo-worker 就停下來說」待領導確認
