@@ -5,13 +5,13 @@
 
 ## 怎麼讀（依序）
 1. 讀最下面的 diff：第 1 輪你讀的那一份 brief → 現在的 brief。
-2. 到現在的 brief /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/brief.md 讀改過的段落，以及**引用到**改過內容的段落（驗收標準、檔案所有權、
+2. 到現在的 brief .dkbo/tasks/2026-12-27-subworkers/brief.md 讀改過的段落，以及**引用到**改過內容的段落（驗收標準、檔案所有權、
    共用契約、波次表常互相引用）：改了一處，別處有沒有跟著對不上？
-   要對照人的原話時看需求原文 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/request.md。
+   要對照人的原話時看需求原文 .dkbo/tasks/2026-12-27-subworkers/request.md。
 3. 讀第 1 輪的報告，**逐條核對**每一條必改有沒有真的解決。沒解決的、修法引出新問題的，
    都寫進下面前四段裡對應的那一段，並算進必改：
-   - /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/state/reviewer-p1.report.md
-   - /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/state/reviewer-p2.report.md
+   - .dkbo/tasks/2026-12-27-subworkers/state/reviewer-p1.report.md
+   - .dkbo/tasks/2026-12-27-subworkers/state/reviewer-p2.report.md
 
 ## 全域約束（全文）
 - 多窗格模式的行為、輸出、紀錄格式不變：既有 bats 一個字都不改就要全過；真的非改不可就 ESCALATE。既有測試有文件行數上限（run 篇 60 行、plan 篇 25 行、LEADER 30 行），放不下的細節寫進新檔 `.dkbo/SUBAGENTS.md`、篇裡只指路。
@@ -24,7 +24,7 @@
 
 你不需要讀專案程式碼。每條意見都要指名 brief 的哪一段或波次表的哪一列。
 
-## 報告寫到 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/state/reviewer-p1.r2.report.md，格式固定
+## 報告寫到 .dkbo/tasks/2026-12-27-subworkers/state/reviewer-p1.r2.report.md，格式固定
 （以這裡的路徑為準，每一輪各寫一份、不覆寫上一輪的。各段只寫跟改過的地方有關的，沒有就寫「無」）
 ## 需求覆蓋
 （逐條對照 request：人要的每一件事，brief 有沒有對應的驗收標準？
@@ -41,7 +41,7 @@
 一行，只能是 `可以開工` 或 `要改 N 處`（N = 前四段裡你認為**必須**改的條數）
 
 ## 開始與完成
-開始時把 state 檔改成 `status: working`，並把 `report:` 改成這一輪的報告路徑 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/state/reviewer-p1.r2.report.md。
+開始時把 state 檔改成 `status: working`，並把 `report:` 改成這一輪的報告路徑 .dkbo/tasks/2026-12-27-subworkers/state/reviewer-p1.r2.report.md。
 寫完改 `status: done`，然後
 dk-msg leader "[DONE] brief-review r2: <可以開工|要改 N 處>，見 report"
 

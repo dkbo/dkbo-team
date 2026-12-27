@@ -114,3 +114,8 @@
 2026-12-27T06:23 rework 3 backend-fix minor
 2026-12-27T06:26 dev-done wave 3
 2026-12-27T06:33 review 3 verdict a: 可以結波，Important 0
+2026-12-27T06:44 wave-close 3 tests ok (整套 2061 條，新紅 0，起點既有紅 8) 3 agents closed
+2026-12-27T06:44 commit 14e51a2 wave 3
+2026-12-27T06:44 review task verdict a: 複看可以結案，Important 0
+2026-12-27T06:44 review task verdict b: 複看可以結案，Important 0
+2026-12-27T06:44 task-close merged 93be11d（併進 claude/cmp-big-b，不進主分支）

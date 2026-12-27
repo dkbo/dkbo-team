@@ -1,5 +1,5 @@
 # 員工可選子代理 — 給 backend-fix 的切片（波 3）
-由 dk-wave-open 產生，只讀。完整 brief 在 /home/user/dkbo-team/.dkbo/tasks/2026-12-27-subworkers/brief.md。
+由 dk-wave-open 產生，只讀。完整 brief 在 .dkbo/tasks/2026-12-27-subworkers/brief.md。
 
 ## 目標
 任務可選員工方式：`panes`（herdr 多窗格，預設，行為一字不變）或 `subagents`（領導用 Claude Code 內建子代理當員工與審查員）。
@@ -20,7 +20,7 @@
 | 3 | 實作 | backend-fix | 整枝評議 3 條必改與選定的 Minor | M | 25、59、60、61 與相關既有測試全綠、shellcheck 乾淨 | 預設 |
 
 ## 倉庫
-/home/user/dkbo-team/.worktrees/subworkers
+.worktrees/subworkers
 編輯一律用上面的 worktree 路徑；$DK_ROOT 指向主樹的 .dkbo/，只拿來跑 dk-msg 等 bin，不得當編輯路徑
 
 ## 你的檔案所有權
