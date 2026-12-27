@@ -62,3 +62,4 @@
 | 2026-12-26 | hubagents 整枝評議 Minor 3、7 | `dk-ws check` 只看產品資料夾與 `$DK_WS`：更上層的 `CLAUDE.md`（總目錄 `~/ws` 時的 `~/CLAUDE.md`）一樣擋住 `AGENTS.md` 卻印「沒有問題」（已重現）；`CLAUDE_CONFIG_DIR` 換掉的使用者層設定也沒認（Claude Code 端未實測） | 人要的話往上查到 `/`；`CLAUDE_CONFIG_DIR` 先實測再認 |
 | 2026-12-26 | hubagents qa 疑慮 | 沒有 `HOME` 又沒設 `DK_WS` 時，`dk-ws check` 以 `HOME: unbound variable` 中止（改動前就如此） | 印一行要人設 `DK_WS` 再退出 |
 | 2026-12-26 | hubagents 波 1（領導實跑） | `dk-wave-open` 的切片不含 brief 的「做法」與官方規則段，寫在「做法（給成員）」的話成員看不到（領導追加指示時踩到） | 切片帶上「做法」段，或範本註明要寫進全域約束 |
+| 2026-12-27 | workers 整枝評議 Minor | `dk-ws upgrade` 只認 `.dkbo`、`.claude/skills`、`.agents` 與入口檔（`.dkbo/bin/dk-ws`），新裝的 `.claude/agents/dkbo-worker.md` 會留成未追蹤檔，不進升級的 commit；升級失敗還原時也不會移除（讀碼，未實跑） | 把 `.claude/agents/dkbo-worker.md` 加進升級要認的路徑，補一條測試 |
