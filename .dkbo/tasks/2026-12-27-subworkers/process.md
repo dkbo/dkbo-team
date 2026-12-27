@@ -63,3 +63,20 @@
 2026-12-27T03:44 model 2 subworkers-backend-docs dev claude M opus/high
 2026-12-27T03:44 spawn subworkers-qa (claude M) override-model opus
 2026-12-27T03:44 model 2 subworkers-qa review claude M opus/high
+2026-12-27T04:04 dev-done wave 2
+2026-12-27T04:04 tier 2 small: 程式 130 行以內，沒碰到危險類別
+2026-12-27T04:04 spawn subworkers-reviewer-a (claude M) isolated override-model opus
+2026-12-27T04:04 model 2 subworkers-reviewer-a review claude M opus/high
+2026-12-27T04:04 review 2 spawned subworkers-reviewer-a(claude)
+2026-12-27T04:08 rework 2 backend-docs qa
+2026-12-27T04:34 review 2 verdict a: 需先修 1 Important, 6 Minor
+2026-12-27T04:34 ruling: 採納波 2 Important（已交件的人換 session 後不用重派），只改文件；dk-resume 改印別的字記遺留 — 程式照契約、文件誤導 — 錯了整波重做
+2026-12-27T04:34 ruling: 波 2 的 Minor 1–6 與 qa 的 BUG 1 同在兩個檔，一起改 — 省一輪 — 無
+2026-12-27T04:34 rework 2 backend-docs important
+2026-12-27T04:34 rework 2 backend-docs minor
+2026-12-27T04:38 dev-done wave 2
+2026-12-27T04:38 review 2 spawned subworkers-reviewer-a(claude) 複看
+2026-12-27T04:42 review 2 verdict a: 複看可以結波，Important 0
+2026-12-27T04:42 ruling: AC13 由領導以真的子代理在暫存專案跑到合併（計畫審查 1、dev 1、qa 1、審查 1），過 — 步驟表見 report — 無
+2026-12-27T04:42 minor 2: SUBAGENTS.md 清對話節「已交件」判準認不出剛指派還沒動手的人，應改成最後一次指派之後有 [DONE]/[FIXED]
+2026-12-27T04:42 minor 2: SUBAGENTS.md 沒有守望一條「等於停住」說重了

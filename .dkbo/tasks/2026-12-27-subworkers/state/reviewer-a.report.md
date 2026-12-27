@@ -1,66 +1,57 @@
-# reviewer-a 報告（波 1，逐條核對驗收）
-行號以 worktree 現況為準。實測在暫存副本做：59＋60＋23 共 55 條全綠，shellcheck（PROJECT.md 的檔案集合，少跑 tools/ 三支）零告警。整套沒跑。
+# reviewer-a 報告（波 2，文件與測試 25、61）
+審的是 `waves/2.diff` 與 worktree 現況。標「實測」的都在暫存副本用 `tests/helpers.bash` 的假專案做過。25、61、42、04 在副本全綠；整套沒跑（領導在跑）。
 
 ## 規格合規
-- ✅ AC1：預設值 `.dkbo/lib/common.sh:183`；兩份設定檔都在第 8 行；非法值死掉 `.dkbo/bin/dk-task-new:26`；`settings.local.env` 不收。測試 `tests/unit/59_workers_task.bats:70`、`:98`
-- ✅ AC2：`.dkbo/bin/dk-task-new:20`、`:288-289`，只讀檔 `.dkbo/lib/workers.sh:4`。測試 59 `:27`、`:81`、`:109`
-- ✅ AC3：`.dkbo/bin/dk-task-new:27-31`、`:290`。測試 59 `:117`
-- ✅ AC4：(a) `dk-task-new:35` 起，59 `:131`；(b) `dk-brief-check:132`、`:142`，59 `:145`；(c) `dk-spawn` 取得 kind 之後那段，60 `:71`；(d) `lib/review.sh:34`，由 `dk-review:33`、`dk-brief-review:16`、`:145` 呼叫，60 `:81`；(e) `dk-leader:26`，59 `:169`
-- ✅ AC5（波 1 的部分）：59 `:237`、`:246`、`:253`、`:268`、`:280`、`:337`，60 各條的零次斷言與 `:255`。整條串起來的 61 是波 2，未判。我另外實測計畫階段就 `--abandon`、`--no-worktree` 開波到 `--force` 結波，herdr 也是零次。
-- ✅ AC6：`dk-spawn` 的 `sub=1` 分支；60 `:38`、`:53`
-- ✅ AC7：`dk-spawn:233-240`；60 `:104`
-- ✅ AC8：`dk-msg:103-106`、`:160`、`:196-201`、`:209`、`:323`；60 `:148`、`:164`、`:174`、`:196`、`:201`
-- ❌ AC9：登記、重派、`dk-resume` 逐位指示、session id 不進 git 都有實作也有測試（59 `:237`、`:246`、`:253`、`:310`，60 `:127`、`:140`）。缺的是「reviewer 走關掉再補派」：只有 `dk-resume` 照做，`dk-msg` 給的是相反的指示，見 Important 1
-- ✅ AC10：`dk-wave-close:14`、`:23`、`:210`；60 `:230`（四道閘各紅、最後綠）、`:249`
-- 不判：AC11、AC12、AC13（波 2）；AC14 整套比對由領導跑
+只逐條判本波負責的。AC1–AC4、AC6–AC9 是波 1 判過的程式，這裡只核對文件寫的跟它們一致。
+- ✅ AC5：`tests/unit/61_workers_flow.bats` 走完合併、`--abandon`、`--auto` 退回、人在 herdr 裡、PATH 沒有 herdr 五條，替身零次；`dk-resume`、`dk-pending add`、`dk-status --json`、`dk-metrics`、`dk-timeline` 都在流程裡
+- ✅ AC9（三條路的外洩與綁定檢查）：61 第 1–3 條，含 `/clear` 之前那個 session 的綁定
+- ✅ AC10：61 兩波都過閘並 commit；四道閘各紅各綠在 60（波 1 已判）
+- ❌ AC11：檔案、指路句、差別表、限制清單逐項都在，指令、旗標、紀錄字樣跟程式對得上；缺的是 `/clear` 接回方式會讓人白做工，見 Important 1
+- ✅ AC12：小檔格式對；條數 22＋27＋9＋11＝69，與四個檔的 `@test` 數相符
+- 不判：AC13（領導做）、AC14（領導跑整套）
 
-共用契約：
-- ✅ C1、C2：`lib/workers.sh`；59 `:27`、`:38`、`:52`。`.sessions/<鍵>` 剩下直接用 `HERDR_PANE_ID` 的是多窗格結案路徑與 `hooks/dk-session`（見 Minor 3）
-- ✅ C3：六欄、第五欄 0／1、派工單欄位、登記檔都對
-- ✅ C4：退出碼、log、`dev-done` 格式與判準都對。Important 1 的那句提示是照 C4 字面寫的，C4 與 AC9 在 reviewer 這裡互相矛盾
-- ❌ C5：各句都在，但 `worktree: false` 角色的工作目錄寫錯，見 Important 2
-- ✅ C6：`dk-leader:133`、`:225-233`；`dk-watch`；`dk-task-close:618`、`:642`；59 `:169`、`:194`、`:209`、`:253`
-
-全域約束：✅ 改動都在所有權表內，禁改的檔沒動；既有 bats 只動 `23_leader_kind.bats:41` 的鍵數，依 dev 報告是領導裁定過的；沒有 email、真的 session id 或家目錄路徑。
+全域約束：✅ 改動都在所有權內；LEADER、plan、run 行數沒超過；新檔沒有 email、session id、環境編號、家目錄路徑；沒查過的事（`/clear` 後續傳、雲端從頭跑到合併）都標了沒實測。
 
 ## Important
-1. `.dkbo/bin/dk-msg:320`（`:315` 同）— 對 reviewer 給錯的重派指示，照做會用錯切片並蓋掉前一輪報告。
-   - 重現：計畫審查第 1 輪裁定後 `/clear`（換 session）→ `dk-resume` → `dk-brief-review --recheck`。它回 0，並提示「失敗就 `dk-spawn <角色> [別名] --resume` 重派」。
-   - 照做跑 `dk-spawn reviewer p1 --resume` 的實測結果：提示指向第 1 輪切片 `briefs/reviewer-p1.md`，不是 `reviewer-p1.r2.md`；報告檔是第 1 輪的 `state/reviewer-p1.report.md`，會被覆寫；檔位掉到 M（sonnet/high），不是 `DK_REVIEW_TIER` 的 L。
-   - 同一刻 `dk-resume` 說的是「先 `dk-wave-close --agent`，再 `dk-brief-review` 補派」，兩支互相矛盾，也違反 AC9。
-   - dev、qa 照這句做也會掉回預設 M 檔，因為沒帶原本的 tier／model／effort。
-   - 建議：兩處都改成「跑 `dk-resume` 看這一位該怎麼重派」；或 reviewer 印關掉再補派、其他人印帶全參數的指令。60 補一條 reviewer 換 session 的測試。
-2. `.dkbo/bin/dk-spawn:107`＋`:143`（用在 `.dkbo/lib/prompt.sh:35`）— `worktree: false` 的角色在交棒後被告知錯的工作目錄。
-   - 多窗格對這種角色用 `--cwd "$DK_PROJECT_ROOT"`（主樹）；子代理版一律傳 `mcwd`，交棒後就是任務 worktree。
-   - 實測：交棒前派 pm，提示寫主樹；`dk-leader --run` 之後再派，提示變成 `.worktrees/login`，還要求「一律 `git -C` 那裡」。
-   - 後果：內建的 pm 讀到的是任務分支而不是主樹；專案自己加、要在主樹改檔的 `worktree: false` 角色會改到 worktree，結波時被所有權閘擋下。
-   - 60 `:66` 只驗了 `.panes` 第五欄，沒驗提示裡的目錄。
-   - 建議：子代理分支遇到 `worktree: false` 改傳 `$DK_PROJECT_ROOT`，並補斷言。
+1. `.dkbo/SUBAGENTS.md:76`、`:80`（`.dkbo/LEADER.md:30` 的「照它逐位印的接回員工」同）— 照文件清對話，會把已經交件的人全部重派一次。
+   - `:80` 教人等這一輪收完再 `/clear`。但只要還沒結波，`dk-resume` 對每一位都印「session 不同 → 重派」，不看他是不是已經交件；`:73` 說照印的做，`:76` 說照它印的重派，沒有例外。
+   - 實測：波 1 的 dev、qa、兩位 reviewer 都交件、裁定也記了 → 換 session → `dk-resume`。
+     - 什麼都不重派，直接 `dk-wave-close`：rc 0，正常 commit。
+     - 照印的那幾行做：dev 重派後被判「還沒交件」，reviewer 補派成新別名 c，結波 rc 1，還要求裁定多交代一位 c。等於整波重做、重審一次。
+   - 建議補一句：已經交件（state 是 `done`、`messages.log` 有他的 `[DONE]`）的人不用重派，照常審查、裁定、結波；只有工作做到一半、或還要再送訊息給他（返工、複看）的人才重派。LEADER 那句可以不動，指到這裡就好。25 的「清對話」那條加一個對應的關鍵句。
+   - 程式照契約印，本波不必改；要不要讓 `dk-resume` 對已交件的人改印別的字，可記 BACKLOG。
 
 ## Minor
-1. `.dkbo/bin/dk-resume:65` — 還沒登記 agentId 的成員，每位都在 stderr 漏一行 `No such file or directory`（`< 檔` 排在 `2>/dev/null` 前面，開檔失敗時還沒導掉）。實測重現；結果正確但看起來像壞了。先判斷檔在不在，或包成 `{ read …; } 2>/dev/null`。
-2. `.dkbo/bin/dk-wave-close:210` — `--force` 結波時還沒交件的子代理可能仍在跑，腳本接著就 commit，卻沒有提醒 TaskStop（多窗格這時會真的關掉 pane）。AC10 只要求 `--agent` 提醒，所以不列 Important；建議對 state 不是 done 的成員印同一句。
-3. `.dkbo/hooks/dk-session:176-178`、`:213` — 領導若掛著這個 hook（只有 `dk-leader` 開的領導會帶）又做子代理任務，`/clear` 與對話太長時仍會呼叫 herdr，跟目標「除 `dk-ship` 外一次都不呼叫」不符。檔案不在本波所有權，AC5 也沒列；請領導裁定要改，還是寫進 SUBAGENTS.md 的限制。
-4. `.dkbo/lib/review.sh:91`、`.dkbo/bin/dk-brief-review:152` — 子代理模式一位都沒派成時，訊息仍叫人 `check herdr`，指錯方向。
+1. `.dkbo/SUBAGENTS.md:52` — 沒寫整枝評議完要逐位 `dk-wave-close --agent <agent>` 收掉 reviewer。實測：不收就 `dk-task-close`，rc 1，訊息叫人「run dk-wave-close first」；照跑又被擋（no wave open），只剩 `--force`。`--force` 收完後結案（含 `--auto`）正常，所以不列 Important。run 篇本來也沒寫，但這篇第 2 步對計畫審查有寫，這裡補一句即可。
+2. `.dkbo/SUBAGENTS.md:73` — 「跑別的 `dk-*` 會看到 `not running inside herdr`」只對一部分。實測換 session 後：`dk-msg` 是這句，`dk-spawn`、`dk-wave-close`、`dk-task-close` 用同一個檢查；`dk-wave-open`、`dk-review-pack`、`dk-brief-review`、`dk-process`、`dk-tier`、不帶短名的 `dk-resume` 印的是 `no task bound to this pane`。兩句都寫上。
+3. `.dkbo/SUBAGENTS.md:85` — 叫人額度用完就 `dk-kind down claude`，沒寫後果與怎麼解除。這個模式只有 claude，實測標了之後 `dk-review` 一位都派不出，`dk-spawn --kind claude` 被拒；而 `dk-resume` 印的重派行正好都帶 `--kind claude`。沒給 `--until` 就猜 5 小時。補一句「恢復後 `dk-kind up claude`」。
+4. `.dkbo/SUBAGENTS.md:14`、`:17` — 「缺一項 `dk-task-new` 就停下」對第二項不全對：在 herdr 的 pane 裡沒有 `CLAUDE_CODE_SESSION_ID` 也會放行，綁在 pane 上（讀 `lib/workers.sh` 的 `dk_bind_key`）。
+5. `.dkbo/SUBAGENTS.md:49` — 續傳只舉 `[TASK]`、`[BUG]`、`[DECISION]`，沒提回答員工 `[QUESTION]` 用的 `[ANSWER]`，它一樣走這條路。
+6. `tests/unit/25_docs_workers.bats:41` 起 — 這一檔驗的是字在不在，意思改反多半照綠。實測五種改法只有「`--force` 之後才 TaskStop」變紅；下面四種 11 條全綠：
+   - qa、審查「不必等 dev 全員完成」
+   - `settings.local.env`「也算數」
+   - `dev-done`「不用等它」
+   - `dk-wave-close --agent` 改成不存在的 `--member`
+   最值得補的是旗標：已經驗了每支 `dk-*` 存在，可以再把文件裡 `dk-xxx --flag` 的旗標拿去對該支腳本。其餘把關鍵句連著否定詞一起比就好。
+7. `tests/unit/61_workers_flow.bats` 守得住。我另外改壞九處，七處轉紅：交件不記 `dev-done`、指派不重設、`dk-resume` 一律當同一個 session、它印錯旗標、結案不清登記檔、`dk-pending` 與 `dk-brief-review` 偷叫 herdr。沒轉紅的兩處（提示少了 `--task`、重派不清交付標記）由 60 第 8、14 條守住，不用補。
 
 ## 複看
-範圍只有三條必改的修正。行號以複看當下的 worktree 為準。在暫存副本跑了 06、07、08、18、59、60：253 條全綠；改到的 bin 與 lib shellcheck 零告警。整套沒跑。
+只看修復輪的改動：`.dkbo/SUBAGENTS.md`、`.dkbo/CLOUD.md`、`.dkbo/README.md` 疑難排解那行、25、`changes/`。行號以複看當下的 worktree 為準。暫存副本跑 25、42、04 共 45 條全綠；整套沒跑。
 
-逐條：
-- ✅ 我的 Important 1（`dk-msg` 對 reviewer 給錯的重派指示）：修好。「沒登記」與「換了 session」兩句都改成跑 `dk-resume <短名>`，照它印的那一行重派。
-  - 實測照新指示走完：換 session → `--recheck` → `dk-resume` → `dk-wave-close --agent` → `dk-brief-review`。補派的 p2 拿到第 2 輪切片，報告寫到 `reviewer-p2.r2.report.md`，檔位是 L（opus/medium），第 1 輪報告不會被指定覆寫。
-  - 60 有對應的新測試與斷言。AC9 改判 ✅。
-- ✅ 我的 Important 2（`worktree: false` 拿到錯的工作目錄）：修好。`dk-spawn` 的 `first_prompt` 在子代理模式改傳主樹並清掉 repo 前綴；60 補了「worktree 已存在時 pm 仍指主樹」的斷言。C5 改判 ✅。
-- ✅ reviewer-b 的 Important 1（整波結波沒列 agentId、沒擋指派後沒再交件的人）：修好。
-  - 指派後 state 內容沒變、也沒回覆的人列為 `not done`。判準與 `dk-watch` 的 `round_done` 相同；員工回 [DONE]／[FIXED] 會撤掉快照，所以「沒東西要改」的人不會被誤擋。
-  - 本波成員沒登記 agentId 會擋下，`--force` 可略過。
-  - 清掉紀錄之前先印每位的 agentId 並提醒 TaskStop，`--force` 也照印；這同時解掉我的 Minor 2。
-  - 60 補了擋下、放行、`--force` 三種情況的測試。
+**結論：原本各條都改對了，Important 0 條，新 Minor 2 條。**
 
-多窗格行為：不變。新的擋下條件與清單都要 `sub=1` 才走到（`sub:-` 也只有子代理會寫），多窗格的 `first_prompt` 參數照舊；60 另有一條測試守多窗格不看 redispatch、不印清單。既有 bats 除先前的 23 那一行外沒有再動。
+- ✅ Important 1：`SUBAGENTS.md`「清對話」寫明已交件的人不用重派、`dk-resume` 照樣會印重派但那一行不要照做，並列出哪些人才要接回。跟我上次實測的行為一致。25 第 8 條守住，把那句改反會紅。AC11 改判 ✅。
+- ✅ Minor 1：第 13 步補了整枝評議的指令與逐位 `dk-wave-close --agent`，25 驗順序。
+- ✅ Minor 2（與 qa 的 BUG 1）：兩句錯誤訊息都寫了，`.dkbo/README.md` 同步，25 也對 `lib/common.sh` 比對字樣。
+- ✅ Minor 3：`dk-kind down claude` 的後果、`--until`、`dk-kind up claude` 都寫了。
+- ✅ Minor 4、5：herdr 裡綁 pane、不在 herdr 才需要 session id；`[ANSWER]` 補上。
+- ✅ Minor 6：新增旗標比對。我把 `--agent` 改成 `--member`（全部改、只改一處各試一次）、`dk-review --task` 改成 `--whole`，都轉紅。
+- ✅ `CLOUD.md:150` 起：「已驗證」那句與實跑留下的紀錄相符（一波、從計畫審查到本機合併；那台裝了 herdr，複看當下也沒有 server 在跑）。接回、push、PR 仍標未驗證。
+- ✅ `changes/`：22＋27＋9＋12＝70，與四個檔的 `@test` 數相符。
 
 ### Important
 無。
 
 ### Minor
-- `.dkbo/bin/dk-wave-close` 印清單之後同一次執行就接著 commit，領導看到提醒時 commit 已經做完；`--force` 收掉還在跑的人時，他半路的檔仍可能進這個 commit。領導已裁定這個殘餘風險寫進限制，波 2 的 SUBAGENTS.md 記得寫明「`--force` 之前先 TaskStop」。
+1. `.dkbo/SUBAGENTS.md` 的「清對話」一節 —「已經交件」的判準（state 是 `done`，`messages.log` 有他的 `[DONE]`）認不出兩種人：剛收到 `[BUG]` 還沒動手的，與跨波同名、剛派出還沒寫 state 的。這時 state 與 `[DONE]` 都是舊的，照判準會當成不用重派。結波閘會擋下（還沒交件），不會放過半成品，只是領導會白等，所以列 Minor。改成「最後一次派出或指派之後有他的 `[DONE]` 或 `[FIXED]`」就準了。
+2. `.dkbo/SUBAGENTS.md` 的「沒有守望」一條 —「這種任務等於停住」說重了一點：上次實測，不帶 `--kind` 的 `dk-spawn` 只警告、照派。前半句「reviewer 一位都派不出去、`--kind claude` 被拒」是對的。可以不改。

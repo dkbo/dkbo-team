@@ -1,6 +1,6 @@
 status: done
-wave: 1
-current: 波 1 複看完成
+wave: 2
+current: 波 2 複看完成
 touched: []
 report: state/reviewer-a.report.md
-notes: 複看：三條必改都修好，Important 0 條、新 Minor 1 條
+notes: 複看：Important 1 與 Minor 1–6 都改對，Important 0 條、新 Minor 2 條

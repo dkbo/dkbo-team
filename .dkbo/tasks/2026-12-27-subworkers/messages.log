@@ -9,3 +9,11 @@
 2026-12-27T02:00 subworkers-reviewer-a -> leader-subworkers [DONE] review 波 1 複看: Important 0 條
 2026-12-27T02:03 subworkers-backend-dispatch -> leader-subworkers [FIXED] 結波閘也比 .spawn
 2026-12-27T02:04 subworkers-reviewer-b -> leader-subworkers [DONE] review 波 1 複看 2: Important 0 條
+2026-12-27T04:04 subworkers-backend-docs -> leader-subworkers [DONE] AC11、AC12 文件
+2026-12-27T04:04 subworkers-backend-docs -> leader-subworkers [FIXED] changes 測試行 +69
+2026-12-27T04:08 subworkers-qa -> leader-subworkers [DONE] AC1–AC10、AC12 過；[BUG] SUBAGENTS.md 第 73 行錯誤訊息寫不全
+2026-12-27T04:34 subworkers-reviewer-a -> leader-subworkers [DONE] review 波 2: Important 1 條，見 report
+2026-12-27T04:34 leader-subworkers -> subworkers-backend-docs [BUG] 波 2 審查 1 條 Important、6 條 Minor、qa BUG 1
+2026-12-27T04:38 subworkers-backend-docs -> leader-subworkers [FIXED] 必改與小修
+2026-12-27T04:42 subworkers-reviewer-a -> leader-subworkers [DONE] review 波 2 複看: Important 0 條
+2026-12-27T04:42 subworkers-qa -> leader-subworkers [DONE] AC1–AC12 全過
