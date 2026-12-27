@@ -1,15 +1,36 @@
 #!/usr/bin/env bash
-# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree]
+# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree] [--workers panes|subagents]
 # dk-task-new <short> --gate1 [--over-cap "<人的原話>" | --auto]
 #   --auto（佇列任務）：低風險才由腳本放行。退出碼 0 放行／6 停下等人（記 gate1-held、建待決項）／1 既有的閘沒過
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/ownership.sh"
-dk_require_herdr
+# 派員工的方式要先定：子代理模式不需要 herdr。既有任務（--gate1）只看它自己凍結的值。
+workers=""; workers_set=0; workers_note=""; prior=""
+for ((i = 2; i <= $#; i++)); do
+  if [ "${!i}" = --workers ]; then j=$((i + 1)); workers_set=1; workers="${!j:-}"; fi
+done
+if [[ "${1:-}" =~ ^[a-z][a-z0-9-]{0,11}$ ]]; then
+  prior=$(compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true)
+fi
+if [ -n "$prior" ]; then
+  [ "$workers_set" = 0 ] || dk_die "任務 $1 已經建好，--workers 只在建任務時有效（一個任務中途不混用）；它是 $(dk_task_workers "$prior")"
+  workers=$(dk_task_workers "$prior")
+else
+  dk_settings
+  [ "$workers_set" = 1 ] || workers="$DK_WORKERS"
+  case "$workers" in panes|subagents) ;;
+    *) dk_die "$(if [ "$workers_set" = 1 ]; then echo "--workers"; else echo "設定的 DK_WORKERS"; fi) 只能是 panes 或 subagents，得到 '$workers'";; esac
+  if [ "$workers" = subagents ] && [ -n "${1:-}" ] && [ -d "$(dk_queue_dir "$1")" ]; then
+    [ "$workers_set" = 0 ] || dk_die "$1 是佇列（或 BOSS）派的題，一律多窗格，不能用 --workers subagents"
+    workers=panes; workers_note="佇列（或 BOSS）派的題一律多窗格：DK_WORKERS=subagents 這次不套用"
+  fi
+fi
+[ "$workers" = subagents ] || dk_require_herdr
 short="${1:-}"; shift || true
 [[ "$short" =~ ^[a-z][a-z0-9-]{0,11}$ ]] || dk_die "short name must be ascii lowercase, ≤12 chars: '$short'"
 display=""; from="人的口頭需求"; worktree=1; gate1=0; auto=0; overcap=0; overcap_text=""
 while [ $# -gt 0 ]; do case "$1" in
-  --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;; --auto) auto=1; shift;;
+  --from) from="$2"; shift 2;; --no-worktree) worktree=0; shift;; --gate1) gate1=1; shift;; --workers) [ $# -ge 2 ] || dk_die "--workers 要帶 panes 或 subagents"; shift 2;; --auto) auto=1; shift;;
   --over-cap) [ $# -ge 2 ] || dk_die "--over-cap 要帶人的原話"; overcap=1; overcap_text="$2"; shift 2;;
   --*) dk_die "unknown flag $1";; *) display="$1"; shift;; esac; done
 if [ "$overcap" = 1 ]; then
@@ -231,6 +252,11 @@ fi
 # 的那一刻為準，不是現在。
 dk_settings
 dk_repos_check --no-clean
+key=""
+if [ "$workers" = subagents ]; then
+  if why=$(dk_subagent_kind_bad "$DK_LEADER_KIND" "設定的 DK_LEADER_KIND" "把它改成 claude"); then dk_die "$why"; fi
+  key=$(dk_session_key) || dk_die "$DK_NO_KEY_MSG"
+fi
 date=$(dk_today); name="$date-$short"; dir="$DK_ROOT/tasks/$name"
 [ ! -e "$dir" ] || dk_die "task exists: $dir"
 ls -d "$DK_ROOT/tasks/"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$short" >/dev/null 2>&1 && dk_die "short name '$short' already used"
@@ -240,15 +266,16 @@ ls -d "$DK_ROOT/tasks/"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-"$short" >/dev
 # base sha 也以交棒當下的 HEAD 為準，計畫拖幾天才開工時那才是對的起點。
 branch="dk/$short"
 ws="${HERDR_WORKSPACE_ID:-}"; root_pane="${HERDR_PANE_ID:-}"   # 人的 workspace 與 pane；計畫階段的 reviewer 填在這裡的右側
+if [ "$workers" = subagents ]; then ws=""; root_pane=""; fi   # 一律不碰 herdr，記了也沒有人用
 rollback() { # 後面任一步死掉都不該留下半寫的任務資料夾或綁定
-  rm -rf "$dir"; [ -z "${HERDR_PANE_ID:-}" ] || rm -f "$DK_ROOT/.sessions/$HERDR_PANE_ID"
+  rm -rf "$dir"; [ -z "${key:-${HERDR_PANE_ID:-}}" ] || rm -f "$DK_ROOT/.sessions/${key:-$HERDR_PANE_ID}"
 }
 trap rollback EXIT
 
 mkdir -p "$dir/state"; : > "$dir/.panes"   # dk-watch exits when this file disappears (dk-task-close removes it)
 no_wt=""; [ "$worktree" = 1 ] || no_wt=1   # --run 讀它：不切 worktree，DK_WORKTREE 指主樹（多 repo 模式下拒絕）
 vars=("DISPLAY=$display" "SHORT=$short" "BRANCH=$branch" "WORKTREE=" "SOURCE=$from" "DATE=$(dk_now)" \
-      "WORKSPACE=$ws" "TASK_TAB=" "ROOT_PANE=$root_pane" "LEADER_PANE=$root_pane" "BASE=" "NO_WORKTREE=$no_wt")
+      "WORKSPACE=$ws" "TASK_TAB=" "ROOT_PANE=$root_pane" "LEADER_PANE=$root_pane" "BASE=" "NO_WORKTREE=$no_wt" "TASK_WORKERS=$workers")
 # brief 的標頭是給人看的，寫成一句話而不是空白 —— 空白會讀成「忘了填」
 dk_render "$DK_ROOT/templates/brief.md"   "WORKTREE=（/dkbo-run 交棒時建立）" "${vars[@]}" > "$dir/brief.md"
 dk_render "$DK_ROOT/templates/process.md" "${vars[@]}" > "$dir/process.md"
@@ -257,7 +284,16 @@ dk_render "$DK_ROOT/templates/task.env"   "${vars[@]}" > "$dir/.task.env"
 if [ -f "$from" ]; then cp "$from" "$dir/request.md"      # --from 指向真的檔案：逐字複製，不是塞路徑
 else dk_render "$DK_ROOT/templates/request.md" "${vars[@]}" > "$dir/request.md"; fi
 : > "$dir/messages.log"
-mkdir -p "$DK_ROOT/.sessions"; echo "$name" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:?}"
+mkdir -p "$DK_ROOT/.sessions"; echo "$name" > "$DK_ROOT/.sessions/${key:-${HERDR_PANE_ID:?}}"
+if [ -n "$workers_note" ]; then
+  echo "dk-task-new: $workers_note" >&2; echo "$(dk_now) $workers_note" >> "$dir/process.md"
+fi
+if [ "$workers" = subagents ]; then   # 沒有 pane 要命名、沒有守望要起
+  echo "$(dk_now) workers subagents" >> "$dir/process.md"
+  dk_index_add "$date" "$display" task planning "—"
+  trap - EXIT
+  echo "$dir"; exit 0
+fi
 
 pane_agent_name() { herdr agent get "$1" 2>/dev/null | dk_json '.result.agent.name // empty' || true; }
 current=$(pane_agent_name "$HERDR_PANE_ID")

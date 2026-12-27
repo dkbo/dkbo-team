@@ -67,6 +67,9 @@ fi
 if [ "$chores" = 0 ]; then
   dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   wlog="$DK_ROOT/.sessions/$(basename "$dir").watch.log"
+  if dk_subagents; then   # 沒有 pane 可看；子代理結束或失敗時 Claude Code 自己會通知領導
+    echo "watch: 子代理模式不起守望（沒有卡住偵測與逾時提醒，員工結束或失敗由 Claude Code 通知領導）"; exit 0
+  fi
 fi
 dk_settings
 thr="${DK_BLOCK_SEC:-60}"

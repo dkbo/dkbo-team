@@ -1,6 +1,7 @@
 .dkbo/.sessions/*
 !.dkbo/.sessions/.gitkeep
 .dkbo/tasks/*/waves/
+.dkbo/tasks/*/.workers/
 tests/lib/
 example/node_modules/
 .worktrees/
@@ -10,6 +11,7 @@ example/node_modules/
 docs/
 # 原始碼倉自裝 dkbo 的產物（.dkbo/install.sh 產生；本倉不發佈這些）
 .claude/skills/
+.claude/agents/
 .agents/
 AGENTS.md
 CLAUDE.md

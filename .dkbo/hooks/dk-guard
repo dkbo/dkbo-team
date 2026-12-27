@@ -14,9 +14,9 @@
 # 每段去掉開頭的 `VAR=值` 指派、sudo／command／env／time／nohup／exec／timeout 包裝與 shell 保留字
 # （if then else elif do while until !），只看該段的指令字與其參數 ——
 # 所以 `git commit -m "fix git push docs"`、`echo "rm -rf x"` 不會被誤擋。`bash -c`／`sh -c` 的字串遞迴判一層。
-# 專案自訂：$DK_ROOT/settings.env 的 DK_GUARD_DENY_RE（ERE，空字串＝無），對每一段（去掉前綴後）比對。
+# 專案自訂：$DK_ROOT/settings.env（DK_ROOT 沒設就用這支所在的 .dkbo/，子代理模式靠它）的 DK_GUARD_DENY_RE（ERE，空字串＝無），對每一段（去掉前綴後）比對。
 #
-# 失敗放行：stdin 不是 JSON、沒有 .tool_input.command、沒有 jq 時 exit 0；DK_ROOT 沒設、settings.env
+# 失敗放行：stdin 不是 JSON、沒有 .tool_input.command、沒有 jq 時 exit 0；settings.env
 # 讀不到、DK_GUARD_DENY_RE 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。
 # guard 是省停頓用的，不是安全邊界：`xargs rm`、`find -delete`、`eval`、子殼 `( … )`、`{ …; }`
 # 都不處理。邊界仍是員工的 worktree 與 dk-wave-close 的 diff 比對所有權。
@@ -388,7 +388,10 @@ main() {
   input=$(cat) || exit 0
   cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null) || exit 0
   [ -n "$cmd" ] || exit 0
-  if [ -n "${DK_ROOT:-}" ] && [ -r "$DK_ROOT/settings.env" ]; then
+  # 子代理沒有員工 pane 的環境變數：DK_ROOT 沒設就從這支自己的位置找
+  local DK_ROOT="${DK_ROOT:-}"
+  [ -n "$DK_ROOT" ] || DK_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd) || DK_ROOT=""
+  if [ -n "$DK_ROOT" ] && [ -r "$DK_ROOT/settings.env" ]; then
     # 只取 settings.env 的值：繼承來的同名環境變數不算
     GUARD_RE=$(unset DK_GUARD_DENY_RE; . "$DK_ROOT/settings.env" >/dev/null 2>&1; printf '%s' "${DK_GUARD_DENY_RE:-}")
     # 壞的 ERE：[[ =~ ]] 會回 2 而不是 0；先試一次，壞就略過這一條

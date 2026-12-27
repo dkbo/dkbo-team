@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
+# dk-msg --relay — 子代理模式：印出要領導轉送的 SendMessage（員工給員工的訊息）並移出待轉清單；
+#   --relay --again 重印上一批（上次的輸出被別人拿走或沒看到時用），不動清單
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+sub=0; relay_mode=0
+if [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr   # 雜務一律走 herdr
+else dk_require_backend; if dk_subagents; then sub=1; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; fi; fi
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -78,18 +82,32 @@ fi
 # .panes 不在＝任務已結案（dk-task-close 刪它）：還在背景送的那一份不能對已 commit 的任務目錄
 # 記 watch died、改 .task.env、起一對第一輪就自己退出的守望（rest 波 1 審查 M1）。
 wake_watch() {
-  [ "$chore" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
+  [ "$sub" = 0 ] && [ "$chore" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
   "$DK_ROOT/bin/dk-watch" --ensure </dev/null >/dev/null 2>&1 || true
 }
 
 if [ "${1:-}" = "--ack" ]; then echo "$(dk_now) $sender [ACK]" >> "$log"; wake_watch; exit 0; fi
+if [ "${1:-}" = "--relay" ]; then
+  [ "$sub" = 1 ] || dk_die "--relay 只給子代理模式的任務用；多窗格的訊息會自己送到"
+  [ "$sender" = "$leader" ] || dk_die "--relay 是領導用的：員工不能轉送"
+  if [ "${2:-}" = --again ]; then
+    if [ -s "$dir/.workers/relay.last" ]; then cat "$dir/.workers/relay.last"; else echo "沒有上一批可以重印"; fi
+    exit 0
+  fi
+  relay_mode=1; set -- "$leader" "[STOP] relay"   # 佔位：走到下面的 sub_relay 就結束，不寫 log
+fi
 target="${1:-}"; text="${2:-}"
 [ -n "$target" ] && [ -n "$text" ] || dk_die "usage: dk-msg <target> \"[TYPE] body\""
 [ "$target" = leader ] && target="$leader"
+if [ "$sub" = 1 ]; then text="${text//$'\n'/ }"; fi   # 待轉清單一則一行
 
 if [[ ! "$text" =~ ^\[(TASK|DONE|BUG|FIXED|QUESTION|ANSWER|ESCALATE|DECISION|STOP|BLOCKED)\]\ (.+)$ ]]; then
   echo "dk-msg: text must be '[TYPE] body' with a known type" >&2; exit 2; fi
 type="${BASH_REMATCH[1]}"; body="${BASH_REMATCH[2]}"
+# 子代理沒有 DK_AGENT，忘了用包裝腳本就會被當成領導：state 檢查、隔離、dev-done 全部失效。
+# 領導不會寄給自己；只有 dk-pending 與 dk-ship 用 [DECISION] 這樣記人的決定。
+if [ "$sub" = 1 ] && [ "$relay_mode" = 0 ] && [ "$sender" = "$leader" ] && [ "$target" = "$leader" ] && [ "$type" != DECISION ]; then
+  echo "dk-msg: 看不出你是哪位員工，沒送、沒記：員工一律用提示檔給的包裝腳本 $dir/.workers/<agent>.sh dk-msg <對象> \"[類型] 內文\"" >&2; exit 2; fi
 if [ "${#body}" -gt 200 ]; then echo "dk-msg: body >200 chars; put details in your state file" >&2; exit 2; fi
 if [ "$chore" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: chore workers may only message leader" >&2; exit 2; fi
@@ -137,6 +155,38 @@ round_answered() {
   fi
 }
 
+# 子代理模式沒有守望：dev 全員完成由最後交件的那則訊息自己記。判準、標記檔與 process 行同 dk-watch
+# （快照不同才算這一波交的、交過的人落 latch、送的人內容跟上次記的不同就是返工再交）。
+sub_dev_done() {
+  local b="$dir/.blocked" m agent group sname sf snap latch sb cnt=0 all=1 devs="" waiting="" sums="" cur me was
+  [ -n "${DK_WAVE:-}" ] || return 0
+  [ "$(awk -v n="$sender" '$1==n{print $4; exit}' "$dir/.panes" 2>/dev/null)" = dev ] || return 0
+  mkdir -p "$b"; m="$b/wave-$DK_WAVE.devdone"; me="${sender#"$DK_SHORT"-}"
+  sb=" $(dk_brief_wave_standby "$dir/brief.md" "$DK_WAVE" 2>/dev/null | tr '\n' ' ') "
+  ( flock -w 5 9 || true   # 兩位 dev 同時交件只記一次
+    while read -r agent _ _ group _; do
+      [ "$group" = dev ] || continue
+      sname="${agent#"$DK_SHORT"-}"; sf="$dir/state/$sname.md"; snap="$b/$agent.spawn"; latch="$b/wave-$DK_WAVE.$sname.done"
+      case "$sb" in *" $sname "*) waiting="${waiting:+$waiting, }$sname"; continue;; esac
+      cnt=$((cnt + 1)); cur=""
+      if grep -q '^status: done' "$sf" 2>/dev/null; then
+        cur=$(cksum < "$sf")
+        if [ ! -f "$latch" ] && [ -f "$snap" ] && [ "$cur" = "$(cat "$snap")" ]; then cur=""; fi
+      fi
+      if [ -z "$cur" ]; then all=0; continue; fi
+      : > "$latch"; devs="${devs:+$devs, }$sname"; sums="${sums}state=$sname $cur"$'\n'
+    done < "$dir/.panes"
+    [ "$cnt" -gt 0 ] || exit 0
+    if [ "$all" = 0 ]; then rm -f "$m"; exit 0; fi
+    if [ -f "$m" ]; then
+      was=$(sed -n "s/^state=$me //p" "$m" | head -1)
+      if [ -z "$was" ] || grep -qxF "state=$me $was" <<< "$sums"; then exit 0; fi
+    fi
+    dk_process "dev-done wave $DK_WAVE ($cnt: $devs)${waiting:+ standby: $waiting}"
+    printf 'notified\nat=%s\n%sdelivered\n' "$(date +%s)" "$sums" > "$m"
+  ) 9>"$b/devdone.lock"
+}
+
 # dev 的 [DONE] 只落盤，不吵領導：領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息。
 # 四人波原本是四次全量喚醒（每次都要把領導整個 context 重跑一輪），聚合後剩一次。
 # 送出前 state 必須已是 done —— 否則這則 DONE 沉進 log，而 dk-watch 也因為 state 沒 done
@@ -150,6 +200,7 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
   [ -z "$err" ] || { echo "dk-msg: state 格式錯：$err" >&2; exit 2; }
   round_answered
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  [ "$sub" = 0 ] || sub_dev_done
   wake_watch; exit 0
 fi
 
@@ -249,6 +300,61 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
     printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
+
+# ── 子代理模式：沒有人可以叫醒誰，訊息一律先落盤；要送到員工手上的由領導照印出的 SendMessage 送。
+sub_relay() { # 印出待轉清單裡收得到的那幾則並移出；沒綁 id 的留著
+  local q="$dir/.workers/relay" to msg id n=0 kept=0
+  mkdir -p "$dir/.workers"
+  exec 7>"$dir/.workers/relay.lock"; flock -w 5 7 || true
+  if [ -s "$q" ]; then
+    : > "$q.keep"; : > "$q.new"
+    while IFS=$'\t' read -r to msg; do
+      [ -n "$to" ] || continue
+      id=$(dk_worker_id "$dir" "$to")
+      if [ -z "$id" ] || ! in_panes "$to"; then
+        printf '%s\t%s\n' "$to" "$msg" >> "$q.keep"; kept=$((kept + 1))
+        echo "dk-msg: 留在清單：$to 還沒綁 agent id（dk-spawn --bind $to <agent id>；已經關掉就先 --resume 重派）：$msg" >&2
+        continue
+      fi
+      target="$to"; type="${msg%%]*}"; type="${type#[}"
+      dk_sub_send "$id" "$msg$(delivered_note)" | tee -a "$q.new"; n=$((n + 1))
+      if [ "$type" = TASK ] || [ "$type" = BUG ]; then redispatch "$to"; fi
+    done < "$q"
+    if [ "$n" -gt 0 ]; then mv "$q.new" "$q.last"; else rm -f "$q.new"; fi
+    mv "$q.keep" "$q"
+  fi
+  exec 7>&-
+  if [ "$n" -gt 0 ]; then echo "照抄上面 $n 則送出；要再看一次用 dk-msg --relay --again，更早的在 $log"
+  elif [ "$kept" = 0 ]; then echo "沒有待轉的訊息"; fi
+}
+sub_send() {
+  local id
+  if [ "$target" = "$leader" ]; then   # 員工→領導：領導在員工這一輪結束時會看到，不必送
+    echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+    sub_dev_done; return 0
+  fi
+  if ! in_panes "$target"; then
+    echo "dk-msg: 員工名單沒有 $target（沒派過或已經收工），沒送、沒記" >&2; return 1
+  fi
+  if [ "$sender" = "$leader" ]; then
+    id=$(dk_worker_id "$dir" "$target")
+    if [ -z "$id" ]; then
+      echo "dk-msg: $target 還沒綁 agent id，沒送、沒記：先 dk-spawn --bind $target <agent id>（派出時 Agent 工具回傳的那一串）再送一次；id 找不到了就 dk-spawn … --resume 重派" >&2
+      return 1
+    fi
+    echo "dk-msg: 照抄這個呼叫送給 $target："
+    dk_sub_send "$id" "$line$(delivered_note)"
+  else
+    mkdir -p "$dir/.workers"
+    ( flock -w 5 9 || true; printf '%s\t%s\n' "$target" "$line" >> "$dir/.workers/relay" ) 9>"$dir/.workers/relay.lock"
+    echo "dk-msg: 已排進待轉清單，由領導轉給 $target。要等回覆就寫好 state、結束這一輪，最後一則說有訊息待轉"
+  fi
+  if [ "$type" = TASK ] || [ "$type" = BUG ]; then redispatch "$target"; fi
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  note_rework || true
+}
+if [ "$relay_mode" = 1 ]; then sub_relay; exit 0; fi
+if [ "$sub" = 1 ]; then sub_send || exit 1; exit 0; fi
 
 # dev → qa 的 [DONE] 改背景送：qa 多半正在寫探測腳本，前景等它閒下來會把 dev 的 pane 卡住
 # 12–30 分（下游專案 A 的 autofold 22／13 分、下游專案 B 30 分），而 qa 本來就會自己看 dev 的 state 開工。
