@@ -3,10 +3,39 @@
 以 herdr 為底的多模型 AI 團隊：一位領導（Claude Code）在主 pane 審查需求、拆波、派工、決策；員工（claude / codex / agy）各佔一個 pane 實作、測試、互相傳訊；所有記憶是小型 markdown，領導失憶可一鍵恢復。設計文件見原始 repo 的 docs/。
 
 ## 前置需求
-- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。
+- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗（在 pane 內與 dk-* 的檢查只限 `panes` 模式，子代理任務見「員工怎麼派」）。
 - git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的就夠）。`flock` 是軟依賴：缺了 `dk_env_set` 退化成無鎖寫入，不會崩。
 - 至少一個 AI CLI：`claude` / `codex` / `agy`。領導這一側用哪個由 `settings.env` 的 `DK_LEADER_KIND` 決定（預設 `claude`，`/dkbo-init` 會問）；其餘當員工與第二、第三意見。
 - 目標專案是 git repo，且工作樹乾淨。
+
+## 員工怎麼派：panes 或 subagent
+上面的 herdr 前置是 `panes` 模式與安裝用的。
+
+「領導派員工」有兩種，`settings.env` 的 `DK_STAFF_MODE`（預設 `panes`）或單一任務 `dk-task-new … --staff panes|subagent` 二選一，建任務時就凍結。
+
+| | `panes`（預設） | `subagent` |
+|---|---|---|
+| 員工是什麼 | herdr 窗格裡的 AI CLI | Claude Code 內建子代理 |
+| kind | claude / codex / agy 可混用 | 只能用 claude（其他直接拒絕，不默默替換） |
+| herdr | 要裝、且在它的 pane 內 | 仍要裝好（`install.sh` 會檢查，沒裝就裝不起來；不必在 pane 內跑）；跑任務不需要 herdr 在跑 |
+| 守望與 guard | 有 | 沒有 |
+| 同時任務 | 可多個 | 一個專案一個 |
+
+**怎麼選**：要不同 kind 的第二意見、要人不在時有守望盯著、或要同時跑多個任務，選 `panes`；不想或不能待在 herdr pane 裡（例如雲端 session 或一般終端機；那台機器仍要裝好 herdr）、只用 Claude Code、一次做一個任務、願意自己盯，選 `subagent`。任務目錄、brief、state、report、裁定、各道閘與分檔（S/M/L 的 model／effort）兩者相同。
+
+**子代理模式的限制**
+- 安裝仍要先裝好 herdr（`install.sh` 檢查版本，不必在 pane 內跑；安裝貼上段開頭的 `HERDR_ENV` 檢查那一行可拿掉）。沒有 herdr 在跑時 `dk-pending`、`dk-ship` 的桌面通知不會推，待決事項要自己看。
+- 僅 Claude：只能用 claude；不能指定 cwd（派工單寫絕對路徑），角色檔或審查名單的其他 kind 會在派人前失敗。
+- 沒有守望：沒有 `[BLOCKED]`／`[LIMIT]`／`[TIMEOUT]` 推送，也沒有整波逾時。
+- 員工沒有 dkbo guard，起始目錄是主樹；結波時比對主樹快照（只看主 repo，`.gitignore` 的檔看不到）。
+- reviewer 的唯讀只靠提示約束。
+- `/clear` 後不會自動補回進度，要重叫 `/dkbo-run` 跑 `dk-resume`；舊子代理能否續傳未載明，用 `dk-spawn … --resume` 重派。
+- `CLAUDE_CODE_EFFORT_LEVEL` 有設時蓋過呼叫的 effort；逐次指定 effort 需要支援 effort 參數的 Claude Code 版本。
+- 同時只能有一個進行中的子代理任務；雜務、BOSS、佇列仍需 herdr（佇列任務一律 panes）。
+
+子代理能力查自官方文件（`code.claude.com/docs/en/sub-agents`、`tools-reference`、`hooks`）：子代理預設可再開三層（派工提示禁止它再開子代理）、`SendMessage` 可用 agent ID 續傳、背景子代理的權限詢問浮到主 session、子代理不能指定 cwd；`/clear` 之後能否續傳舊子代理，文件未載明。
+
+**子代理模式怎麼跑**：`/dkbo-plan` 開任務時帶 `--staff subagent`，`/dkbo-run` 照 run 篇「子代理模式」。腳本叫不了 Agent 工具：`dk-spawn` 寫派工單 `spawn/<agent>.md` 並印呼叫方式，領導呼叫後用 `dk-sub id <agent> <agentId>` 記 ID、子代理回 `[DONE]` 後跑 `dk-sub done <agent>`；`dk-msg` 只記 log 並印要用 SendMessage 送的內容。不在 herdr 裡時任務綁在 `.sessions/subagent`，`dk-resume <任務>` 可重新綁定。
 
 ## 多 repo 專案（前後端分倉）
 `settings.env` 的 `DK_REPOS` 空字串是單 repo 模式（既有行為不變）；設了它（`/dkbo-init` 會問，見「日常使用」的交棒段），一個任務就會對每個 repo 各切一個 worktree。前端 repo 通常要裝依賴才能跑測試，用 `DK_SETUP_CMD`／`DK_SETUP_CMD_<名>` 這個鉤子，在每個 worktree 切好之後、乾淨環境裡各跑一次，建議寫法：

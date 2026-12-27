@@ -2,6 +2,11 @@
 
 所有訊息一律用 `$DK_ROOT/bin/dk-msg <對象> "[類型] 內文"`（下文簡寫 dk-msg；`DK_ROOT` 是你 pane 的環境變數）。腳本補寄件人、時間，寫進 messages.log，並等對方閒置才送。內文一到三句、≤200 字元，細節寫在你的 state 或 report 檔並指路，不貼程式碼。對象可寫 `leader`，也可以只寫角色短名（`reviewer-a`、`qa`），腳本會補上任務前綴；名字在 herdr 查不到時自動改走那個 pane 的 id。你不必自己去查註冊名，但送不到仍會回非零。
 
+## 子代理模式
+任務的 `DK_STAFF="subagent"` 時你是領導用 Agent 工具開的子代理（派工單 `spawn/<agent>.md` 就是首段提示），本協定照用，只有這些不同：
+- 沒有 pane、沒有 `DK_*` 環境變數：路徑一律用派工單給的絕對路徑；**不要跑 dk-msg 或其他 dk-***。文件裡要傳訊的地方改寫進最後回覆（`[DONE]`／`[FIXED]`／`[ESCALATE]`／`[BUG] <成員>`；修完退回的問題回 `[FIXED]` 帶一句根因）；state 與 report 照寫。領導用 SendMessage 回你。
+- 你沒有 dkbo guard：下面「停止條件」的危險指令全靠自己守。禁止再開子代理。reviewer 的唯讀只靠提示約束。
+
 ## 你要讀的
 首段提示指向你的切片 `tasks/<t>/briefs/<你的 state 名>.md`（你的波次列、所有權、共用契約與驗收標準全文、同波成員）。完整 `brief.md` 仍可讀，但以切片為準；切片沒寫的所有權就不是你的。
 

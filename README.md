@@ -45,7 +45,7 @@
 
 ## 快速開始
 
-前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。
+前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗；「在 pane 內」與 dk-* 的檢查只限 `panes` 模式，子代理任務見「員工怎麼派」；低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。
 
 把下面整段貼給在 herdr 內、目標專案根目錄開啟的 Claude Code：
 
@@ -74,6 +74,32 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 | reviewer | 只讀差異包出意見（規格合規 / Important / Minor），不改碼 |
 
 kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet）、`codex`（gpt-5.5）、`agy`（gemini）。reviewer 可指定不同 kind 取得真正的第二意見。
+
+## 員工怎麼派：panes 或 subagent
+
+「領導派員工」有兩種，`settings.env` 的 `DK_STAFF_MODE`（預設 `panes`）或單一任務 `dk-task-new … --staff panes|subagent` 二選一，建任務時就凍結。
+
+| | `panes`（預設） | `subagent` |
+|---|---|---|
+| 員工是什麼 | herdr 窗格裡的 AI CLI | Claude Code 內建子代理 |
+| kind | claude / codex / agy 可混用 | 只能用 claude（其他直接拒絕，不默默替換） |
+| herdr | 要裝、且在它的 pane 內 | 仍要裝好（`install.sh` 會檢查，沒裝就裝不起來；不必在 pane 內跑）；跑任務不需要 herdr 在跑 |
+| 守望與 guard | 有 | 沒有 |
+| 同時任務 | 可多個 | 一個專案一個 |
+
+**怎麼選**：要不同 kind 的第二意見、要人不在時有守望盯著、或要同時跑多個任務，選 `panes`；不想或不能待在 herdr pane 裡（例如雲端 session 或一般終端機；那台機器仍要裝好 herdr）、只用 Claude Code、一次做一個任務、願意自己盯，選 `subagent`。任務目錄、brief、state、report、裁定、各道閘與分檔（S/M/L 的 model／effort）兩者相同。
+
+**子代理模式的限制**
+- 安裝仍要先裝好 herdr（`install.sh` 檢查版本，不必在 pane 內跑；下面貼上段開頭的 `HERDR_ENV` 檢查那一行可拿掉）。沒有 herdr 在跑時 `dk-pending`、`dk-ship` 的桌面通知不會推，待決事項要自己看。
+- 僅 Claude：只能用 claude；不能指定 cwd（派工單寫絕對路徑），角色檔或審查名單的其他 kind 會在派人前失敗。
+- 沒有守望：沒有 `[BLOCKED]`／`[LIMIT]`／`[TIMEOUT]` 推送，也沒有整波逾時。
+- 員工沒有 dkbo guard，起始目錄是主樹；結波時比對主樹快照（只看主 repo，`.gitignore` 的檔看不到）。
+- reviewer 的唯讀只靠提示約束。
+- `/clear` 後不會自動補回進度，要重叫 `/dkbo-run` 跑 `dk-resume`；舊子代理能否續傳未載明，用 `dk-spawn … --resume` 重派。
+- `CLAUDE_CODE_EFFORT_LEVEL` 有設時蓋過呼叫的 effort；逐次指定 effort 需要支援 effort 參數的 Claude Code 版本。
+- 同時只能有一個進行中的子代理任務；雜務、BOSS、佇列仍需 herdr（佇列任務一律 panes）。
+
+子代理能力查自官方文件（`code.claude.com/docs/en/sub-agents`、`tools-reference`、`hooks`）：子代理預設可再開三層（派工提示禁止它再開子代理）、`SendMessage` 可用 agent ID 續傳、背景子代理的權限詢問浮到主 session、子代理不能指定 cwd；`/clear` 之後能否續傳舊子代理，文件未載明。
 
 ## 產品資料夾（一個產品多個 repo）
 
@@ -140,7 +166,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 指令一覽
 
-全部在 `.dkbo/bin/`，全部封裝 herdr，只有領導會用到；員工只用 `dk-msg`。
+全部在 `.dkbo/bin/`，封裝 herdr（子代理任務改由 Claude Code 子代理跑，見「員工怎麼派」），只有領導會用到；員工只用 `dk-msg`。
 
 | 指令 | 做什麼 |
 |---|---|
@@ -149,7 +175,8 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看 |
 | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]` | 列出熔斷中的 kind 與恢復時間（本專案的，加上同一台機器其他專案登記的帳號層熔斷）；解除一個 kind 的熔斷；從其他來源確認額度耗盡時手動登記（沒給 `--until` 就猜現在＋5 小時） |
-| `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log |
+| `dk-msg <對象> "[類型] 內文"` | 等對方閒置再送訊息，記進 messages.log（子代理任務只記 log，印要領導用 SendMessage 送的內容） |
+| `dk-sub id <agent> <agentId>` / `dk-sub done <agent>` | 只用在子代理任務：記下 Agent 工具回的 ID；子代理回 `[DONE]` 後檢查 state 並代記，dev 全交齊就提示進審查 |
 | `dk-review-pack N` / `dk-review` | 打包差異；派 1 到 3 位 reviewer，人數與檔位照 `dk-tier` 的等級 |
 | `dk-tier [N]` | 看 diff 判審查等級 small／medium／heavy（程式行數、危險類別）；`--raise heavy "<理由>"` 往上調 |
 | `dk-wave-close` | 四道閘後關 pane，並在 worktree 內 commit 這一波 |
@@ -179,7 +206,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   skills/             init、add-role、auto（自動佇列）、boss（BOSS 層）、verify（實跑驗收），與大腦／計畫／執行三篇階段規範（install.sh 會 symlink 進 .claude/skills 與 .agents/skills）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_REVIEW_TIER、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE、DK_STAFF_MODE
   settings.local.env  這台主機專用、不進版控的蓋寫（可省略；範本在 templates/）；DK_PRIVATE_WORDS 只能寫在這裡
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔

@@ -45,5 +45,5 @@ dk_first_prompt_sub() { # AGENT ROLE TASK_DIR STATE_FILE RESUME BRIEF_FILE REPOR
   printf '%s\n' "你的 state 檔是 $4（touched 清單以外 ≤20 行，每完成一個子步驟就覆寫）；報告檔是 $7（不限行數，照 $DK_ROOT/templates/report-employee.md，「## 測試」必填）。只能修改 brief 檔案所有權劃給你的檔案。$ro"
   printf '%s\n' "你沒有 DK_* 環境變數，文件裡的 \$DK_ROOT 一律指 $DK_ROOT。不要跑 dk-msg 或其他 dk-* 指令：角色檔、PROTOCOL、切片裡要你傳訊息的地方，一律改成寫進最後回覆。禁止再開子代理（不要用 Agent／Task 工具）、禁止自行開 pane。"
   printf '%s\n' "讀完後建立 state 檔並開始做分給你的項目。${tdd}碰到 bug 或測試紅了，先讀 $DK_ROOT/methods/debugging.md 再動手。$wait_for$resume"
-  printf '%s\n' "交件：state 與報告都寫好（完成時 status: done），最後回覆一行「[DONE] …」；需要決策或做不下去回「[ESCALATE] …」；要 dev 修的問題回「[BUG] <成員> …」（重現步驟寫在 state）。"
+  printf '%s\n' "交件：state 與報告都寫好（完成時 status: done），最後回覆一行「[DONE] …」；修完退回的 BUG 回「[FIXED] <一句根因>」；需要決策或做不下去回「[ESCALATE] …」；要 dev 修的問題回「[BUG] <成員> …」（重現步驟寫在 state）。"
 }

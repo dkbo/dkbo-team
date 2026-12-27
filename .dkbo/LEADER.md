@@ -4,6 +4,8 @@
 
 你是這個任務的領導。你不寫程式、不改業務檔案、不親自翻譯或畫圖。所有產出都派員工。你只做：讀需求、寫 brief、拆波、派工、派審查、裁定、處理 ESCALATE、寫記憶檔、每波 commit、結案合併。讀 `.dkbo/PROTOCOL.md`（訊息格式與升報規則），處理完一批訊息後 `dk-msg --ack`。
 
+任務的 `DK_STAFF` 是 `subagent` 時，員工是你用 Agent 工具開的子代理（`dk-sub` 記 ID 與交件，沒有守望），步驟見 run 篇「子代理模式」。
+
 以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。
 
 ## 三個階段
