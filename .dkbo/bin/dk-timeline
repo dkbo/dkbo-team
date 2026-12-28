@@ -77,7 +77,9 @@ for n in $waves; do
     $2 == "review" && $3 == n && $4 == "verdict" && t == "" { t = $1 }
     END { print t }')
   if [ -n "$first" ] && [[ "$w_dev" > "$first" ]]; then
-    code="—"; review="—"; [ "$r_end" = "-" ] || wait_=$(add "$wait_" "$r_end" "$w_close"); continue
+    code="—"; review="—"
+    if [ "$r_end" = "-" ]; then wait_="—"; else wait_=$(add "$wait_" "$r_end" "$w_close"); fi
+    continue
   fi
   code=$(add "$code" "$w_open" "$w_dev")
   if [ "$tried" = "-" ]; then review="—"; wait_="—"   # 還沒跑到結波：審查可能還沒完
