@@ -35,3 +35,4 @@
 | 2026-12-26 | 產品層改用 AGENTS.md | task | done | merged f4fdf8b |
 | 2026-12-26 | 員工可選子代理 | task | done | merged 93b9060 |
 | 2026-12-27 | 輕量路線與流程調整 | task | done | merged 313d9c9 |
+| 2026-12-28 | .gitignore 補任務執行期檔 3 行 | chore | abandoned | 輕量，必改 0 |
