@@ -34,7 +34,7 @@
 1. 你叫 `/dkbo-plan`，對它說「開任務 login，顯示名『使用者登入』，需求是…」。
 2. 領導先判流程級別（小／中／大，一句話講原因，你可以改）：小改不開任務、直接派雜務（程式改動預設走輕量路線）；大的任務寫 brief 前先追問你最多 5 題。接著寫 `brief.md`：目標、驗收標準（每條附檢查方法）、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`，第 2 輪只複查改過的地方）。第 1 輪必改為 0 就過；有必改時中改完可收尾、大至少審 2 輪（收尾要逐條交代；審途中自行由大改中的仍要 2 輪；佇列任務含已移出佇列的，仍要必改為 0），上限 4 輪、到上限由你決定。過了才把需求原文、brief、裁定摘要、級別與沒有再複審的必改給你確認。這是**關卡①**。
 3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/README.md](.dkbo/README.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個新 tab（label 是 `<產品>・<任務>・<狀態>`，見「取名與遠端控制」），並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
-4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，修必改續用原本那位；同一個 bug 修兩輪沒好就換人。整枝評議後、合併前領導跑一次整套測試。
+4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，修必改續用原本那位；同一個 bug 修兩輪沒好就換人。整套測試：設了 `DK_PR_BASE` 的專案交給 PR 的 CI（CI 沒跑整套的照沒設的做）；沒設的，整枝評議後、合併前領導跑一次。
 5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
 6. qa DONE 且審查裁定完成，`dk-wave-close`：四道閘 —— 裁定行、每位 dev 的 `## 測試`、`DK_TEST_CMD`、真實 diff 的越界比對 —— 缺一不放行，然後關 pane 並在 worktree 內 commit（`-m` 可指定訊息）。
 7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。關卡①你還要決定結案方式（`等人`、`自動合併`、`自動合併並關 tab`，預設等人）：選了自動，領導寫完報告後改跑 `dk-task-close --auto`，十個條件全部成立才合併，否則退回關卡③並寫明原因（細節見 `.dkbo/README.md` 的「結案方式」）。
@@ -245,7 +245,7 @@ tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標�
 shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh   # 目標零警告
 ```
 
-本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版；整套由領導在任務合併前跑一次（`tests/run.sh --jobs 4`），CI 也會跑（每個 PR，含到 `beta` 的，以及往正式版那條路）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
+本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta --jobs 4`：本機結波與結案只跑精簡版；整套由 CI 跑（每個 PR，含到 `beta` 的，以及往正式版那條路）；本倉設了 `DK_PR_BASE`，領導不在本機跑整套（自己想跑就 `tests/run.sh --jobs 4`）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
 
 `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
 

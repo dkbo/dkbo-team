@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 changed_files() { # <base>：印出要跑的測試檔
-  local base="$1" diff dirty new f key b t libs
+  local base="$1" diff dirty new f key pat b t libs
   libs=(tests/unit/*.bash); [ -f "${libs[0]}" ] || libs=()   # 拆檔共用的函式：提到被改檔的也要算
   diff=$(git -c core.quotePath=false diff --name-only --no-renames "$base...HEAD") || return 1
   # 本機結波是 commit 之前跑的；CI 的乾淨 checkout 這兩份是空的
@@ -30,6 +30,18 @@ changed_files() { # <base>：印出要跑的測試檔
         ''|.dkbo/tasks/*|.dkbo/decisions.md|changes/*) continue;;
         tests/unit/*.bats|tests/unit/*.bash) if [ -f "$f" ]; then echo "$f"; fi; continue;;
         .dkbo/bin/*|.dkbo/lib/*|.dkbo/hooks/*|.dkbo/kinds/*|tools/*) key=${f##*/};;
+        # 常被提到的設定與說明檔：很多測試只是在夾具裡寫自己的那一份，提到不等於有關。只選真的讀本倉這個檔的；
+        # 漏掉的由 PR 的 CI 整套補上。
+        .dkbo/settings.env) grep -lE 'REPO_ROOT[^ ]*settings\.env' tests/unit/*.bats ${libs[@]+"${libs[@]}"} || true; continue;;
+        README*.md|*/README*.md|CHANGELOG.md|.dkbo/skills/*/SKILL.md|\
+        .dkbo/PROTOCOL.md|.dkbo/SUBAGENTS.md|.dkbo/LEADER.md|.dkbo/PROJECT.md|.dkbo/CLOUD.md|.dkbo/status-schema.md)
+          key=${f#.dkbo/}; printf '%s\n' tests/unit/25_docs_*.bats
+          pat=${key//./\\.}
+          grep -lE "(REPO_ROOT|DK_ROOT)[^ ]*$pat" tests/unit/*.bats ${libs[@]+"${libs[@]}"} || true
+          # 檔名在 for 清單、下一行才用 "$REPO_ROOT/$f" 讀的寫法
+          { grep -lE "^[[:space:]]*for [a-z_]+ in [^;]*$pat" tests/unit/*.bats ${libs[@]+"${libs[@]}"} || true; } |
+            while IFS= read -r t; do grep -lE '(REPO_ROOT|DK_ROOT)\}?/[^ ]*\$' "$t" || true; done
+          continue;;
         *.md) key=${f#.dkbo/}; printf '%s\n' tests/unit/25_docs_*.bats;;
         *) key=${f#.dkbo/};;
       esac

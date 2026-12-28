@@ -48,6 +48,9 @@ T
   for f in PROTOCOL.md roles/backend.md roles/frontend.md; do has "$DK_ROOT/$f" '只跑跟改動相關的測試檔' '不跑整套'; done
   line_has "$DK_ROOT/PROTOCOL.md" '- 測試：' '`dk-wave-close`' '`DK_TEST_CMD`' '精簡版' '整枝評議裁定後、合併前' '領導'
   line_has "$DK_ROOT/skills/run/SKILL.md" '2. 關卡③前先整分支評議' '裁定後、合併前由你跑一次整套' '`tests/run.sh --jobs 4`' '紅了不合併' '退給原本那位'
+  line_has "$DK_ROOT/PROTOCOL.md" '- 測試：' '`DK_PR_BASE`' 'PR 的 CI'
+  line_has "$DK_ROOT/skills/run/SKILL.md" '2. 關卡③前先整分支評議' '有設（走 PR 交付）：整套交給 PR 的 CI' '只跑相關測試' '不能寫全過' '沒設：'
+  for f in roles/backend.md roles/frontend.md; do line_has "$DK_ROOT/$f" '`DK_PR_BASE`' 'PR 的 CI' '領導在合併前跑一次'; done
   line_has "$DK_ROOT/skills/plan/SKILL.md" '3. 寫 `brief.md`' '`## 測試閘`' '只跑跟改動相關的' '`DK_TEST_CMD` 由結波跑'
   line_has "$DK_ROOT/templates/brief.md" '`## 測試閘`' '只跑跟改動相關的' '結波'
   # 舊句子不能留著
