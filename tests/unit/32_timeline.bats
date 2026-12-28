@@ -174,6 +174,15 @@ T=2026-01-01T
   has_line '| 審查來回（含修必改） | — |'
 }
 
+@test "分段：交件前就派審查、dev-done 比第一則裁定晚 → 寫程式與審查都印 —" {
+  split_task "${T}00:00 task-new split" "${T}00:11 wave-open 1 base a" "${T}00:40 review 1 spawned b" \
+    "${T}00:50 review 1 verdict a: important 1" "${T}02:00 review 1 verdict a: ok" "${T}02:05 dev-done wave 1 (1: a)" \
+    "${T}02:10 wave-close 1 tests ok (x) 1 agents closed"
+  has_line '| 寫程式 | — |'
+  has_line '| 審查來回（含修必改） | — |'
+  has_line '| 等測試與結波 | 10m |'
+}
+
 @test "分段：波還沒關、整枝評議重派還沒回 → 審查印 —" {
   split_task "${T}00:00 task-new split" "${T}00:11 wave-open 1 base a" "${T}00:41 dev-done wave 1 (1: a)" \
     "${T}00:50 review 1 verdict a: important 1"

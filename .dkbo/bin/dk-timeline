@@ -70,9 +70,14 @@ for n in $waves; do
     $2 == "wave-close" && $3 == n && $4 == "tests" { if (t == "") t = $1; if ($NF == "closed") c = $1 }
     $2 == "review" && $3 == n && $4 == "verdict" && t == "" { e = $1 }
     END { print (e == "" ? "-" : e), (t == "" ? "-" : t), (c == "" ? "-" : c) }')"
-  # 沒有派審查的紀錄時，dev 的終點取最後一次交件；它比裁定還晚＝混了返工，兩段都算不出來
-  if [ "$r_end" != "-" ] && [[ "$w_dev" > "$r_end" ]] && [ -z "$(pick review "$n" spawned)" ]; then
-    code="—"; review="—"; wait_=$(add "$wait_" "$r_end" "$w_close"); continue
+  # 第一則裁定比 dev 的終點還早（審查在交件前就派了，或沒有派審查的紀錄而取到返工後的交件）：
+  # 「交件」那一筆混了審查與返工，寫程式與審查都算不出來
+  first=$(printf '%s\n' "$view" | awk -v n="$n" '
+    $2 == "wave-open" && $3 == n { t = "" }
+    $2 == "review" && $3 == n && $4 == "verdict" && t == "" { t = $1 }
+    END { print t }')
+  if [ -n "$first" ] && [[ "$w_dev" > "$first" ]]; then
+    code="—"; review="—"; [ "$r_end" = "-" ] || wait_=$(add "$wait_" "$r_end" "$w_close"); continue
   fi
   code=$(add "$code" "$w_open" "$w_dev")
   if [ "$tried" = "-" ]; then review="—"; wait_="—"   # 還沒跑到結波：審查可能還沒完
