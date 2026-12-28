@@ -1,0 +1,1 @@
+- fix(repo): .gitignore 補上任務執行期檔 3 行（.blocked/、.panes、.panes.tmp），跑 install.sh 不再改到它
