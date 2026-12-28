@@ -1,0 +1,3 @@
+- fix(dk-ws): 判斷資料夾有沒有寫進 .gitignore 時只認 .gitignore 這個來源；git 被包過的環境（例如雲端 session）不再把 .git/info/exclude 誤當成 .gitignore
+- fix(tests): 夾具不再帶進主樹的雜務紀錄（tasks/_chores/），輕量雜務收尾 commit 紀錄後雜務測試不會變紅
+- 測試：+2（36_fixture 1、48_ws_b 1）
