@@ -26,3 +26,5 @@ touched:
 
 ---
 關閉：2026-12-28T04:59 abandoned — .gitignore 補 3 行與 changes 小檔已 commit（2b142d1）；暫存 clone 跑 install.sh 後 git status 乾淨
+
+補充：審過的 commit 2b142d1 沒有丟，改用一般 PR 進 beta，整套測試由 CI 跑。輕量路線收尾被 1 條紅測試擋下：`48_ws_b.bats` 的「審查 M2」在這台雲端機的 beta 原版也紅，因為雲端環境用自己的 git 包裝程式跑唯讀指令，`git check-ignore -v` 印出的路徑不再是 `.git/info/exclude`，`dk-ws` 的 `repo_ignored` 認不出來。跟這次改動無關。
