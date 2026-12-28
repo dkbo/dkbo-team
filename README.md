@@ -245,7 +245,7 @@ tests/smoke/kind-smoke.sh             # 對真 AI CLI 驗證各 kind 的旗標�
 shellcheck .dkbo/bin/* .dkbo/lib/*.sh .dkbo/install.sh .dkbo/kinds/*.sh .dkbo/hooks/dk-guard .dkbo/hooks/dk-session tools/changelog-release tools/release tools/pr-policy tools/ci-dedupe tests/run.sh   # 目標零警告
 ```
 
-本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta`：本機結波與結案只跑精簡版；整套由 CI 跑（每個 PR，含到 `beta` 的，以及往正式版那條路）；本倉設了 `DK_PR_BASE`，領導不在本機跑整套（自己想跑就 `tests/run.sh --jobs 4`）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
+本倉的 `DK_TEST_CMD` 是 `tests/run.sh --changed origin/beta --jobs 4`：本機結波與結案只跑精簡版；整套由 CI 跑（每個 PR，含到 `beta` 的，以及往正式版那條路）；本倉設了 `DK_PR_BASE`，領導不在本機跑整套（自己想跑就 `tests/run.sh --jobs 4`）。取捨是本機綠燈只代表跟改動有關的測試過了，漏網的要開 PR 才紅；想在本機跑整套就 `tests/run.sh --jobs "$(nproc)"`。CI 分 8 份，照 `tests/durations.tsv` 的秒數分配；要更新秒數跑 `tests/run.sh --jobs "$(nproc)" --record` 再 commit（表裡沒有的檔照條數估，不會漏跑）。
 
 `tests/e2e/RUNBOOK.md` 是人工走一次完整任務的腳本，用 `example/` 當目標專案。所有腳本改動都先寫失敗的 bats 測試再實作。
 
