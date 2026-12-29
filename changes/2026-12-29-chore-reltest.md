@@ -1,0 +1,3 @@
+- fix(cloud): `dk-cloud` 不在互動終端（領導代跑、排程、管線）時不再硬送而失敗，改成存好需求、印一行指令給人貼（exit 4）
+- chore(repo): 本倉的 `.claude/agents/dkbo-worker.md` 進版控，雲端開機就有員工定義檔
+- 測試：+1（64_cloud 1）

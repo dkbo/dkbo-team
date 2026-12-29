@@ -24,7 +24,7 @@
 .dkbo/bin/dk-cloud --file 需求.md --dry-run                      # 只看會送出什麼，不送
 ```
 
-它先檢查目前分支已推上去，再用 [templates/cloud.md](templates/cloud.md) 組好交代，叫 `claude --cloud` 開一個雲端 session。之後在 claude.ai/code 或手機看；想接回本機用 `claude --teleport`。真的送出去（不帶 `--dry-run`）還沒實跑。（未驗證）
+它先檢查目前分支已推上去，再用 [templates/cloud.md](templates/cloud.md) 組好交代，叫 `claude --cloud` 開一個雲端 session。之後在 claude.ai/code 或手機看；想接回本機用 `claude --teleport`。`claude --cloud` 只能在互動終端用：由領導（AI）、排程或管線叫 `dk-cloud` 時不會送，它把需求存好、印一行指令（exit 4），你在終端機貼上就送。在雲端機上再送雲端會被拒（403）；從自己電腦送出還沒實跑。（未驗證）
 
 ## 用 Projects 當總管
 

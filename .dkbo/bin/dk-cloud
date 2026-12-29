@@ -3,7 +3,7 @@
 # dk-cloud --file <需求檔> [--auto "<人的原話>"] [--dry-run]
 # 把一件事送到 Claude Code 雲端做：檢查雲端看得到這份程式，再用 templates/cloud.md 組好交代，叫 `claude --cloud`。
 # 預設做到開好 PR、不合併；--auto 帶上人親口的一句話，才會在 CI 全綠後合併進收件分支。
-# --dry-run 只印交代、不送。退出碼：0 送出、1 送出失敗、2 用法或前置不過、3 有還沒推上去的 commit。
+# --dry-run 只印交代、不送。退出碼：0 送出、1 送出失敗、2 用法或前置不過、3 有還沒推上去的 commit、4 這裡不是互動終端（印出要人在終端機跑的指令，沒有送）。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"
 bad() { echo "dk-cloud: $*" >&2; exit 2; }
@@ -42,4 +42,10 @@ text=$(NEED="$need" AUTH="$auth" BASE="$base" awk '
   { out = ""; if ($0 == "{{NEED}}") { print ENVIRON["NEED"]; next } put("{{AUTH}}", ENVIRON["AUTH"]); put("{{BASE}}", ENVIRON["BASE"]); print }' "$DK_ROOT/templates/cloud.md")
 if [ "$dry" = 1 ]; then printf '%s\n' "$text"; exit 0; fi
 command -v claude >/dev/null 2>&1 || bad "這台沒有 claude（Claude Code）"
+# claude --cloud 只在互動終端能用：領導（AI）的指令環境、排程、管線都不是，要交給人在終端機跑
+if [ "${DK_CLOUD_TTY:-}" != 1 ] && ! { [ -t 0 ] && [ -t 1 ]; }; then   # DK_CLOUD_TTY 只給測試用
+  f="$DK_ROOT/.sessions/cloud-$(date +%Y%m%d-%H%M%S)-$$.md"; mkdir -p "$DK_ROOT/.sessions"; printf '%s\n' "$need" > "$f"
+  cmd=$(printf 'cd %q && %q --file %q' "$root" "$DK_ROOT/bin/dk-cloud" "$f"); [ -z "$words" ] || cmd="$cmd --auto '${words//\'/\'\\\'\'}'"
+  printf 'dk-cloud: 還沒送：claude --cloud 要在互動終端才能用，這裡不是。檢查都過了，請人在終端機貼這一行：\n%s\n' "$cmd" >&2; exit 4
+fi
 cd "$root"; claude --cloud "$text" || { echo "dk-cloud: 送不出去（原因見上）。要用 claude.ai 帳號登入，而且 GitHub 已連接" >&2; exit 1; }
