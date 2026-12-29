@@ -79,7 +79,11 @@ fi
 # 編號只需要保證「同時在跑的不撞」，而 .sessions/chores/<agent> 存在 ⟺ 它還在跑，那才是該問的
 # 地方。從 _chores 檔案數來的全域遞增只增不減，而且人整理過那個目錄就會重算 —— 0.5.1 修的撞號
 # 正是那樣來的。改成回收最小可用號之後，編號與檔案佈局徹底脫鉤，號碼永遠停在同時在跑的件數。
-n=1; while compgen -G "$DK_ROOT/.sessions/chores/chore-*-$n" >/dev/null 2>&1; do n=$((n+1)); done
+# herdr 的 agent 名是整台共用的：別的專案正在用的號碼也要跳過，不然 agent start 會因為同名失敗。
+herdr_names=""
+[ "$workers" = subagents ] || herdr_names=$(herdr agent list 2>/dev/null | dk_json '.result.agents[]?.name // empty' 2>/dev/null || true)
+n=1; while compgen -G "$DK_ROOT/.sessions/chores/chore-*-$n" >/dev/null 2>&1 \
+  || grep -Eq "^chore-.*-$n(-rv)?\$" <<< "$herdr_names"; do n=$((n+1)); done
 agent="chore-$role-$n"; slug=$(dk_slug "${instr:0:24}"); slug="${slug:-chore$n}"
 dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args="$args $sess"   # pane 上看得出是哪位雜務員工（同 dk-spawn）
 guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard（同 dk-spawn）
