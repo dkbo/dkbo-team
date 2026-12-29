@@ -46,11 +46,11 @@ case "$cmd" in
       --until) [ $# -ge 2 ] || usage; until="$2"; shift 2;;
       --note)  [ $# -ge 2 ] && [ -n "$2" ] || usage; note="$2"; shift 2;;
       *) usage;; esac; done
-    now=$(date +%s)
+    read -r now now_local <<< "$(dk_now_both)"
     if [ -n "$until" ]; then
       # 本地牆鐘時間 → epoch 走分鐘差（同 dk_kind_recover_epoch 的 codex 分支），不用 date -d
       tmin=$(dk_ts_minutes "$until") || { echo "dk-kind: --until 要 YYYY-MM-DDTHH:MM（本地時間），收到 '$until'" >&2; exit 2; }
-      diff=$(( tmin - $(dk_ts_minutes "$(dk_now)") ))
+      diff=$(( tmin - $(dk_ts_minutes "$now_local") ))
       [ "$diff" -gt 0 ] || { echo "dk-kind: --until $until 已經過去" >&2; exit 2; }
       epoch=$(( now + diff * 60 )); ex=exact
     else

@@ -704,3 +704,87 @@ reminder='dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> 
   [ "$status" -eq 1 ]
   grep -q 'login-reviewer-a -> leader-login \[UNDELIVERED\] \[DONE\] 看完了' "$d/messages.log"
 }
+
+# ── 子代理模式 ────────────────────────────────────────────────────────────────
+sub_mode() { # setup 建好的任務改成子代理模式、波 1 開著（backend、frontend、qa 都在名單上），沒裝 herdr
+  no_herdr; claude_host sess-a; d="$DK_ROOT/tasks/$(date +%F)-login"; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/; s/^DK_WAVE=.*/DK_WAVE="1"/' "$d/.task.env"
+  fixture_brief "$d"; sed -i 's/^| 2 | 實作 | frontend-cart /| 1 | 實作 | frontend-cart /' "$d/brief.md"
+  printf 'login-backend subagent 1 dev 0 0\nlogin-frontend-cart subagent 1 dev 0 0\nlogin-qa subagent 1 review 0 0\n' > "$d/.panes"
+  mkdir -p "$d/.blocked"
+}
+sub_done() { # SNAME [內容] — 把 state 與 report 寫成交得了件的樣子
+  printf 'status: done\ntouched: []\nreport: state/%s.report.md\nnotes: %s\n' "$1" "${2:-x}" > "$d/state/$1.md"; echo r > "$d/state/$1.report.md"
+}
+as() { DK_AGENT="login-$1" DK_ROLE="${1%%-*}" dk-msg "${@:2}"; }
+
+@test "subworker AC6: 員工→leader 只寫 log 就 exit 0；格式、長度、dev 的 state 檢查照舊；不叫 herdr、不起守望" {
+  sub_mode; unset DK_NO_WATCH
+  run as qa leader "[QUESTION] 帳號在哪"; [ "$status" -eq 0 ]; grep -q ' login-qa -> leader-login \[QUESTION\] 帳號在哪$' "$d/messages.log"
+  run as qa leader "[HELLO] x"; [ "$status" -eq 2 ]
+  run as qa leader "[BUG] $(printf 'x%.0s' {1..201})"; [ "$status" -eq 2 ]
+  echo 'status: working' > "$d/state/backend.md"; run as backend leader "[DONE] x"; [ "$status" -eq 2 ]; [[ "$output" == *"status: done"* ]]
+  refute_grep ' login-backend -> ' "$d/messages.log"
+  [ -z "$(stub_calls)" ]; refute_grep 'watch\|events' "$d/process.md"
+}
+@test "subworker AC6: 員工→別的員工 exit 2、叫他寫給 leader 轉" {
+  sub_mode
+  run as qa login-backend "[BUG] x"; [ "$status" -eq 2 ]; [[ "$output" == *leader* ]]
+  sub_done backend; run as backend qa "[DONE] x"; [ "$status" -eq 2 ]; [ ! -s "$d/messages.log" ]
+}
+@test "subworker AC6: 沒帶身分的 dk-msg leader 擋下並提示帶環境變數；DECISION 照放" {
+  sub_mode
+  run dk-msg leader "[DONE] x"; [ "$status" -eq 2 ]; [[ "$output" == *派工檔* ]]; [[ "$output" == *DK_AGENT* ]]; [ ! -s "$d/messages.log" ]
+  run dk-msg leader "[DECISION] 記一筆"; [ "$status" -eq 0 ]
+}
+@test "subworker AC6: dev 都交了才記 dev-done，提醒領導續傳訊叫 qa；qa 已交就不提" {
+  sub_mode
+  sub_done backend; run as backend leader "[DONE] a"; [ "$status" -eq 0 ]; refute_grep dev-done "$d/process.md"
+  sub_done frontend-cart; run as frontend-cart leader "[DONE] b"; [ "$status" -eq 0 ]
+  grep -q ' dev-done wave 1 (2: backend, frontend-cart)$' "$d/process.md"
+  [[ "$output" == *"續傳訊叫 qa 開始"* ]]; grep -q -- '-> leader-login .*續傳訊叫 qa 開始' "$d/messages.log"
+  run as backend leader "[DONE] a"; [ "$(grep -c dev-done "$d/process.md")" -eq 1 ]   # 同一份再送一次不重記
+  sub_done qa; sub_done backend 改過; run as backend leader "[DONE] a2"; [ "$(grep -c dev-done "$d/process.md")" -eq 2 ]
+  [[ "$output" != *"叫 qa 開始"* ]]
+}
+@test "subworker AC6: 還沒派的 dev 也算沒交；待命成員與顧問 pm 不等" {
+  sub_mode; sed -i '/frontend-cart/d' "$d/.panes"; sub_done backend
+  run as backend leader "[DONE] a"; refute_grep dev-done "$d/process.md"
+  sed -i 's/^| 1 | 實作 | frontend-cart /| 1 | 待命 | frontend-cart /' "$d/brief.md"
+  printf 'login-frontend-cart subagent 1 dev 0 0\nlogin-pm subagent 1 dev 0 0\n' >> "$d/.panes"
+  run as backend leader "[DONE] a"; grep -q ' dev-done wave 1 (1: backend) standby: frontend-cart$' "$d/process.md"
+}
+@test "subworker AC6: 兩位同時交件，dev-done 只記一次" {
+  sub_mode; sub_done backend; sub_done frontend-cart; local i
+  for i in 1 2 3 4; do as backend leader "[DONE] a" >/dev/null & as frontend-cart leader "[DONE] b" >/dev/null & done; wait
+  [ "$(grep -c ' dev-done wave 1 ' "$d/process.md")" -eq 1 ]; [ "$(grep -c '\[DONE\] [ab]$' "$d/messages.log")" -eq 8 ]
+}
+@test "subworker AC6: 領導退回後清 latch、快照、計時；修好回 [FIXED] 會再記一次 dev-done" {
+  sub_mode; sub_done backend; sub_done frontend-cart; as backend leader "[DONE] a" >/dev/null; as frontend-cart leader "[DONE] b" >/dev/null
+  echo "2026-01-01T00:00 agent-id login-backend old1" >> "$d/process.md"; echo "2026-01-01T00:00 agent-id login-backend new2" >> "$d/process.md"
+  run dk-msg backend "[BUG] 空密碼沒擋"; [ "$status" -eq 0 ]
+  [[ "$output" == *"to: new2"* ]]; [[ "$output" == *"[BUG] from leader-login: 空密碼沒擋（你已交付過"* ]]; [[ "$output" == *'dk-process "rework'* ]]
+  grep -q ' leader-login -> login-backend \[BUG\] 空密碼沒擋$' "$d/messages.log"
+  [ ! -e "$d/.blocked/wave-1.devdone" ]; [ ! -e "$d/.blocked/wave-1.backend.done" ]
+  [ "$(cat "$d/.blocked/login-backend.spawn")" = "$(cksum < "$d/state/backend.md")" ]
+  [ "$(awk '$1=="login-backend"{print $3}' "$d/.panes")" -gt 1000 ]
+  sub_done backend 修好; run as backend leader "[FIXED] 少判空字串"; [ "$(grep -c dev-done "$d/process.md")" -eq 2 ]
+}
+@test "subworker AC6: 沒有 agent-id 或那個 id 是上一位的 → 說明怎麼辦，不印舊 id" {
+  sub_mode; echo '2026-01-01T00:00 spawn login-qa (claude L) override-kind isolated' >> "$d/process.md"
+  run dk-msg qa "[TASK] 開始驗"; [ "$status" -eq 0 ]
+  [[ "$output" == *"dk-spawn qa --tier L --kind claude --isolated --resume"* ]]; [[ "$output" == *"開始驗"* ]]
+  echo '2026-01-01T00:00 agent-id login-qa old1' >> "$d/process.md"; run dk-msg qa "[TASK] 開始驗"; [[ "$output" == *"to: old1"* ]]
+  echo '2026-01-01T00:00 spawn login-qa (claude L) resume' >> "$d/process.md"; run dk-msg qa "[TASK] 開始驗"
+  [[ "$output" != *"to: old1"* ]]; [[ "$output" == *'agent-id login-qa'* ]]
+}
+@test "subworker AC6: 對象不在名單上 → UNDELIVERED、exit 1" {
+  sub_mode; run dk-msg reviewer-z "[TASK] 複看"; [ "$status" -eq 1 ]; grep -q '\[UNDELIVERED\] \[TASK\] 複看$' "$d/messages.log"
+}
+@test "subworker AC6: 雜務不受影響，照舊要 herdr" {
+  sub_mode; DK_CHORE_FILE=x DK_LEADER=wB:p1 DK_AGENT=chore-it-1 run dk-msg leader "[DONE] x"; [ "$status" -eq 1 ]; [[ "$output" == *herdr* ]]
+}
+@test "subworker fix2: qa 的 state 還是上一波的 done 時，照樣提醒叫 qa" {
+  sub_mode; sub_done backend; sub_done frontend-cart; sub_done qa 上一波; cksum < "$d/state/qa.md" > "$d/.blocked/login-qa.spawn"
+  as backend leader "[DONE] a" >/dev/null; [[ "$(cat "$d/messages.log")" == *"續傳訊叫 qa 開始"* ]]
+}

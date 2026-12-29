@@ -15,22 +15,22 @@ section() { # FILE HEADING
   H="$2" awk '/^## /{s = (index($0, ENVIRON["H"]) == 1)} s' "$1"
 }
 
-@test "clearchore AC7: .dkbo/README.md 講 /clear 自動恢復：對誰有效、怎麼運作、DK_CTX_WARN" {
-  sec=$(section "$DK_ROOT/README.md" "## 清對話自動恢復")
+@test "clearchore AC7: .dkbo/MANUAL.md 講 /clear 自動恢復：對誰有效、怎麼運作、DK_CTX_WARN" {
+  sec=$(section "$DK_ROOT/MANUAL.md" "## 清對話自動恢復")
   for w in '`/clear`' '`dk-leader` 起的 claude 領導' '`dk-resume`' 'hooks/dk-session' 'claude-leader.settings.json' \
     'resume' 'compact' '只有 `/clear`' 'codex' 'agy' 'DK_CTX_WARN' '150000' '`"0"`' '100000'; do
     [[ "$sec" == *"$w"* ]] || { echo "清對話自動恢復段缺 $w"; false; }
   done
-  refute_grep -F '然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）' "$DK_ROOT/README.md"
+  refute_grep -F '然後叫 `/dkbo-run`（它第一步就是 `dk-resume`）' "$DK_ROOT/MANUAL.md"
 }
 
 @test "clearchore AC7: 目錄表的 kinds/ 列提到 kind_leader_args" {
-  line=$(grep -F '| `kinds/` |' "$DK_ROOT/README.md")
+  line=$(grep -F '| `kinds/` |' "$DK_ROOT/MANUAL.md")
   [[ "$line" == *'kind_leader_args'* && "$line" == *'claude-leader.settings.json'* ]] || { echo "kinds/ 列缺 kind_leader_args"; false; }
 }
 
-@test "clearchore AC7: .dkbo/README.md 講雜務測試關卡、exit 3／7、--skip-tests" {
-  sec=$(section "$DK_ROOT/README.md" "## 雜務測試關卡")
+@test "clearchore AC7: .dkbo/MANUAL.md 講雜務測試關卡、exit 3／7、--skip-tests" {
+  sec=$(section "$DK_ROOT/MANUAL.md" "## 雜務測試關卡")
   for w in 'dk-chore-close' 'DK_TEST_CMD' 'DK_SETUP_CMD' '依賴鉤子失敗' 'exit 1' 'exit 3' 'exit 7' \
     '--skip-tests "<原因>"' '沒有測試就合併' '.sessions/chores/<agent>.test.log' '--abandon' 'merge.lock' \
     '合併成功才關 pane' '主樹不能合併' '有會被合併覆蓋的未 commit 改動' '一開始就有未追蹤檔' '別 commit' \
@@ -59,7 +59,7 @@ section() { # FILE HEADING
   f="$DK_ROOT/skills/brain/SKILL.md"
   # 什麼算小改只寫在 LEADER.md「流程級別」，brain 篇引用不重寫
   has "$DK_ROOT/LEADER.md" '原因清楚' '同一模組' '三處以內' 'guard' '授權' '安全閘' '合併'
-  has "$f" '會先跑完整測試才合併' \
+  has "$f" '會先跑 `DK_TEST_CMD` 那條測試指令，綠了才合併' \
     'exit 7' 'exit 3' '--skip-tests' '把進度寫進雜務檔' '主樹不能合併' '有未 commit 改動' '別 commit' 'cherry-pick' '已追蹤檔' '分支有新 commit' 'detached HEAD' '找不到雜務分支的 worktree'
   [ "$(wc -l < "$f")" -le 40 ]
 }

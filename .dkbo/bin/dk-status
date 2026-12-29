@@ -97,6 +97,7 @@ lines($messages) as $ML
     branch: env("DK_BRANCH"),
     worktree: env("DK_WORKTREE"),
     task_tab: env("DK_TASK_TAB"),
+    workers: (if env("DK_TASK_WORKERS") == "subagents" then "subagents" else "panes" end),
     repo_names: ($R | map(.name)),
     current_wave: ($E.DK_WAVE | int_or_null),
     waves_planned: ([ $bwaves[].wave | select(. != null) ] | unique | length),
@@ -135,7 +136,7 @@ lines($messages) as $ML
                              else null end),
             closed_at: ($cl | if . == null then null else .ts end),
             tests: $tests,
-            tests_ok: ($tests | if . == null then null else (test("failed") | not) end),
+            tests_ok: ($tests | if . == null then null else (test("failed|^known-red ") | not) end),
             commits: [ $P[] | .rest | capture("^commit (?<sha>[0-9a-f]+) wave " + $n + "( repo (?<repo>[^ \t]+))?[ \t]*$")
                        | {repo: (.repo // null), sha: .sha} ]
           })),

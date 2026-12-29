@@ -235,6 +235,20 @@ future_ts() { # 分鐘數 → 從現在起算那一刻的本地 "YYYY-MM-DDTHH:M
   [[ "$row" == *" leader leader 人工登記" ]]
   [ "$(dk_epoch_to_local "$2")" = "$t" ]
 }
+@test "AC3: 換算途中剛好跨過整分，時間也不會差一分鐘" {
+  # 假的 date：每叫一次就過 1 秒，從第 59 秒開始
+  mkdir -p "$BATS_TEST_TMPDIR/fake"; real=$(command -v date); echo $(( $(date +%s) / 60 * 60 + 58 )) > "$BATS_TEST_TMPDIR/clock"
+  cat > "$BATS_TEST_TMPDIR/fake/date" <<SH
+#!/usr/bin/env bash
+n=\$(( \$(cat "$BATS_TEST_TMPDIR/clock") + 1 )); echo \$n > "$BATS_TEST_TMPDIR/clock"
+"$real" -d "@\$n" "\$@" 2>/dev/null || "$real" -r "\$n" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/fake/date"
+  t=$(future_ts 120)
+  echo $(( $(cat "$BATS_TEST_TMPDIR/clock") / 60 * 60 + 58 )) > "$BATS_TEST_TMPDIR/clock"
+  PATH="$BATS_TEST_TMPDIR/fake:$PATH" run dk-kind down codex --until "$t"
+  [ "$status" -eq 0 ]; [ "$output" = "kind codex down until $t" ]
+}
 @test "AC3: 沒給 --until → 現在＋5 小時標 guess；--note 寫進 hit" {
   run dk-kind down agy --note "人說 agy 週額度用完"; [ "$status" -eq 0 ]
   [[ "$output" == "kind agy down until "*" (guess)" ]]

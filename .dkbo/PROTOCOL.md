@@ -2,6 +2,8 @@
 
 所有訊息一律用 `$DK_ROOT/bin/dk-msg <對象> "[類型] 內文"`（下文簡寫 dk-msg；`DK_ROOT` 是你 pane 的環境變數）。腳本補寄件人、時間，寫進 messages.log，並等對方閒置才送。內文一到三句、≤200 字元，細節寫在你的 state 或 report 檔並指路，不貼程式碼。對象可寫 `leader`，也可以只寫角色短名（`reviewer-a`、`qa`），腳本會補上任務前綴；名字在 herdr 查不到時自動改走那個 pane 的 id。你不必自己去查註冊名，但送不到仍會回非零。
 
+子代理模式（沒有 pane，被派工檔叫起來）同一套格式，差在：身分與環境變數以派工檔為準、每次跑 `dk-*` 前帶整段；訊息只能寫給 `leader`，由領導轉（下文員工互傳的部分一律改走 `leader`）；寫完 state／report 與 `dk-msg` 就結束並回一句結果，不輪詢、不等訊息。細節見 `$DK_ROOT/SUBAGENTS.md`。
+
 ## 你要讀的
 首段提示指向你的切片 `tasks/<t>/briefs/<你的 state 名>.md`（你的波次列、所有權、共用契約與驗收標準全文、同波成員）。完整 `brief.md` 仍可讀，但以切片為準；切片沒寫的所有權就不是你的。
 
@@ -19,19 +21,20 @@
 
 `[BLOCKED]`、`[LIMIT]` 與 `[TIMEOUT]` 由 dk-watch 直接推給領導，員工不用送。`[BLOCKED]` 是卡在審批（畫面等人按一下），`[LIMIT]` 是撞到額度（該 kind 已熔斷），兩者的差別決定領導該叫你改做法重來還是該換 kind —— 不要把它們當成同一件事。
 
-**dev 的 `[DONE]` 只寫進 messages.log，不會叫醒領導。** 領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息 —— 每一則送達都是把領導的整個 context 重跑一輪，四人波四次，而領導在收齊之前也做不了下一步。你照常送，指令不變。兩個後果要記得：
+**dev 的 `[DONE]` 只寫進 messages.log，不會叫醒領導。**（子代理模式：`dev-done` 由 `dk-msg` 記，領導在子代理結束時被叫醒；下面講 dk-watch 與 pane 的部分只適用多窗格。） 領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息 —— 每一則送達都是把領導的整個 context 重跑一輪，四人波四次，而領導在收齊之前也做不了下一步。你照常送，指令不變。兩個後果要記得：
 
 1. **state 還不是 `status: done` 就送，dk-msg 會當場退回（exit 2）。** 聚合看的是 state 檔不是你的訊息 —— state 沒寫好，這一波會靜悄悄卡到整波逾時才有人吭聲。先寫 state 與 report，再送 `[DONE]`。
 2. **dev 送給 qa 的 `[DONE]` 在背景送**：dk-msg 當場返回，背景等 qa 閒下來再送，結果照常記 log。qa 多半正忙著準備，前景等它會把你的 pane 卡住十幾到三十分鐘；qa 本來就會看你的 state 開工，這一則是給停下來等的 qa 的叫醒訊號。dev 送給 dev 夥伴的 `[DONE]`（帶交接內容）照常前景送；qa、reviewer 與雜務員工的 `[DONE]` 也都照常即時送達。
 
 ## 規則
 - 同一波員工可以互相傳訊。`DK_ISOLATED=1` 的員工（reviewer）只能對 leader 傳訊。
-- 修復迴圈上限兩輪，以同一個 bug 計：BUG → FIXED → 再驗仍失敗 → **領導換一個腦袋**（`dk-spawn <角色> <別名> --handoff "<原因>"`，換 kind 或升檔位，已是 L 檔就加 `--effort high`；腳本自己落 ruling）→ 再驗仍失敗 → qa（或領導）ESCALATE，不再回 dev。同一個人再試一次跟換一個腦袋試一次不是同一件事，第二輪要換人。
+- 修必改、補漏續用原本那位，只有他卡住或上下文快滿才換；不同的必改各自算，不因為條數多就換人。修復迴圈上限兩輪，以同一個 bug 計：BUG → FIXED → 再驗仍失敗 → **領導換一個腦袋**（`dk-spawn <角色> <別名> --handoff "<原因>"`，換 kind 或升檔位，已是 L 檔就加 `--effort high`；腳本自己落 ruling）→ 再驗仍失敗 → qa（或領導）ESCALATE，不再回 dev。同一個人再試一次跟換一個腦袋試一次不是同一件事，第二輪要換人。
 - QUESTION 若 brief 沒有答案，被問的人不得自己決定；提問者 ESCALATE。同一波同一對員工 QUESTION 最多兩則。
 - 任何「選 A 或 B」、任何共用契約的變更，一律 ESCALATE。
 - 只能修改切片所有權劃給你的檔案。要動別人的檔 → 用 QUESTION 請擁有者改，或 ESCALATE。
 - 禁止使用 subagent、禁止自行開 pane 或啟動其他 agent。
-- 測試：做的過程只跑跟改動相關的測試檔；專案的完整測試只在送 `[DONE]`／`[FIXED]` 前跑一次。wave-close 會再跑一次完整測試當閘，而同波夥伴共用 worktree，每多跑一次全套就拖慢每個人。取紅（證明新測試會紅）一律 cp 到獨立目錄或 `git archive <base>` 解到暫存目錄做，不在共用 worktree 用 `git stash`／`git checkout -- <檔>`：夥伴並跑的測試會讀到舊碼而假紅，stash 堆疊也跨 worktree 共用。
+- 測試：員工只跑跟改動相關的測試檔、不跑整套，送 `[DONE]`／`[FIXED]` 前也一樣（切片的「## 測試閘」另有指定就照它）。結波由 `dk-wave-close` 跑 `DK_TEST_CMD`（建議設成精簡版）；整套：設了 `DK_PR_BASE` 的專案（走 PR 交付）交給 PR 的 CI，本機不跑（PR 的 CI 沒跑整套的專案照沒設的做）；沒設的由領導在整枝評議裁定後、合併前跑一次。同波夥伴共用 worktree，每多跑一次整套就拖慢每個人。取紅（證明新測試會紅）一律 cp 到獨立目錄或 `git archive <base>` 解到暫存目錄做，不在共用 worktree 用 `git stash`／`git checkout -- <檔>`：夥伴並跑的測試會讀到舊碼而假紅，stash 堆疊也跨 worktree 共用。
+- 跑測試遇到任務開工前就紅的（在 `git archive <base>` 解開的乾淨目錄跑同一條也紅，而且跟你的改動無關）：不要改它、不要跳過它，也不要回報 blocked。自己的部分做完就照常 `status: done`、送 `[DONE]`，在 report 的「## 測試」註明哪幾條（測試檔＋名稱）起點就紅、用什麼指令確認的。登記與放行是領導的事（`dk-known-red`），員工不能跑。
 - 只有本人能寫自己的 state 與 report 檔；員工不寫 process.md、brief.md、report.md（任務結案報告）。
 - dk-msg 回傳非零（對方卡住、送不進）：把這件事寫進 state 的 `blocked_by`，繼續做別的事。
 

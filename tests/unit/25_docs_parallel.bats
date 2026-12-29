@@ -22,10 +22,10 @@ teardown() { teardown_project; }
   [ "$(wc -l < "$f")" -le 25 ]
 }
 
-@test "parallel AC6: .dkbo/README.md 寫合併佇列與並跑檢查的鍵、旗標、行首 token" {
-  f="$REPO_ROOT/.dkbo/README.md"
+@test "parallel AC6: .dkbo/MANUAL.md 寫合併佇列與並跑檢查的鍵、旗標、行首 token" {
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   for w in 'DK_HOTSPOTS' 'DK_MERGE_LOCK_WAIT' '--no-sync' 'main-sync' 'rebase' 'merge.lock' 'exit 7'; do
-    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+    grep -qF -- "$w" "$f" || { echo ".dkbo/MANUAL.md 缺 $w"; false; }
   done
   refute_grep -qF '開工後主分支沒動過' "$f"
 }
@@ -69,7 +69,7 @@ teardown() { teardown_project; }
 }
 
 @test "parallel 修復: 中斷後補跑測試、detached HEAD 不結案、重跑例外與讀不到所有權表的處理" {
-  d="$REPO_ROOT/.dkbo/README.md"; r="$REPO_ROOT/.dkbo/skills/run/SKILL.md"
+  d="$REPO_ROOT/.dkbo/MANUAL.md"; r="$REPO_ROOT/.dkbo/skills/run/SKILL.md"
   for f in "$d" "$r"; do
     for w in '補跑' 'detached HEAD'; do
       grep -qF -- "$w" "$f" || { echo "$f 缺 $w"; false; }

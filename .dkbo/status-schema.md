@@ -15,7 +15,7 @@ dk-status 只讀：不寫、不建、不刪任何檔，不呼叫 herdr，不需�
 1. **`kinds_down[].until` 是跑 dk-status 那台機器的本地時間**（`YYYY-MM-DDTHH:MM`，經 `dk_epoch_to_local` 換算，不帶時區）。dashboard 跑在別的時區、或要算倒數，請用 `until_epoch`（Unix 秒）。
 2. **messages 內文含換行時，續行沒有時間戳**：`messages.log` 一則一行，內文若夾了換行，第二行起第 1 欄不是時間戳，會被略過並計進 `skipped_lines.messages`（那則訊息的 `text` 只有第一行）。`process.md` 同理計進 `skipped_lines.process`。空行也算一行被略過。
 3. **閘門結果去 `events[]` 找**（對應 request 的「閘門狀態」）。`kind` 是 process 行第 2 欄去掉尾端冒號：
-   - `wave-close`：`dk-wave-close` 的結果。`wave-close N tests ok (…) K agents closed` 是測試閘過、波關閉；`wave-close N tests failed (…)`（沒有 `agents closed`）是測試閘擋下、波沒關；帶 `agents closed` 的 `failed` 行是 `--force` 強關。各波的整理結果在 detail 的 `waves[].closed_at`／`tests`／`tests_ok`。
+   - `wave-close`：`dk-wave-close` 的結果。`wave-close N tests ok (…) K agents closed` 是測試閘過、波關閉；`wave-close N tests known-red M (…; base <sha>) K agents closed` 是紅的 M 條全都登記過、放行關波，不是全過（逐條在 `known-red` 事件）；`wave-close N tests failed (…)`（沒有 `agents closed`）是測試閘擋下、波沒關；帶 `agents closed` 的 `failed` 行是 `--force` 強關。各波的整理結果在 detail 的 `waves[].closed_at`／`tests`／`tests_ok`。
    - `violation`：所有權閘擋下的改動，`violation unowned: <路徑>` ＝ 這一波沒有任何成員可以改那個檔。
    - `unreported`：`unreported <路徑> (owner <成員>)` ＝ 成員改了自己擁有的檔、但 state 的 `touched` 漏報（只警告，不擋）。
    - `review`：審查閘。`review N spawned …`（派審）、`review N verdict …`（裁定，複看會有多則，取最後一則即 `waves[].review_verdict`）、`review N skipped: …`（本波不審）；`review task …` 是整枝評議。
@@ -59,7 +59,8 @@ dk-status 只讀：不寫、不建、不刪任何檔，不呼叫 herdr，不需�
 | `index_note` | str | 可 | `tasks/INDEX.md` | 那一列的「一句結論」原文（常見 `—`、`merged <sha>`）；沒有那一列就 `null` |
 | `branch` | str | 可 | `.task.env` `DK_BRANCH` | 任務分支 |
 | `worktree` | str | 可 | `.task.env` `DK_WORKTREE` | 主 repo 的 worktree 路徑（結案後已刪） |
-| `task_tab` | str | 可 | `.task.env` `DK_TASK_TAB` | 任務根 tab 的 herdr id，給 dashboard 對上即時狀態 |
+| `task_tab` | str | 可 | `.task.env` `DK_TASK_TAB` | 任務根 tab 的 herdr id，給 dashboard 對上即時狀態；子代理任務沒有 tab |
+| `workers` | str | 否 | `.task.env` `DK_TASK_WORKERS` | 派工方式：`panes`（多窗格）或 `subagents`（子代理模式）；舊任務沒有這個鍵＝`panes` |
 | `repo_names` | [str] | 否 | `.repos` 第 1 欄 | 本任務的 repo 名，主 repo 在第一個；單 repo 是 `["main"]` |
 | `current_wave` | int | 可 | `.task.env` `DK_WAVE` | 目前開著的波號；沒有開著的波就 `null` |
 | `waves_planned` | int | 否 | `brief.md` 波次表 | 波次表裡不同波號的個數 |
@@ -161,7 +162,7 @@ dk-status 只讀：不寫、不建、不刪任何檔，不呼叫 herdr，不需�
 | `review_verdict` | str | 可 | 同上 | 最後一筆 `review N verdict ` 之後的原文；沒有而有 `review N skipped:` 時給 `skipped: …` 原文 |
 | `closed_at` | ts | 可 | `wave-close N tests … K agents closed` | 最後一筆這種行；**波 N 算關閉 ⟺ 有這種行**（未強關的失敗行不帶 `agents closed`，不算） |
 | `tests` | str | 可 | 同上 | 關閉行 `tests ` 與 ` K agents closed` 之間的原文（如 `ok (tests/run.sh)`）；未關閉就 `null` |
-| `tests_ok` | bool | 可 | 同上 | `tests` 不含 `failed`；未關閉就 `null` |
+| `tests_ok` | bool | 可 | 同上 | `tests` 不含 `failed`、也不是 `known-red …`；未關閉就 `null` |
 | `commits` | [object] | 否 | `commit <sha> wave N[ repo <名>]` | 本波的 commit，略過 `commit failed` |
 
 `waves[].commits[]`：

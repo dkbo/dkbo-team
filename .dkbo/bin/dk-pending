@@ -109,6 +109,9 @@ record() { # OP N CODE TEXT — 呼叫端持鎖且驗證過；TEXT 是選項文�
 # `undelivered leader-<短名> [DECISION]`。
 notify_leader() { # 資料夾名 編號串 結果
   local td="$DK_ROOT/tasks/$1"
+  if DK_TASK_DIR="$td" dk_subagents; then   # 沒有領導 pane 可送：做這個任務的就是某個對話，多半是現在這個
+    echo "待決 $2 的答覆已寫進 ${1} 的 process.md。這個任務用子代理做，沒有人會自動接手：在這個對話跑 dk-queue resume、dk-queue next（不是佇列任務就 dk-resume ${1#????-??-??-}）接著做"; return 0
+  fi
   if [ "${HERDR_ENV:-}" != 1 ] || [ ! -f "$td/.task.env" ]; then
     printf '%s undelivered leader-%s [DECISION]\n' "$(dk_now)" "${1#????-??-??-}" >> "$td/process.md"; return 0
   fi
@@ -172,6 +175,17 @@ check_open() { # N — 呼叫端持鎖
   kind="$st"
 }
 
+# 開工前的話（需求原文、佇列的「開始」）說的時候這個待決項還不存在。領導最容易做的錯事就是把其中一段
+# 抄來放行自己（2026-12-29 評測實際發生過），所以只要是那些檔裡的一段就不收；比對前去掉空白。
+said_before() { # 資料夾名 原話
+  local f have short="${1#????-??-??-}" want="${2//[[:space:]]/}"
+  for f in "$DK_ROOT/tasks/$1/request.md" "$DK_ROOT/.sessions/queue/$short/request.md" "$DK_ROOT/.sessions/queue/$short/words"; do
+    [ -f "$f" ] || continue
+    have=$(< "$f"); have="${have//[[:space:]]/}"
+    case "$have" in *"$want"*) return 0;; esac
+  done
+  return 1
+}
 cmd_grant() {
   local n text len bare kind
   person_only grant
@@ -186,6 +200,8 @@ cmd_grant() {
   take_lock
   check_open "$n"
   [ "$kind" = auth ] || bad "$n 不是授權項，用 dk-pending answer"
+  said_before "$(item "$n" .task)" "$text" \
+    && bad "這句是開工時就說過的，早於這個待決項，不能拿來當授權。把停下的原因給人看，拿到人看過之後說的一句再來"
   record grant "$n" "" "$text"
   finish 已授權
 }

@@ -1,0 +1,45 @@
+2026-12-26T15:29 hubagents-reviewer-p1 -> leader-hubagents [UNDELIVERED] [DONE] brief-review: 要改 3 處，見 report
+2026-12-26T15:31 leader-hubagents -> hubagents-reviewer-p1 [TASK] 第 2 輪複看，見 briefs/reviewer-p1.r2.md
+2026-12-26T15:32 hubagents-reviewer-p1 -> leader-hubagents [UNDELIVERED] [DONE] brief-review r2: 可以開工，見 report
+2026-12-26T15:33 leader-hubagents [ACK]
+2026-12-26T16:02 hubagents-backend -> leader-hubagents [ESCALATE] 測試閘 810/813 後修掉 1 條；11_chore 兩條在未改動的 HEAD 上就紅（root 環境等），wave-close 閘會擋。請決定怎麼處理，見 state/backend.report.md 疑慮。
+2026-12-26T16:02 hubagents-backend -> leader-hubagents [DONE] AC1–AC9 完成，報告 state/backend.report.md；測試閘剩 2 條既有紅，另發 ESCALATE。
+2026-12-26T16:02 hubagents-backend -> hubagents-qa [DONE] AC1–AC9 完成（未 commit，在共用 worktree）；說明與疑慮見 state/backend.report.md，AC10 實測歸你。
+2026-12-26T16:05 leader-hubagents [ACK]
+2026-12-26T16:05 leader-hubagents -> hubagents-backend [TASK] 修 11_chore 兩條紅：重讀切片「做法」末條與測試閘。改完重跑整個測試閘，過了回 [FIXED]。
+2026-12-26T16:07 leader-hubagents -> hubagents-qa [TASK] backend 要再改 tests/unit/11_chore.bats（切片已更新），AC1–AC9 產品碼不變，你照常驗。
+2026-12-26T16:11 leader-hubagents -> hubagents-backend [TASK] 更正：追加項在切片「全域約束」末條（不在「做法」）。請重讀切片後照做。
+2026-12-26T16:28 hubagents-backend -> leader-hubagents [FIXED] 11_chore 兩條已修（只改測試），測試閘 813/813。根因：root 不受 chmod 555；PATH 攤平讓 rm 保護腳本找不到下一個 rm。
+2026-12-26T16:28 leader-hubagents [ACK]
+2026-12-26T16:32 hubagents-qa -> hubagents-backend [DONE] qa 驗收完：AC1–AC10 全過，11_chore 修後 103/103，沒有 BUG。見 state/qa.report.md
+2026-12-26T16:32 hubagents-qa -> leader-hubagents [DONE] AC1–AC10 全過、沒有 BUG；11_chore 修後 103/103。4 條不擋驗收的疑慮（產品層 AGENTS.md 覆蓋範圍等）要你看，見 state/qa.report.md
+2026-12-26T16:34 hubagents-reviewer-a -> leader-hubagents [DONE] review 波 1: Important 0 條，見 report（state/reviewer-a.report.md）；Minor 4 條，其中 2 條文件建議順手修。
+2026-12-26T16:35 hubagents-reviewer-b -> leader-hubagents [DONE] review 波 1: Important 1 條，見 report（state/reviewer-b.report.md）；git 查詢失敗時 install.sh 會刪掉有未 commit 改動的 CLAUDE.md。Minor 5 條，第 4 條要你裁範圍。
+2026-12-26T16:36 leader-hubagents [ACK]
+2026-12-26T16:36 leader-hubagents -> hubagents-backend [BUG] review：修 reviewer-b Important 1＋Minor 1,2,3、reviewer-a Minor 1,2,4；reviewer-a Minor 3 與 b Minor 5 只補文件，不改 check 範圍。程式修正先寫紅測試。報告在 state/reviewer-{a,b}.report.md
+2026-12-26T17:00 hubagents-backend -> leader-hubagents [FIXED] review 意見全改，閘 819/819。根因：git 查詢失敗、settings.env 語法錯、AGENTS 反向 symlink、沒有 HOME 四種情形沒分開處理。詳見 backend.report.md。
+2026-12-26T17:00 leader-hubagents [ACK]
+2026-12-26T17:00 leader-hubagents -> hubagents-reviewer-a [TASK] 複看 waves/1.diff：backend 已修兩位的意見，對照 state/backend.report.md「review 意見」段。更新報告後回 DONE，寫明 Important 幾條。
+2026-12-26T17:00 leader-hubagents -> hubagents-reviewer-b [TASK] 複看 waves/1.diff：backend 已修兩位的意見，對照 state/backend.report.md「review 意見」段。更新報告後回 DONE，寫明 Important 幾條。
+2026-12-26T17:00 leader-hubagents -> hubagents-qa [TASK] 修復後重驗：install.sh 與 dk-ws 有改（見 backend.report.md「review 意見」段），重跑你的探測並驗新四種情形，更新報告後 DONE。AC10 不用重跑。
+2026-12-26T17:02 hubagents-qa -> hubagents-backend [BUG] 多 repo、AGENTS.md 是斷掉的 symlink 指向 ./CLAUDE.md 或絕對路徑時，install.sh 仍建出 CLAUDE.md（違反 AC1）。重現見 state/qa.md
+2026-12-26T17:02 hubagents-qa -> leader-hubagents [QUESTION] 重驗抓到一個邊角 AC1 缺陷（斷掉的 symlink，非退步），已 [BUG] 給 backend，修了 diff 會變、reviewer 可能要再看。不想修請直接叫停。見 state/qa.md
+2026-12-26T17:02 leader-hubagents [ACK]
+2026-12-26T17:02 leader-hubagents -> hubagents-qa [DECISION] 修。等 backend 的 FIXED 後照你的計畫重驗再 DONE；reviewer 增量複看由我安排。
+2026-12-26T17:02 hubagents-reviewer-b -> leader-hubagents [DONE] review 波 1 複看: Important 0 條，見 report（state/reviewer-b.report.md）；上一輪的 Important 已修好並重放確認。新增 Minor 2 條，都是少見的 symlink 情形，不擋 merge。
+2026-12-26T17:02 leader-hubagents [ACK]
+2026-12-26T17:04 leader-hubagents -> hubagents-backend [BUG] review 複看：同一輪併修 reviewer-b 新 Minor 1（install.sh 往上找 .git 要用實體路徑 pwd -P），補紅測試。見 state/reviewer-b.report.md 複看段。
+2026-12-26T17:04 hubagents-reviewer-a -> leader-hubagents [DONE] review 波 1 複看: Important 1 條，就是 qa 已報、backend 正在修的斷掉 symlink（AC1），沒有新的；上輪意見全修好。只審 17:00 差異包，之後的改動請重打再派增量複看。見 report
+2026-12-26T17:04 leader-hubagents [ACK]
+2026-12-26T17:22 hubagents-backend -> hubagents-qa [FIXED] 斷掉的 AGENTS.md symlink 不再建出 CLAUDE.md，請重驗。根因：只比對連結字串是否恰為 CLAUDE.md；現在逐段解連結。另改 pwd -P。閘 821/821。
+2026-12-26T17:22 hubagents-backend -> leader-hubagents [FIXED] qa BUG 與 reviewer-b 複看 Minor 1、2 已修，閘 821/821。根因：斷掉的連結只比字串；找 .git 用了帶 symlink 的 $PWD。
+2026-12-26T17:22 leader-hubagents [ACK]
+2026-12-26T17:22 leader-hubagents -> hubagents-reviewer-a [TASK] 增量複看：waves/1.diff 已重打，只看上一版之後的改動（install.sh 斷掉 symlink 與 pwd -P、其測試）。更新報告後回 DONE，寫明 Important 幾條。
+2026-12-26T17:22 leader-hubagents -> hubagents-reviewer-b [TASK] 增量複看：waves/1.diff 已重打，只看上一版之後的改動（install.sh 斷掉 symlink 與 pwd -P、其測試）。更新報告後回 DONE，寫明 Important 幾條。
+2026-12-26T17:23 leader-hubagents -> hubagents-qa [TASK] backend 已 FIXED：重跑探測與相關測試檔即可，不用跑整套測試閘（backend 821/821，結波還會再跑）。更新報告後 DONE。
+2026-12-26T17:23 hubagents-reviewer-b -> leader-hubagents [DONE] review 波 1 增量複看: Important 0 條、Minor 0 條，見 report（state/reviewer-b.report.md）。斷掉的 symlink 與 pwd -P 兩處都重放確認已修，沒有新問題。
+2026-12-26T17:24 hubagents-reviewer-a -> leader-hubagents [DONE] review 波 1 增量複看: Important 0 條、Minor 0 條；斷掉的 symlink 與 pwd -P 都修好，AC1–AC10 全 ✅。見 report（state/reviewer-a.report.md）
+2026-12-26T17:24 leader-hubagents [ACK]
+2026-12-26T17:28 hubagents-qa -> hubagents-backend [DONE] qa 重驗通過：BUG 已修、探測全過、相關測試檔全綠。見 state/qa.report.md
+2026-12-26T17:28 hubagents-qa -> leader-hubagents [DONE] 重驗通過，AC1–AC10 全過（AC10 未重跑）；探測與相關測試檔全綠，整套閘沒重跑。疑慮 6 條不擋，見 state/qa.report.md
+2026-12-26T17:28 leader-hubagents [ACK]

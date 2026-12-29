@@ -12,15 +12,16 @@ top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.
   v=$(tr -d '[:space:]' < "$REPO_ROOT/.dkbo/VERSION"); n=0
   case "$v" in *-beta.*) v=$(top_release);; esac
   for f in README.md README.en.md .dkbo/README.md; do
-    found=$(grep -vF herdr "$REPO_ROOT/$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)   # herdr 有自己的版號
+    # herdr 有自己的版號；2.1.277／281／285／292 是 Claude Code 的版號（直讀 AGENTS.md 的門檻與外掛改名、子代理模式的最低版本），都不是 dkbo 的
+    found=$(grep -vF herdr "$REPO_ROOT/$f" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | grep -vxE '2\.1\.(277|281|285|292)' || true)
     [ -n "$found" ] || { echo "no version string in $f"; false; }
     while IFS= read -r got; do
       [ "$got" = "$v" ] || { echo "$f: '$got' != .dkbo/VERSION '$v'"; false; }
       n=$((n+1))
     done <<< "$found"
   done
-  # 版本行、安裝 pin ×2、更新 pin、install.sh 與 dk-version 的範例輸出。加減一處請一起改這個數字。
-  [ "$n" -eq 8 ] || { echo "expected 8 version strings across the three READMEs, found $n"; false; }
+  # 版本行 ×2、install.sh 與 dk-version 的範例輸出（安裝與更新指令抓 master＝最新正式版，不寫版號）。加減一處請一起改這個數字。
+  [ "$n" -eq 4 ] || { echo "expected 4 version strings across the three READMEs, found $n"; false; }
 }
 @test "READMEs 引用的 herdr 版號都等於 lib/common.sh 的 DK_HERDR_MIN" {
   min=$(sed -n 's/^DK_HERDR_MIN="\([0-9.]*\)".*/\1/p' "$REPO_ROOT/.dkbo/lib/common.sh"); n=0
@@ -33,8 +34,8 @@ top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.
       n=$((n+1))
     done <<< "$found"
   done
-  # 0.9.1 的 docs 那條把六處 herdr 版號誤標成 dkbo 的版號。數字寫死在這裡，少一處或多一處都要有人回來看。
-  [ "$n" -eq 6 ] || { echo "expected 6 herdr version strings across the three READMEs, found $n"; false; }
+  # 0.9.1 的 docs 那條把六處 herdr 版號（手冊拆出去後這三份剩五處）誤標成 dkbo 的版號。數字寫死在這裡，少一處或多一處都要有人回來看。
+  [ "$n" -eq 5 ] || { echo "expected 5 herdr version strings across the three READMEs, found $n"; false; }
 }
 @test "dk-version tolerates a missing VERSION file" {
   rm "$DK_ROOT/VERSION"; run dk-version; [ "$status" -eq 0 ]; [ "$output" = "dkbo unknown" ]

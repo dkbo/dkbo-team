@@ -190,7 +190,7 @@ set_local() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.local.env"; }
   set_setting DK_TEST_CMD 'run-project-tests --all'
   run dk-wave-open 1; [ "$status" -eq 0 ]
   gate_of "$d/briefs/backend.md" | grep -qxF '    run-project-tests --all'
-  gate_of "$d/briefs/backend.md" | grep -qF 'DK_TEST_CMD'
+  gate_of "$d/briefs/backend.md" | grep -F 'DK_TEST_CMD' | grep -F '只跑跟改動相關的測試檔、不跑整套' | grep -qF '由結波跑，你不用跑'
   refute_grep -F 'settings.local.env' "$d/briefs/backend.md"
 }
 
@@ -216,6 +216,7 @@ set_local() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.local.env"; }
   set_local DK_TEST_CMD_api local-api-tests
   run dk-wave-open 1; [ "$status" -eq 0 ]
   g=$(gate_of "$d/briefs/backend.md")
+  head -1 <<<"$g" | grep -F '只跑跟改動相關的測試檔、不跑整套' | grep -qF '由結波跑，你不用跑'
   grep -qxF -- '- main（DK_TEST_CMD）：main-tests' <<<"$g"
   grep -qxF -- '- api（DK_TEST_CMD_api，來自這台的 settings.local.env）：local-api-tests' <<<"$g"
   grep -qxF -- '- shared（DK_TEST_CMD_shared）：沒有測試指令，結波不跑它的測試；改到它就自己跑相關測試，寫進 report 的「## 測試」' <<<"$g"
@@ -257,4 +258,29 @@ set_local() { printf '%s="%s"\n' "$1" "$2" >> "$DK_ROOT/settings.local.env"; }
   h=$(grep -F '## 測試閘' "$t")
   grep -qF '逐字' <<<"$h"
   grep -qF 'DK_TEST_CMD' <<<"$h"
+}
+
+# ── 子代理模式 ────────────────────────────────────────────────────────────────
+sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR_* 全 unset、在 Claude Code 裡
+  no_herdr; claude_host sess-a; echo "$(basename "$d")" > "$DK_ROOT/.sessions/cc-sess-a"
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="subagents"/' "$d/.task.env"
+}
+@test "subworker AC7: 沒有 herdr 也開得了波；上一波的子代理還在名單上就擋，顧問 pm 不算" {
+  sub_mode; echo 'login-qa subagent 1 review 0 0' > "$d/.panes"
+  run dk-wave-open 1; [ "$status" -eq 1 ]; [[ "$output" == *"live panes remain (1)"* ]]
+  echo 'login-reviewer-p1 subagent 1 review 0 0' > "$d/.panes"; run dk-wave-open 1; [ "$status" -eq 1 ]; [[ "$output" == *"dk-wave-close --agent"* ]]
+  echo 'login-pm subagent 1 dev 0 0' > "$d/.panes"
+  run dk-wave-open 1; [ "$status" -eq 0 ]; grep -Eq ' wave-open 1 base [0-9a-f]+ members backend\(M\) qa\(S\)$' "$d/process.md"
+  [ -z "$(stub_calls)" ]; refute_grep watch "$d/process.md"
+}
+@test "subworker AC7: 開波記下主樹當時的髒檔；任務紀錄與 session 狀態不算；--refresh 不重記；多窗格不記" {
+  echo a > "$PROJECT/dirty one.txt"; dk-wave-open 1 >/dev/null; [ ! -e "$d/.blocked/wave-1.main" ]
+  sed -i 's/^DK_WAVE=.*/DK_WAVE=""/' "$d/.task.env"; sed -i '/ wave-open 1 /d' "$d/process.md"; sub_mode; dk-wave-open 1 >/dev/null
+  m="$d/.blocked/wave-1.main"; grep -q "^main	$(cksum < "$PROJECT/dirty one.txt")	dirty one.txt\$" "$m"
+  refute_grep '\.dkbo/tasks/\|\.dkbo/\.sessions/' "$m"
+  before=$(cat "$m"); echo b > "$PROJECT/new.txt"; dk-wave-open 1 --refresh >/dev/null; [ "$(cat "$m")" = "$before" ]
+}
+@test "subworker fix2: 還沒切 worktree 的子代理任務，訊息不說開 tab" {
+  sub_mode; sed -i 's/^DK_WORKTREE=.*/DK_WORKTREE=""/' "$d/.task.env"; run dk-wave-open 1; [ "$status" -eq 1 ]
+  [[ "$output" == *"dk-leader login --run"* ]]; [[ "$output" != *tab* ]]
 }

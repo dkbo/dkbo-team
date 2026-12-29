@@ -229,6 +229,9 @@ held() { # 原因片段 — exit 6、記 held、不放行、INDEX 不動、一�
   [ "$(dk-pending | grep -c 需要授權)" -eq 1 ]
 }
 owners() { sed -i "s#^| backend | src/api/\*\* |#| backend | $1 |#" "$d/brief.md"; }
+owner1() { # 只換 backend 那一列的可改欄，換幾次都行
+  G="$1" awk -F'|' 'BEGIN{OFS="|"} $2==" backend " && !x {$3=" " ENVIRON["G"] " "; x=1} {print}' "$d/brief.md" > b.tmp; cp b.tmp "$d/brief.md"
+}
 @test "AC7: 六條都成立 → 先記 gate1-auto 原話，再 gate1 approved 與 finish" {
   g1; auto; [ "$status" -eq 0 ]
   [ "$(tail -3 "$d/process.md" | cut -d' ' -f2-)" = $'gate1-auto: 開始自動修 issue\ngate1 approved\nfinish merge-close' ]
@@ -294,6 +297,62 @@ owners() { sed -i "s#^| backend | src/api/\*\* |#| backend | $1 |#" "$d/brief.md
 }
 @test "AC7 (e): 一波四位成員 → held" {
   g1; for m in a b; do sed -i "s/^| 1 | 實作 | qa .*/&\n| 1 | 實作 | frontend-$m | x | S | x | |/" "$d/brief.md"; done; auto; held '4 位'
+}
+big() { # 原話 — 兩波、四位成員，其餘六條都過
+  g1; qput login words "$1"
+  sed -i "s/^| 1 | 實作 | qa .*/&\n| 1 | 實作 | frontend-a | x | S | x | |\n| 2 | 實作 | frontend-b | x | S | x | |\n| 2 | 實作 | frontend-c | x | S | x | |/" "$d/brief.md"
+}
+@test "大任務：原話說過做到合併 → 多波、四人以上也放行" {
+  big "開始，一路做到合併，中間不用問我"; auto; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(tail -3 "$d/process.md" | cut -d' ' -f2-)" = $'gate1-auto: 開始，一路做到合併，中間不用問我\ngate1 approved\nfinish merge-close' ]
+}
+@test "大任務：原話沒說做到合併 → held，波數與人數都列" {
+  big "開始自動修 issue"; auto; held '2 波.*；.*5 位'
+}
+@test "大任務：碰到 HOLD、DK_RISK_PATHS 或危險類別的路徑照樣停下；一波的小題不多看這一道" {
+  big "做到合併"; owners '.github/**'; auto; held '碰到要人看的'
+  for g in 'src/billing/x.js' 'src/login/**' 'db/migrations/**'; do
+    sed -i '/gate1-held/d' "$d/process.md"; owner1 "$g"; auto; [ "$status" -eq 6 ] || { echo "漏放：$g"; false; }
+    grep -q '危險類別' "$d/process.md"
+  done
+  sed -i '/gate1-held/d' "$d/process.md"; owner1 'src/core/**'; echo 'DK_RISK_PATHS="src/core/ledger.js"' >> "$DK_ROOT/settings.env"
+  auto; [ "$status" -eq 6 ]; grep -q 'DK_RISK_PATHS 的 src/core/ledger.js' "$d/process.md"
+  sed -i '/^| 2 | 實作/d; /^| 1 | 實作 | frontend-a/d' "$d/brief.md"; auto; [ "$status" -eq 0 ]
+}
+@test "大任務：計畫沒審過、結案方式等人，說過做到合併也停" {
+  big "做到合併"; sed -i '/brief-review/d' "$d/process.md"; dk-process "brief-review skipped: 太小"
+  sed -i 's/^結案方式：.*/結案方式：等人/' "$d/brief.md"; auto; held '沒有審過.*；.*等人'
+}
+@test "大任務：dk_says_merge 只認講明了的，拿不準當沒說" {
+  . "$DK_ROOT/lib/common.sh"
+  while IFS= read -r l; do dk_says_merge "$l" || { echo "該認卻沒認：$l"; false; }; done <<'T'
+做到合併
+開始，一路做到合併，中間不用問我
+都做到合并，不用再问我
+中間不用問我直接做到合併
+做完就合併
+開始，把 req.md 這一題排進去，一路做到合併回 main，中間不用問我。
+做到合併進 beta 為止
+直接合併到主分支
+開始自動修 issue，做完直接合併
+T
+  while IFS= read -r l; do if dk_says_merge "$l"; then echo "不該認卻認了：$l"; false; fi; done <<'T'
+開始
+開始自動修 issue
+不要做到合併
+先不要合併
+做到合併前問我
+做到合併前停下來
+做到合併，但合併要我同意
+可以做到合併嗎
+要做到合併？
+修好直接合併的 bug
+做到合併回 main 的按鈕
+直接合併到主分支會壞
+做到合併衝突那題就停
+別直接合併
+做完合併不了的先跳過
+T
 }
 @test "AC7 (f): 可改範圍碰到 HOLD、整倉、判不了的樣式 → held" {
   g1; owners '.dkbo/**'; auto; held '\.dkbo/roles'

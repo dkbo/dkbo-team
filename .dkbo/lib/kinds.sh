@@ -22,9 +22,13 @@ dk_kind_args() { # KIND model/effort — validate against the kind's per-model t
   [[ ",$allowed," == *",$effort,"* ]] || dk_die "kind $kind: unknown effort '$effort' for model '$model' (allowed: ${allowed//,/ })"
   kind_args "$model" "$effort"
 }
-dk_kinds_available() {
+dk_kinds_available() { # 裝了的 kind；沒有 herdr 時子代理模式照樣要知道有哪些，直接看 kinds/ 有哪幾種
   local supported k
-  supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
+  if command -v herdr >/dev/null 2>&1; then
+    supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
+  else
+    supported=$(for k in "$DK_ROOT"/kinds/*.sh; do basename "$k" .sh; done)
+  fi
   for k in $supported; do
     [ -f "$DK_ROOT/kinds/$k.sh" ] || continue
     command -v "$k" >/dev/null 2>&1 || continue
@@ -152,7 +156,7 @@ dk_ts_from_minutes() { # 分鐘數（同 dk_ts_minutes 的算術）→ "YYYY-MM-
 
 dk_epoch_to_local() { # EPOCH → 本地時間字串。拿「現在」的 epoch 與牆鐘分鐘數落差當偏移量，不呼叫 date -d/-r
   local epoch="$1" now_epoch now_min off
-  now_epoch=$(date +%s); now_min=$(dk_ts_minutes "$(dk_now)")
+  read -r now_epoch now_min <<< "$(dk_now_both)"; now_min=$(dk_ts_minutes "$now_min")
   off=$(( now_min - now_epoch / 60 ))
   dk_ts_from_minutes $(( epoch / 60 + off ))
 }

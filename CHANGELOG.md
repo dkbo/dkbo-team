@@ -2,6 +2,91 @@
 
 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，規則見 `changes/README.md`），不再往 `## Unreleased` 加；出版時用 `tools/changelog-release <版本> --tests <N>` 合成新版本節。
 
+## 0.24.0 — 2026-12-29
+
+- chore(settings): `.claude/settings.json` 加上只讀指令的允許清單（計畫檢查、`dk-kind`、`dk-whoami`、看 herdr 員工畫面、查雲端 session 狀態），在本倉開發時少按幾次允許；會寫入、推送、合併的指令照舊要問。
+- docs(cloud): 雲端總管可以全自動：人在總管說一次「全自動，CI 全綠就合併」，總管把原話逐字帶給執行 session，核對得上就直接做到合併進收件分支；發正式版、刪除、改權限照舊每次要問。範本補上環境、權限模式與名稱怎麼選（.dkbo/CLOUD.md）。
+- docs(cloud): 雲端總管加上省 token 的做法（不反覆查進度、回傳只放結論），setup script 範例多信任 `/dkbo-verify` 的臨時專案路徑（全新機器上是否免詢問尚未驗證）。
+- fix(ci): 發正式版時同一份內容的整套測試不再重複跑：`release/*`、`hotfix/*` 分支那次負責跑，到 `master` 的 PR 與合進 `master` 之後查得到同一個 git tree 的紀錄就跳過，`master` 直接發布；PR 在分支那次正在跑時也會跳過，合併前要看分支那次也綠。只認每一份都真的跑完整套且全綠的紀錄，精簡版與被跳過的不算，之後又有失敗也不算；查不到、查詢失敗或內容不同都照跑。判斷在 `tools/ci-dedupe`，流程見 `changes/README.md`。
+- fix(ws): 多 repo 產品（`DK_REPOS` 非空）的產品資料夾只用 `AGENTS.md`，`dk-ws init`、`dk-ws upgrade`、`install.sh` 不再建 `CLAUDE.md`；有它時 Claude Code 不讀 `AGENTS.md`，底下 repo 自己的規則會讀不到。單 repo 專案不變。
+- feat(ws): `dk-ws check` 對多 repo 產品列出產品資料夾與總目錄裡擋住 `AGENTS.md` 的 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md`。
+- docs(ws): 寫明版本需求、兩種都讀的使用者層設定、資料夾名有 `-` 時的手動加法（`web_admin=web-admin`）。
+- 升級（hubagents）：直接讀 `AGENTS.md` 需要 Claude Code 2.1.277 以上。`dk-ws upgrade` 會移除只有 `@AGENTS.md` 的產品層 `CLAUDE.md`；有其他內容的會提醒你自己併進 `AGENTS.md`。
+- feat(workers): 派員工可二選一：多窗格（`panes`，預設，行為不變）或子代理（`subagents`，領導用 Claude Code 的 Agent 工具派員工與審查員，全程不需要 herdr）。`settings.env` 的 `DK_WORKERS` 是專案預設，`dk-task-new --workers panes|subagents` 改單一任務，開了就凍結。
+  - 只支援 Claude，要 Claude Code 2.1.292 以上；佇列、BOSS、雜務固定多窗格；沒有守望。限制見 `.dkbo/SUBAGENTS.md`。
+  - 子代理任務的交棒（`dk-leader --run`）不開 tab、不換領導；員工訊息一律經領導轉；`dk-status --json` 任務摘要多 `workers`。
+  - 子代理的 Bash 另擋只准人或領導做的指令（授權、推送、開任務、派工、結波、結案等）；資料夾沒信任時 guard 不跑。
+  - `install.sh` 沒看到 herdr 改成警告後照裝；版本太舊照舊擋。
+  - 整套流程的端到端實跑：2026-12-26 用 Claude Code 2.1.358 跑成（單波、一位 dev、沒有 qa 員工）。
+- 升級（子代理模式）：更新後重跑 `.dkbo/install.sh`，才有 `.claude/agents/dkbo-worker.md`；沒有 `DK_WORKERS` 這個鍵就是多窗格。
+- feat(verify): 新增 `/dkbo-verify` 技能與 `dk-verify`：把 dkbo 全新裝進拋棄式專案，用真的 AI 員工跑完一個小任務，逐步回報哪裡過、哪裡壞，跑完清掉臨時專案與自己開的 workspace。只有人叫才跑（花額度）；claude 第一次在臨時專案要問信任資料夾時停下來交給人，不代按。
+- 升級（verify）：更新後重跑 `.dkbo/install.sh`，才找得到 `dkbo-verify` 技能。
+- feat(run): 設了 `DK_PR_BASE` 的專案（走 PR 交付），收尾不再在本機跑整套，整套交給 PR 的 CI，本機只跑相關測試；沒設的專案照舊由領導在合併前跑一次。
+- test: `tests/run.sh --changed` 對常被提到的檔收窄：`settings.env` 只選讀本倉那一份的測試；README、CHANGELOG、SKILL 與 `.dkbo/` 的說明檔只選文件測試與真的讀它的測試。`bin`、`lib`、`hooks`、`tools` 的腳本照舊提到就選。漏掉的由 CI 整套補上。
+- feat(timeline): `dk-timeline` 多一張「花在哪」的表：計畫與審計畫、寫程式、審查來回（含修必改）、等測試與結波、其他、合計；缺紀錄的印 `—`。
+- fix(timeline): 沒走 `dk-review` 派審查的波（沒有 `review N spawned` 行）改認 `model N … review` 行，`review N r3:` 這種複看行也算；這類任務的審查時間不再是「—」，dev 時間也不再把返工算進去。
+- fix(settings): 本倉的 `DK_RISK_PATHS` 補上 `.dkbo/bin/dk-chore` 與 `.dkbo/lib/light.sh`：輕量路線自己的把關程式不能再用輕量路線改，審查等級一律 heavy。
+- fix(settings): 本倉的 `DK_TEST_CMD` 加 `--jobs 4`，本機結波的測試同時跑 4 個檔。
+- fix(task-close): 填時間表時 `dk-timeline` 的警告不再混進 `report.md`；失敗時照舊印出原因、不動「## 時間」。
+- fix(install): `.gitignore` 補上任務的執行期檔 `.blocked/`、`.panes`、`.panes.tmp`；舊專案重跑 `.dkbo/install.sh` 就會補。
+- fix(spawn): `--report`、`--tier`、`--kind`、`--split` 放最後忘了帶值時，講清楚缺什麼並 exit 1，不再靜默離開。
+- fix(ci): CI 的整套測試改成分 8 份、每份同時跑機器核心數個測試檔，照 `tests/durations.tsv` 的秒數分配；到 `beta` 的 PR 改跑整套，不再精簡（`--changed` 留給本機用）。
+- fix(ci): `tests/run.sh --jobs N`：一個行程一個測試檔，每檔整段印出、最後印彙總；任何一檔當掉、逾時或結果比應跑的少，都以非 0 結束並印 `# 不完整：`（CI 轉成 `::error::`）。不帶 `--jobs` 時照舊。秒數表用 `tests/run.sh --jobs "$(nproc)" --record` 更新。
+- fix(ci): 最久的 9 個測試檔各拆成 `NN_x.bats` 與 `NN_x_b.bats`，共用的函式在 `NN_x.bash`；`--changed` 與 `!` 斷言掃描一併涵蓋 `.bash`。
+- feat(known-red): 新指令 `dk-known-red`，登記任務開工前就紅的測試。它在任務起點的乾淨 worktree 真的跑一次才登記；之後結波與接主分支時，紅的全在登記裡才放行，多一條、認不出輸出、登記檔被改過都照擋。沒登記的任務行為不變。
+  - 放行不算全過：process 記 `tests known-red …`，`report.md` 多一段「## 已知的紅測試」，摘要加「已知紅 K 條」，`dk-status` 的 `tests_ok` 是 `false`；`dk-task-close --auto` 會退回等人。
+  - 接過較新的主分支時，另在那個主分支 commit 再跑一次：主分支已經修好、合起來又紅的照擋。
+  - 接主分支後紅了、之後才登記的，可以直接重跑 `dk-task-close`，不必先開修復波。
+  - 登記時若乾淨 worktree 比任務 worktree 少了被忽略的檔（`.env`、依賴），會警告並記進 process 與 report，因為那可能是假紅；不擋。
+  - 限制：只認 bats 的 TAP 輸出與單一條指令、只支援單 repo、不支援雜務。員工不能跑，遇到起點就紅的測試照常交件並在 report 註明。
+- feat(chore): 輕量路線 `dk-chore … --light --files "…"`：小的程式改動由 1 位做、1 位審，不寫 brief、不分波。必改 0 而且測試綠才合併，有必改退回同一位修、同一位複看（`--review`、`--fix`）；多窗格與子代理都能用。
+  - 碰到 `DK_RISK_PATHS` 就擋下、改走 `/dkbo-plan`，`--allow-risk` 也不放行；開頭、派審查、收尾各查一次。
+  - 測試指令只認 `settings.env`（多 repo 是 `DK_TEST_CMD_<名>`）；只寫在 `settings.local.env` 的不算，派不出去。
+  - 判成小的程式改動預設走這條；不帶 `--light` 的 `--code` 行為不變，只留給一兩行的雜事或人指定不用審。
+- feat(roles): `backend`、`frontend` 的 M 檔改成 `opus/low`；其他角色與 `KIND_DEFAULT_TIERS` 不動。
+- docs(run): 修必改、補漏續用原本那位，只有他卡住或上下文快滿才換；員工只跑相關測試，整套由領導在整枝評議後、合併前跑一次（本倉用 `tests/run.sh --jobs 4`）。切片沒寫測試閘時的預設文字也跟著改。
+- feat(workers): 補子代理模式的缺口。
+  - `dk-review`、`dk-brief-review` 可以用 `--model`、`--effort` 指定審查員。
+  - 領導跑 `dk-*` 時，stderr 會提醒哪位子代理超時還沒交件。
+  - 查得到已經結束的子代理，關掉時不再要求先停一次；查不出來就當成還在跑。
+- docs(cloud): 雲端任務預設用子代理模式，寫明原因與驗證到哪裡，交代範本多一行；本機預設仍是多窗格。
+- fix(task-close): 結案填時間表在 macOS 內建這類 awk（original-awk）會中斷；改成各種 awk 都能用的寫法。gawk 沒實測。
+- 升級（輕量路線）：更新後重跑 `.dkbo/install.sh` 並開新的 Claude Code session（子代理定義檔多掛一支 hook，舊 session 不一定讀得到）。更新不會蓋掉既有角色檔，要用新的 M 檔就自己把 `roles/backend.md`、`roles/frontend.md` 改成 `opus/low`。
+- fix(repo): .gitignore 補上任務執行期檔 3 行（.blocked/、.panes、.panes.tmp），跑 install.sh 不再改到它
+- feat(workers): `DK_WORKERS` 與 `--workers` 多一個值 `auto`：在 herdr 裡用多窗格，不在就用子代理。任務與輕量雜務都認，選好就凍結。新安裝的預設改成 `auto`
+- feat(workers): 設定寫死 `panes` 又不在 herdr 裡時，錯誤訊息說出兩條出路（`--workers subagents`，或改成 `auto`）
+- 升級（既有專案）：`settings.env` 不會被改，照舊用原本的值；要自動選就自己把 `DK_WORKERS` 改成 `"auto"`
+- fix(pending): `dk-pending grant` 不收開工時就說過的話（需求原文、佇列的「開始」原話），領導不能拿它替自己放行停下的關卡
+- fix(chore): 同一台 herdr 上別的專案正在用的雜務員工編號會跳過，兩個專案同時跑輕量雜務不再撞名
+- feat(cloud): 新增 `dk-cloud "<需求>"`，把一件事送到 Claude Code 雲端；預設做到開好 PR，`--auto "<人的原話>"` 才會在 CI 全綠後合併
+- feat(ship): `dk-ship deliver` 在只有 `gh api` 能用的主機（Claude Code 雲端）也能開 PR、合併；雲端沒寫 `DK_GH` 時自動用 `api`
+- feat(install): `.claude/agents/dkbo-worker.md` 改成跟 skills 一樣提交進版控，雲端不用再寫 setup script
+- docs(cloud): `CLOUD.md` 改寫：總管改用 Claude Projects，加上每晚與 issue 標籤自動觸發的設定與提示
+- fix(auto): 收 GitHub issue 改用 `gh api`，雲端也能用
+- 升級（雲端）：`.gitignore` 有 `.claude/agents/dkbo-worker.md` 的專案要在雲端用的話，拿掉那一行並提交該檔；只在本機用不用改
+- feat(kinds): 照 18 次評測換 claude 的預設檔位：一般（M）`sonnet/medium`，難的與領導（L）`opus/low`；S 檔不動。用 `dk-ws upgrade` 更新時，自己改過的角色檔不會被蓋掉，要手動換
+- feat(queue): 開始時說過「做到合併」的題目，多波或超過 3 位成員的計畫審過就自動開工；碰到 `DK_GATE1_HOLD`、`DK_RISK_PATHS` 或危險類別的路徑照樣停下
+- fix(kind): 額度恢復時間換算剛好跨過整分時差一分鐘（測試因此偶發紅）；現在時間與 epoch 改成同一次取
+- fix(dk-ws): 判斷資料夾有沒有寫進 .gitignore 時只認 .gitignore 這個來源；git 被包過的環境（例如雲端 session）不再把 .git/info/exclude 誤當成 .gitignore
+- fix(tests): 夾具不再帶進主樹的雜務紀錄（tasks/_chores/），輕量雜務收尾 commit 紀錄後雜務測試不會變紅
+- fix(dk-metrics): --all 偶爾中途死掉（退出碼 141）：取時長的 awk 提早離開，讓上游吃到 SIGPIPE；改成讀到底
+- fix(cloud): `dk-cloud` 不在互動終端（領導代跑、排程、管線）時不再硬送而失敗，改成存好需求、印一行指令給人貼（exit 4）
+- chore(repo): 本倉的 `.claude/agents/dkbo-worker.md` 進版控，雲端開機就有員工定義檔
+- fix(queue): 「做到合併回 main」「做到合併進 beta」這類後面帶分支的說法也認得，大任務不再誤停在開工確認
+- feat(queue): 自動佇列不再一定要 herdr。不在 herdr 裡、`DK_WORKERS` 是 `auto` 或 `subagents` 時，由說「開始」的那個 Claude Code 對話用子代理一題接一題做：`dk-queue next` 給下一題，`dk-queue watch <短名>` 當逾時鬧鐘，換對話用 `dk-queue resume` 接手
+- feat(queue): 退回、逾時停住佇列、等人的跳過、待決清單都跟在 herdr 裡一樣；在 herdr 裡的行為不變。BOSS 仍要 herdr
+- fix(pending): 子代理任務的待決項答覆後不再記「送不到領導」，改印出怎麼在目前的對話接著做
+- feat(init): `/dkbo-init` 最多問三題（測試指令、低風險題目要不要自動開工與合併、做完合到哪個分支），其餘自動偵測或用預設；新增 `dk-detect`，只看不寫，印出可直接抄進 `settings.env` 的值
+- feat(init): 安裝與更新指令改抓 master（最新正式版），不用手改版號，也不再要求在 herdr 裡
+- fix(kinds): 沒有 herdr 時偵測不到任何 AI CLI
+- 升級（新安裝的預設）：`settings.env` 範本分成「基本」與「進階」兩段；`DK_RC` 預設改成關，要手機遠端再自己開。已有的專案不變
+- refactor(ship): 移除一個任務一條 PR 的流程（`dk-ship pr`、`pr-watch`、`pr-findings`、`pr-merge`）；走 PR 一律用收件分支（`DK_PR_BASE`＋`dk-ship deliver`）
+- docs: 使用手冊拆成兩份：`.dkbo/README.md` 是快速開始，`.dkbo/MANUAL.md` 是查詢手冊
+- docs(boss): BOSS 層標成實驗、暫停擴充；功能不變
+- 升級（一任務一 PR 移除）：原本用 `dk-ship pr` 的專案，在 `settings.env` 設 `DK_PR_BASE="<收件分支>"` 改用 `dk-ship deliver`；沒設就照舊本機合併再 `dk-ship push`
+- test: 移除只測一任務一 PR 流程的 42 條，新增 1 條確認舊指令會被擋下
+- 測試：2245 bats（+334；chore-chiefauto +1：25_docs_cloudchief 1；cidedupe +24：57_ci_dedupe 21、54_shard 3；hubagents +32：14_install 10、48_ws 16、25_docs_hubagents 6；subworker +117：01_common 4、05_task_new 8、06_msg 11、07_spawn 9、08_wave_close 6、09_watch 1、10_resume 7、12_task_close 6、13_leader 17、14_install 4、16_brief_check 2、18_wave_open 3、20_review 2、25_docs_subworker 20、28_brief_review 3、38_status 1、40_guard 11、47_session_hook 1、59_workers_e2e 1；verify +10：58_verify 10；chore-closefast +9：32_timeline 8、54_shard 1；chore-smallfixes +4：07_spawn 1、12_task_close 2、14_install 1；cifast +17：61_run_jobs 15、37_shellcheck 1、54_shard 1；knownred +38：60_known_red 38；lightroute +86：12_task_close 4、20_review 3、25_docs_lightroute 6、25_docs_subworker 1、28_brief_review_b 3、61_light 44、62_subagents_gap 25；chore-auto-workers +4：05_task_new_b 3、61_light 1；chore-benchfix +2：43_pending 1、11_chore_b 1；chore-cloud +5：64_cloud 5、56_deliver 4、25_docs_cloudchief -4；chore-defaults +5：44_queue 5；chore-kind-minute +1：34_kind_down 1；chore-light-closeout +3：36_fixture 1、41_metrics 1、48_ws_b 1；chore-reltest +1：64_cloud 1；chore-session-queue +10：44_queue_session 10；chore-simple-install +6：63_detect 6）
+
 ## 0.23.0 — 2026-12-26
 
 - test: 到 `beta` 的 PR 改跑精簡測試（新的 `tests/run.sh --changed <base>`：固定的快速檢查＋跟改動有關的測試檔），合進 `beta` 後只跑 shellcheck 與版本測試就出 pre-release；整套 bats 只在 `release/*`、`hotfix/*`、`master`、到 `master` 的 PR、`v*` tag 跑，也可對開發分支手動執行 `ci`。

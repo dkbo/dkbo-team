@@ -12,6 +12,16 @@ if [ -n "${1:-}" ]; then
 else dir=$(dk_task_dir); fi
 p="$dir/process.md"; [ -f "$p" ] || dk_die "no process.md in $dir"
 
+# 視圖：沒走 dk-review 派審查的波（沒有 `review N spawned`，例：lightroute）改認派工時記的
+# `model N <名字> review …`；`review N r3:` 這種複看行當 verdict。只在記憶體裡改，不動 process.md。
+view=$(awk '
+  NR == FNR { if ($2 == "review" && $4 == "spawned") has[$3] = 1; next }
+  $2 == "model" && $3 ~ /^[0-9]+$/ && $5 == "review" && $4 ~ /-reviewer-/ && !has[$3] && !made[$3]++ { print; print $1, "review", $3, "spawned", $4; next }
+  $2 == "review" && $4 ~ /^r[0-9]+:$/ { sub(/ review [^ ]+ /, "&verdict ") }
+  { print }' "$p" "$p")
+pick() { dk_ts_pick <(printf '%s\n' "$view") "$@"; }
+dev_at() { dk_dev_done_at <(printf '%s\n' "$view") "$1"; }
+
 row() { printf '| %s | %s | %s | %s | %s | %s |\n' "$1" "${2:-—}" "${3:-—}" "$4" "$5" "$6"; }
 
 t_new=$(awk '$2=="task-new"{print $1; exit}' "$p")
@@ -25,15 +35,83 @@ echo "|---|---|---|---|---|---|"
 if [ -n "$t_close" ]; then row "任務" "$t_new" "$t_close" "$(dk_span "$t_new" "$t_close")" "—" "—"
 else now=$(dk_now); row "任務" "$t_new" "$now" "$(dk_span "$t_new" "$now")（進行中）" "—" "—"; fi
 row "計畫" "$t_new" "$gate1" "$(dk_span "$t_new" "$gate1")" "—" "—"
-awk '$2=="wave-open" && $3 ~ /^[0-9]+$/{print $3}' "$p" | sort -n -u | while IFS= read -r n; do
+waves=$(awk '$2=="wave-open" && $3 ~ /^[0-9]+$/{print $3}' "$p" | sort -n -u)
+for n in $waves; do
   # 一波可能關不只一次（測試失敗後重關），dk_ts_pick 取最後一筆才是真正關掉的那次。
-  w_open=$(dk_ts_pick "$p" wave-open "$n")
-  w_close=$(dk_ts_pick "$p" wave-close "$n" tests)
-  w_dev=$(dk_dev_done_at "$p" "$n")
-  r_spawn=$(dk_ts_pick "$p" review "$n" spawned)
-  r_verdict=$(dk_ts_pick "$p" review "$n" verdict)   # 複看會有多則，取最後一則
-  r_skip=$(dk_ts_pick "$p" review "$n" "skipped:")
+  w_open=$(pick wave-open "$n")
+  w_close=$(pick wave-close "$n" tests)
+  w_dev=$(dev_at "$n")
+  r_spawn=$(pick review "$n" spawned)
+  r_verdict=$(pick review "$n" verdict)   # 複看會有多則，取最後一則
+  r_skip=$(pick review "$n" "skipped:")
   if [ -z "$r_verdict" ] && [ -n "$r_skip" ]; then r_span="skip"; else r_span=$(dk_span "$r_spawn" "$r_verdict"); fi
   row "波 $n" "$w_open" "$w_close" "$(dk_span "$w_open" "$w_close")" "$(dk_span "$w_open" "$w_dev")" "$r_span"
 done
 row "結案" "$last_close" "$t_close" "$(dk_span "$last_close" "$t_close")" "—" "—"
+
+# ---- 花在哪 -------------------------------------------------------------------------------
+# 一段缺任何一筆來源，整段就是「—」：部分加總看起來像量到了。
+add() { # 累計值 起 迄 → 新累計；任一端缺就「—」
+  local s; s=$(dk_span "$2" "$3")
+  if [ "$1" = "—" ] || [ "$s" = "—" ] || [ "${s%m}" -lt 0 ]; then echo "—"; else echo "$(($1 + ${s%m}))"; fi
+}
+mins() { if [ "$1" = "—" ]; then echo "—"; else echo "$1m"; fi; }
+
+code=0; review=0; wait_=0
+[ -n "$waves" ] || { code="—"; review="—"; wait_="—"; }
+for n in $waves; do
+  w_open=$(pick wave-open "$n"); w_dev=$(dev_at "$n")
+  # 三個時間點（照行序）：
+  #   tried＝第一次跑結波測試（不論紅綠）。之後的修測試與複看算「等測試與結波」，不算審查
+  #   end＝tried 之前的最後一則 verdict
+  #   closed＝關成的那次：行尾 `agents closed`（--force 關的帶 `tests failed (…, forced)`，一樣算關成）
+  read -r r_end tried w_close <<< "$(printf '%s\n' "$view" | awk -v n="$n" '
+    $2 == "wave-open" && $3 == n { e = ""; t = ""; c = "" }
+    $2 == "wave-close" && $3 == n && $4 == "tests" { if (t == "") t = $1; if ($NF == "closed") c = $1 }
+    $2 == "review" && $3 == n && $4 == "verdict" && t == "" { e = $1 }
+    END { print (e == "" ? "-" : e), (t == "" ? "-" : t), (c == "" ? "-" : c) }')"
+  # 第一則裁定比 dev 的終點還早（審查在交件前就派了，或沒有派審查的紀錄而取到返工後的交件）：
+  # 「交件」那一筆混了審查與返工，寫程式與審查都算不出來
+  first=$(printf '%s\n' "$view" | awk -v n="$n" '
+    $2 == "wave-open" && $3 == n { t = "" }
+    $2 == "review" && $3 == n && $4 == "verdict" && t == "" { t = $1 }
+    END { print t }')
+  if [ -n "$first" ] && [[ "$w_dev" > "$first" ]]; then
+    code="—"; review="—"
+    if [ "$r_end" = "-" ]; then wait_="—"; else wait_=$(add "$wait_" "$r_end" "$w_close"); fi
+    continue
+  fi
+  code=$(add "$code" "$w_open" "$w_dev")
+  if [ "$tried" = "-" ]; then review="—"; wait_="—"   # 還沒跑到結波：審查可能還沒完
+  elif [ "$r_end" != "-" ]; then
+    review=$(add "$review" "$w_dev" "$r_end"); wait_=$(add "$wait_" "$r_end" "$w_close")
+  elif [ -n "$(pick review "$n" "skipped:")" ]; then
+    wait_=$(add "$wait_" "$w_dev" "$w_close")
+  else review="—"; wait_="—"; fi
+done
+# 整枝評議（不屬於任何波）：每段從派出到下一個開波之前的最後一則 verdict。派出時有波還開著，
+# 那段時間已算在該波裡，從關波起算。派了還沒回（含重派）→「—」。
+while read -r a b; do
+  [ -z "$a" ] || review=$(add "$review" "$a" "$b")
+done <<< "$(printf '%s\n' "$view" | awk '
+  function close_() { if (s != "" || pend) print (s == "" ? "-" : s), (pend || e == "" ? "-" : e); s = ""; e = ""; pend = 0 }
+  $2 == "wave-open" { close_(); open = 1 }
+  $2 == "wave-close" && $4 == "tests" && $NF == "closed" { open = 0; if (pend && s == "") s = $1 }
+  $2 == "review" && $3 ~ /^task/ && $4 == "spawned" { pend = 1; if (!open && s == "") s = $1 }
+  $2 == "review" && $3 ~ /^task/ && $4 == "verdict" { pend = 0; if (s != "") e = $1 }
+  END { close_() }')"
+
+plan=$(dk_span "$t_new" "$gate1")
+if [ -n "$t_close" ]; then total=$(dk_span "$t_new" "$t_close"); else total=$(dk_span "$t_new" "$now"); fi
+other="—"
+if [ "$total" != "—" ] && [ "$plan" != "—" ] && [ "$code" != "—" ] && [ "$review" != "—" ] && [ "$wait_" != "—" ]; then
+  other=$((${total%m} - ${plan%m} - code - review - wait_))
+  [ "$other" -ge 0 ] || other="—"
+fi
+[ -n "$t_close" ] || total="$total（進行中）"
+
+echo
+echo "| 花在哪 | 時長 |"
+echo "|---|---|"
+printf '| %s | %s |\n' "計畫與審計畫" "$plan" "寫程式" "$(mins "$code")" "審查來回（含修必改）" "$(mins "$review")" \
+  "等測試與結波" "$(mins "$wait_")" "其他（結案與空檔）" "$(mins "$other")" "合計" "$total"

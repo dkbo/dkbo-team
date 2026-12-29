@@ -3,8 +3,8 @@ name: qa
 kind: claude
 tiers:
   S: sonnet/medium
-  M: sonnet/high
-  L: opus/medium
+  M: sonnet/medium
+  L: opus/low
 worktree: true
 group: review
 mcp: []

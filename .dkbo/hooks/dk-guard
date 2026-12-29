@@ -16,6 +16,13 @@
 # 所以 `git commit -m "fix git push docs"`、`echo "rm -rf x"` 不會被誤擋。`bash -c`／`sh -c` 的字串遞迴判一層。
 # 專案自訂：$DK_ROOT/settings.env 的 DK_GUARD_DENY_RE（ERE，空字串＝無），對每一段（去掉前綴後）比對。
 #
+# 子代理模式：員工是領導 session 裡的子代理，hook 的環境沒有 DK_*。專案從 CLAUDE_PROJECT_DIR 找，任務照
+# lib/common.sh 的 dk_session_key 同一個順序找綁定檔，員工名用輸入的 agent_id 查 process.md 的 agent-id 行（見 _sub_who）。
+#
+# 輸入有 agent_id 就一定是子代理（不看 DK_AGENT：忘了帶環境變數的正是要擋的人）。這時另擋只准人或領導做的
+# dk-* 指令，以及同一條指令裡沒給 DK_AGENT 的 dk-msg —— 不擋的話會記在領導名下。分類表見 SUB_RULES。
+# 已知擋不到：`. <路徑>`、變數當指令（`P=…/dk-ship; $P`）、`bash -o pipefail <路徑>`，以及下面 guard 本來就不處理的寫法。
+#
 # 失敗放行：stdin 不是 JSON、沒有 .tool_input.command、沒有 jq 時 exit 0；DK_ROOT 沒設、settings.env
 # 讀不到、DK_GUARD_DENY_RE 不是合法 ERE 時只略過專案自訂那一條，內建清單照常判。
 # guard 是省停頓用的，不是安全邊界：`xargs rm`、`find -delete`、`eval`、子殼 `( … )`、`{ …; }`
@@ -34,11 +41,33 @@ ESC_TAIL='做不到就 dk-msg leader "[ESCALATE] …"，不要換寫法繞過。
 GUARD_MSG=""
 GUARD_RE=""
 GUARD_PAT=""
+SUB=0      # 1＝輸入有 agent_id
+SUB_WHO=0  # 1＝這條指令前面已經 export 過非空的 DK_AGENT
+SUB_VAR=0  # 1＝前面設過 DK_AGENT 但還沒 export
 
 _deny() { # 樣式名 替代做法 → 設 GUARD_MSG、GUARD_PAT、回 1
   GUARD_PAT="$1"
   GUARD_MSG="dkbo guard: 已擋下 $1。$2。$ESC_TAIL"
   return 1
+}
+
+# 有 DK_AGENT（多窗格與雜務員工）就不找；任何一步找不到就維持空的。
+_sub_who() { # HOOK 輸入的 JSON → 補上 DK_TASK_DIR、DK_AGENT
+  local sid="" aid="" key t="" who
+  [ -z "${DK_AGENT:-}" ] || return 0
+  { read -r sid; read -r aid; } < <(printf '%s' "$1" | jq -r '(.session_id // ""), (.agent_id // "") | tostring | gsub("[\n\r]"; "")' 2>/dev/null)
+  if [ -z "${DK_TASK_DIR:-}" ]; then
+    [ -n "${DK_ROOT:-}" ] || return 0
+    if [ -n "${HERDR_PANE_ID:-}" ]; then key="$HERDR_PANE_ID"
+    elif [[ "$sid" =~ ^[A-Za-z0-9_-]+$ ]]; then key="cc-$sid"
+    else return 0; fi
+    { read -r t < "$DK_ROOT/.sessions/$key"; } 2>/dev/null
+    case "$t" in ''|*/*|.*) return 0;; esac
+    DK_TASK_DIR="$DK_ROOT/tasks/$t"
+  fi
+  [ -n "$aid" ] || return 0
+  who=$(awk -v i="$aid" '$2 == "agent-id" && $4 == i { a = $3 } END { print a }' "$DK_TASK_DIR/process.md" 2>/dev/null)
+  DK_AGENT="${who:-$aid}"
 }
 
 # 拒絕時追加一行 `<YYYY-MM-DDTHH:MM> <代理名或 ?> <樣式名>` 到 $DK_TASK_DIR/guard.log（dk-metrics 數「guard 擋下」用）。
@@ -140,11 +169,96 @@ _tick_end() {
   _END=$n
 }
 
+# 子代理能不能跑 .dkbo/bin/ 的每一支：分類只寫這裡，新增腳本要補一列（40_guard.bats 會核對）；不在表上的名字放行。
+# 擋＝全擋；只准＝第一個參數是列出的才放行（- 是沒帶參數）；不准＝第一個參數是列出的就擋；身分＝要給 DK_AGENT。
+SUB_RULES='
+擋 dk-ship
+擋 dk-cloud
+擋 dk-queue
+擋 dk-task-new
+擋 dk-task-close
+擋 dk-wave-open
+擋 dk-wave-close
+擋 dk-known-red
+擋 dk-spawn
+擋 dk-leader
+擋 dk-review
+擋 dk-brief-review
+擋 dk-verify
+擋 dk-chore
+擋 dk-chore-close
+擋 dk-chore-tidy
+只准 dk-boss status pending
+只准 dk-ws - list check
+不准 dk-pending answer grant drop
+不准 dk-kind up down
+不准 dk-title set auto
+身分 dk-msg
+放行 dk-brief-check
+放行 dk-metrics
+放行 dk-process
+只准 dk-resume -
+放行 dk-review-pack
+放行 dk-status
+放行 dk-tier
+放行 dk-timeline
+放行 dk-detect
+放行 dk-version
+放行 dk-watch
+放行 dk-whoami
+'
+# _sub_dk 指令名 這一段給了DK_AGENT嗎 起點：照上表判；參數讀呼叫端的 A、AR，從起點算起，重導向不算參數。
+_sub_dk() {
+  local c="$1" who="$2" i="$3" first="-" how name verbs hit
+  case $c in dk-*) ;; *) return 0 ;; esac
+  while [ "$i" -lt "${#A[@]}" ]; do
+    if _redir "${AR[i]}"; then i=$((i + _SKIP)); continue; fi
+    first=${A[i]}; break
+  done
+  while read -r how name verbs; do
+    [ "$name" = "$c" ] || continue
+    hit=0; case " $verbs " in *" $first "*) hit=1 ;; esac
+    case $how:$hit in
+      放行:*|只准:1|不准:0) return 0 ;;
+      身分:*)
+        [ "$who" = 1 ] || [ "$SUB_WHO" = 1 ] && return 0
+        _deny "沒帶身分的 dk-msg" "在同一次 Bash 裡先貼派工檔那段 export（有 DK_AGENT 的那一行）再送"; return 1 ;;
+      不准:1) c="$c $first" ;;
+    esac
+    _deny "$c" "這是人或領導做的事，子代理不能做"; return 1
+  done <<< "$SUB_RULES"
+  return 0
+}
+# _redir 原文：這個字是重導向嗎；_SKIP＝要跳過幾個字（運算子後面隔空白才寫檔名就是 2）
+_redir() {
+  local re='^([0-9]*|&)(<|>)' bare='^([0-9]*|&)[<>]+&?$'
+  [[ $1 =~ $re ]] || return 1
+  _SKIP=1; [[ $1 =~ $bare ]] && _SKIP=2
+  return 0
+}
+
 # 判一段。讀呼叫端（guard_line）的 W（去引號後的字）、R（原文）、G（含未加引號的 * ? [）與 DEPTH。
 judge_seg() {
-  local nw=${#W[@]} k=0 are='^[A-Za-z_][A-Za-z0-9_]*='
+  local who=0 nw=${#W[@]} k=0 are='^[A-Za-z_][A-Za-z0-9_]*='
   while [ "$k" -lt "$nw" ]; do
-    if [[ ${R[k]} =~ $are ]]; then k=$((k + 1)); continue; fi
+    if [[ ${R[k]} =~ $are ]]; then
+      case ${W[k]} in DK_AGENT=) who=0 ;; DK_AGENT=*) who=1 ;; esac
+      k=$((k + 1)); continue
+    fi
+    if [ "$SUB" = 1 ]; then   # 這幾種寫法只替子代理認，沒有 agent_id 的判定不變
+      if _redir "${R[k]}"; then k=$((k + _SKIP)); continue; fi
+      case ${W[k]} in nice|setsid)
+        k=$((k + 1))
+        while [ "$k" -lt "$nw" ]; do
+          case ${W[k]} in
+            -n|--adjustment) k=$((k + 2)) ;;
+            -*) k=$((k + 1)) ;;
+            *) break ;;
+          esac
+        done
+        continue ;;
+      esac
+    fi
     case ${W[k]} in
       if|then|else|elif|do|while|until|'!'|nohup) k=$((k + 1)); continue ;;
       time|exec)
@@ -181,11 +295,20 @@ judge_seg() {
     esac
     break
   done
-  [ "$k" -lt "$nw" ] || return 0
+  [ "$k" -lt "$nw" ] || { [ "$who" = 0 ] || SUB_VAR=1; return 0; }
   local text="${R[*]:k}" cmd="${W[k]##*/}"
   local -a A=("${W[@]:k+1}") AR=("${R[@]:k+1}") AG=("${G[@]:k+1}")
   local na=${#A[@]} j=0 a sub=""
+  if [ "$SUB" = 1 ]; then _sub_dk "$cmd" "$who" 0 || return 1; fi
   case $cmd in
+    export|unset)
+      for a in "${A[@]}"; do
+        case $cmd:$a in
+          export:DK_AGENT=|unset:DK_AGENT) SUB_WHO=0; SUB_VAR=0 ;;
+          export:DK_AGENT=*) SUB_WHO=1 ;;
+          export:DK_AGENT) SUB_WHO=$SUB_VAR ;;
+        esac
+      done ;;
     git)
       while [ "$j" -lt "$na" ]; do
         case ${A[j]} in
@@ -273,6 +396,8 @@ judge_seg() {
         deploy|cp) _deny "pnpm $sub" "部署不是員工的事" || return 1 ;;
       esac ;;
     bash|sh|zsh|dash|ksh)
+      local keep=$SUB_WHO noexec=0
+      [ "$who" = 0 ] || SUB_WHO=1
       if [ "$DEPTH" -lt 1 ]; then
         while [ "$j" -lt "$na" ]; do
           case ${A[j]} in
@@ -280,12 +405,16 @@ judge_seg() {
             -*c*)
               [ $((j + 1)) -lt "$na" ] && { guard_line "${A[j+1]}" $((DEPTH + 1)) || return 1; }
               break ;;
+            -*n*) noexec=1 ;;
             -*) ;;
-            *) break ;;
+            *) # bash <腳本>：-n 只查語法，不算跑
+              if [ "$SUB" = 1 ] && [ "$noexec" = 0 ]; then _sub_dk "${A[j]##*/}" 0 $((j + 1)) || return 1; fi
+              break ;;
           esac
           j=$((j + 1))
         done
-      fi ;;
+      fi
+      SUB_WHO=$keep ;;
   esac
   if [ -n "$GUARD_RE" ]; then
     [[ $text =~ $GUARD_RE ]] && { _deny "專案自訂" "專案設定（settings.env 的 DK_GUARD_DENY_RE）不允許這類指令" || return 1; }
@@ -388,6 +517,9 @@ main() {
   input=$(cat) || exit 0
   cmd=$(printf '%s' "$input" | jq -r 'if (.tool_input.command | type) == "string" then .tool_input.command else empty end' 2>/dev/null) || exit 0
   [ -n "$cmd" ] || exit 0
+  if [ -z "${DK_ROOT:-}" ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "$CLAUDE_PROJECT_DIR/.dkbo" ]; then
+    DK_ROOT="$CLAUDE_PROJECT_DIR/.dkbo"
+  fi
   if [ -n "${DK_ROOT:-}" ] && [ -r "$DK_ROOT/settings.env" ]; then
     # 只取 settings.env 的值：繼承來的同名環境變數不算
     GUARD_RE=$(unset DK_GUARD_DENY_RE; . "$DK_ROOT/settings.env" >/dev/null 2>&1; printf '%s' "${DK_GUARD_DENY_RE:-}")
@@ -398,7 +530,11 @@ main() {
       [ "$rc" -eq 2 ] && GUARD_RE=""
     fi
   fi
+  case $input in *'"agent_id"'*)
+    [ -z "$(printf '%s' "$input" | jq -r '.agent_id // empty' 2>/dev/null)" ] || SUB=1 ;;
+  esac
   if guard_line "$cmd" 0; then exit 0; fi
+  _sub_who "$input"
   _log_deny
   printf '%s\n' "$GUARD_MSG" >&2
   exit 2

@@ -1,20 +1,42 @@
 #!/usr/bin/env bash
 # dk-chore <role> "<instruction>" [--kind K] [--tier S|M|L] [--code] [--repo <名>] [--cwd PATH]
+# dk-chore <role> "<instruction>" --light --files "<檔或 glob…>" [--workers panes|subagents|auto] [--kind|--model|--effort …] [--review-kind|--review-model|--review-effort …] [--repo <名>]
+#   輕量路線：1 位做、1 位審、測試綠才合併。後續用 dk-chore --review <agent>／--fix <agent> "一句"／--agent-id <名> <id>，見 lib/light.sh。
 # --repo 只給多 repo 專案的 --code 雜務：worktree 與分支開在那個 repo，記錄檔多一行 repo=<名>。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/kinds.sh"; . "$DK_ROOT/lib/prompt.sh"; . "$DK_ROOT/lib/repos.sh"
-dk_require_herdr
+. "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/workers.sh"; . "$DK_ROOT/lib/light.sh"
+case "${1:-}" in --review|--fix|--agent-id) dk_light_cmd "$@"; exit;; esac
+light=0; for a in "$@"; do [ "$a" != --light ] || light=1; done
+if [ "$light" = 1 ]; then dk_light_no_employee "派輕量雜務"; else dk_require_herdr; fi   # 輕量的子代理模式不需要 herdr，下面看完模式才查
 dk_settings
+dk_light_overdue
 role="${1:-}"; instr="${2:-}"; shift 2 || true
 usage='usage: dk-chore <role> "<instruction>" [--kind K] [--tier T] [--code] [--cwd PATH]'
 if dk_repos_multi; then usage="$usage [--repo <名>]"; fi
 [ -n "$role" ] && [ -n "$instr" ] || dk_die "$usage"
 kind=""; tier=M; code=0; cwd="$DK_PROJECT_ROOT"; repo=""
+files=""; workers=""; model=""; effort=""; rkind=""; rmodel=""; reffort=""; lflag=""; nolight=""
+[ "$light" = 0 ] || usage='usage: dk-chore <role> "<instruction>" --light --files "<檔或 glob…>" [--workers panes|subagents|auto] [--kind K] [--model M] [--effort E] [--review-kind K] [--review-model M] [--review-effort E] [--repo <名>]'
 while [ $# -gt 0 ]; do case "$1" in
-  --kind) kind="$2"; shift 2;; --tier) tier="$2"; shift 2;; --code) code=1; shift;; --cwd) cwd="$2"; shift 2;;
+  --kind) kind="$2"; shift 2;; --tier) tier="$2"; nolight="$1"; shift 2;; --code) code=1; shift;; --cwd) cwd="$2"; nolight="$1"; shift 2;;
+  --light) code=1; shift;;
+  --files|--workers|--model|--effort|--review-kind|--review-model|--review-effort)
+    case "${2---}" in --*|"") dk_die "$1 後面要接值（$usage）";; esac
+    lflag="$1"
+    case "$1" in --files) files="$2";; --workers) workers="$2";; --model) model="$2";; --effort) effort="$2";;
+      --review-kind) rkind="$2";; --review-model) rmodel="$2";; --review-effort) reffort="$2";; esac
+    shift 2;;
   --repo) [ -n "${2:-}" ] || dk_die "--repo 後面要接 repo 名字（$usage）"; repo="$2"; shift 2;;
   *) dk_die "unknown flag $1";; esac; done
+if [ "$light" = 1 ]; then
+  [ -z "$nolight" ] || dk_die "--light 不能跟 $nolight 併用（$usage）"
+  [ "$role" != reviewer ] || dk_die "--light 的角色是做的人，不能是 reviewer；審查員由 dk-chore --review 派"
+  workers="${workers:-${DK_WORKERS:-panes}}"
+  workers=$(dk_workers_pick "$workers")
+  case "$workers" in panes) dk_require_herdr_for_panes;; subagents) ;; *) dk_die "--workers 只能是 auto、panes 或 subagents，得到 '$workers'";; esac
+elif [ -n "$lflag" ]; then dk_die "$lflag 只給 --light 雜務"; fi
 # 程式雜務開在哪個 repo：單 repo 就是主樹；多 repo 一定要指名（猜主 repo 的話，改動會落在錯的地方）。
 repo_root="$DK_PROJECT_ROOT"; gitc="git"
 if [ -n "$repo" ]; then
@@ -34,15 +56,39 @@ rf="$DK_ROOT/roles/$role.md"; [ -f "$rf" ] || dk_die "no role file $rf (use add-
 [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
 spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
 if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
+if [ "$light" = 1 ]; then
+  files=$(dk_light_files "${repo:-main}" "$files" "$repo_root") || dk_die "$files"
+  rkind="${rkind:-$kind}"
+  if [ "$workers" = subagents ]; then
+    [ "$kind $rkind" = "claude claude" ] || dk_die "子代理模式只支援 claude（做的人 $kind、審的人 $rkind）"
+    dk_light_subs_ready
+  fi
+  spec=$(dk_light_spec "$kind" "$model" "$effort"); rspec=$(dk_light_spec "$rkind" "$rmodel" "$reffort")
+  # 跟 dk-chore-close 同一個來源：只認專案那份測試指令。空的就永遠合併不了，先擋
+  tkey=DK_TEST_CMD; [ -z "$repo" ] || tkey=$(dk_repo_test_key "$repo")
+  tcmd=$(dk_light_settings >/dev/null 2>&1; printf '%s' "${!tkey:-}")
+  [ -n "${tcmd//[[:space:]]/}" ] || dk_die "settings.env 的 $tkey 是空的：輕量路線要測試綠了才能合併。先設好，或改走完整流程（/dkbo-plan）"
+  if hit=$(dk_light_start_risk "$repo_root" "${repo:-main}" "$files"); then dk_die "$hit"; fi
+  tier="$spec"
+fi
 args=$(dk_kind_args "$kind" "$spec")
+if [ "$light" = 1 ]; then   # 挑編號到寫好記錄一次只准一件：子代理模式沒有 herdr 擋同名
+  dk_light_lock new 120 || dk_die "沒有派出 $role"
+  trap 'dk_light_unlock new' EXIT
+fi
 # 編號只需要保證「同時在跑的不撞」，而 .sessions/chores/<agent> 存在 ⟺ 它還在跑，那才是該問的
 # 地方。從 _chores 檔案數來的全域遞增只增不減，而且人整理過那個目錄就會重算 —— 0.5.1 修的撞號
 # 正是那樣來的。改成回收最小可用號之後，編號與檔案佈局徹底脫鉤，號碼永遠停在同時在跑的件數。
-n=1; while compgen -G "$DK_ROOT/.sessions/chores/chore-*-$n" >/dev/null 2>&1; do n=$((n+1)); done
+# herdr 的 agent 名是整台共用的：別的專案正在用的號碼也要跳過，不然 agent start 會因為同名失敗。
+herdr_names=""
+[ "$workers" = subagents ] || herdr_names=$(herdr agent list 2>/dev/null | dk_json '.result.agents[]?.name // empty' 2>/dev/null || true)
+n=1; while compgen -G "$DK_ROOT/.sessions/chores/chore-*-$n" >/dev/null 2>&1 \
+  || grep -Eq "^chore-.*-$n(-rv)?\$" <<< "$herdr_names"; do n=$((n+1)); done
 agent="chore-$role-$n"; slug=$(dk_slug "${instr:0:24}"); slug="${slug:-chore$n}"
 dk_kind_load "$kind"; sess=$(kind_session_args "$agent"); [ -z "$sess" ] || args="$args $sess"   # pane 上看得出是哪位雜務員工（同 dk-spawn）
 guard=$(kind_guard_args); [ -z "$guard" ] || args="$args $guard"   # 員工的 PreToolUse guard（同 dk-spawn）
 [[ "$agent" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || dk_die "agent name '$agent' must match [a-z][a-z0-9_-]{0,31} (shorten the role)"
+[ "$light" = 0 ] || [ "${#agent}" -le 29 ] || dk_die "agent name '$agent' 太長，審查員名 $agent-rv 放不下（shorten the role）"
 # 日期在資料夾上而不在檔名裡：展開 _chores/ 看到的是幾個日期，不是幾百個檔。
 cdir="$DK_ROOT/tasks/_chores/$(dk_today)"; mkdir -p "$cdir"
 # 防撞後綴不能再用 $n —— 它現在會回收，同一天同 slug 的第三件會撞回第二件的檔名（而舊寫法
@@ -71,7 +117,9 @@ if [ "$code" = 1 ]; then
     git -C "$repo_root" worktree remove --force "$cwd" >/dev/null 2>&1 || true
     git -C "$repo_root" branch -D "$branch" >/dev/null 2>&1 || true
     rm -f "$cf" 2>/dev/null || true              # $cf 這時還沒有人讀過它
+    [ "$light" = 0 ] || rm -rf "$(dk_light_dir "$agent")"
     [ -z "${crec:-}" ] || rm -f "$crec" "$crec.tmp" 2>/dev/null || true   # crec 在 trap 掛上之後才賦值
+    [ "$light" = 0 ] || dk_light_unlock new
   }
   trap rollback EXIT
 fi
@@ -79,17 +127,21 @@ crec="$DK_ROOT/.sessions/chores/$agent"
 # 撞號：員工刪過自己的雜務檔後 n 可能重算回同一個數字。record 檔還在就代表那個 agent 還活著。
 [ ! -e "$crec" ] || dk_die "$agent 的執行記錄 $crec 已存在（它還在跑？先 dk-chore-close $agent）"
 direction=$(dk_fm "$rf" split); direction="${direction:-right}"
+if [ "$workers" = subagents ]; then leader=leader; else   # 子代理的訊息只記進 messages.log，不送
 leader=$(herdr agent get "${HERDR_PANE_ID:?}" 2>/dev/null | dk_json '.result.agent.name // empty' || true); leader="${leader:-$HERDR_PANE_ID}"
+fi
 env_args=(--env "DK_ROOT=$DK_ROOT" --env "DK_ROLE=$role" --env "DK_AGENT=$agent" --env "DK_CHORE_FILE=$cf"
   --env "DK_LEADER=$leader" --env "DK_CHORE_CODE=$code" --env "HERDR_ENV=1")
-if dk_tabs_mode; then   # 開在領導所在的 workspace；pane 關掉時 herdr 會自己收掉這個 tab，dk-chore-close 不用改
+if [ "$workers" = subagents ]; then pane=subagent
+elif dk_tabs_mode; then   # 開在領導所在的 workspace；pane 關掉時 herdr 會自己收掉這個 tab，dk-chore-close 不用改
   pane=$(herdr tab create --workspace "${HERDR_WORKSPACE_ID:-${HERDR_PANE_ID%%:*}}" --cwd "$cwd" --label "$agent" --no-focus \
     "${env_args[@]}" | dk_json '.result.root_pane.pane_id // empty')
 else
   pane=$(herdr pane split "${split_from[@]}" --direction "$direction" --cwd "$cwd" --no-focus "${env_args[@]}" | dk_json '.result.pane.pane_id')
 fi
 [ -n "$pane" ] || dk_die "pane split returned no pane_id"
-dk_render "$DK_ROOT/templates/chore.md" "SOURCE=$instr" "AGENT=$agent" "KIND=$kind" "TIER=$tier" > "$cf"
+tpl=chore; [ "$light" = 0 ] || tpl="light-chore"
+dk_render "$DK_ROOT/templates/$tpl.md" "WORKERS=$workers" "BRANCH=$branch" "PANE=$pane" "REPO=$repo" "SOURCE=$instr" "AGENT=$agent" "KIND=$kind" "TIER=$tier" > "$cf"
 # 執行狀態：機器的。.sessions 是 gitignored，這些欄位是 runtime handle，用完即丟。
 # 放在這裡（agent start 之前）是為了讓失敗路徑能和 $cf 一起清掉。
 mkdir -p "$(dirname "$crec")"
@@ -106,8 +158,22 @@ clog="$DK_ROOT/tasks/_chores/messages.log"; nlog=0
   printf 'leader=%s\n'    "$leader"
   printf 'logline=%s\n'   "$nlog"
   printf 'kind=%s\n'       "$kind"   # dk-watch --chores 靠它查該 kind 的審批寬限；缺這行視為寬限 0
+  [ "$light" = 0 ] || printf '%s\n' light=1 "workers=$workers" "role=$role" "wt=$cwd" "files=$files" "spec=$spec" "rkind=$rkind" "rspec=$rspec" \
+    "wline=$nlog" "wat=$(date +%s)" round=0
 } > "$crec.tmp"
 mv "$crec.tmp" "$crec"   # atomic：record 是後面破壞性操作的唯一輸入，不容許半寫的檔案
+if [ "$light" = 1 ]; then
+  ldir=$(dk_light_dir "$agent"); rm -rf "$ldir"; mkdir -p "$ldir"   # 同名的上一件留下的報告不能算到這一件
+  printf '%s\n' "$instr" > "$ldir/instr"
+  dk_light_dispatch "$agent" worker "" ""
+  dk_light_unlock new
+fi
+if [ "$workers" = subagents ]; then
+  trap - EXIT
+  dk_index_add "$(dk_today)" "${instr%%$'\n'*}" chore working "輕量（$workers）：$cf"
+  dk_light_call "$agent" "$spec" "$ldir/dev.dispatch.md"
+  echo "$agent $pane $cf"; exit 0
+fi
 # shellcheck disable=SC2086
 if ! herdr agent start "$agent" --kind "$kind" --pane "$pane" -- $args >/dev/null; then
   herdr pane close "$pane" >/dev/null 2>&1 </dev/null || true
@@ -123,8 +189,9 @@ trap - EXIT
 prompt="你是 $agent，角色 $role，這是一件雜務。先讀 $DK_ROOT/roles/$role.md、$DK_ROOT/PROTOCOL.md、$DK_ROOT/PROJECT.md。交代：$instr。$cf 是你的筆記，格式隨你寫。禁止使用 subagent。執行環境（dev server、port、db、docker）是全隊共用的，worktree 只隔離檔案不隔離它們：不要 kill 進程、不要重啟或佔用服務，需要動就 dk-msg leader \"[ESCALATE] ...\" 讓領導決定。"
 [ "$code" = 1 ] && prompt="$prompt 你在${repo:+ repo $repo }分支 $branch 的 worktree 中，完成後自己跑測試並 commit。範圍比想的大就停下回報。" || prompt="$prompt 不得修改程式碼。"
 prompt="$prompt 完成後執行：$DK_ROOT/bin/dk-msg leader \"[DONE] <一句結果>\"（它會等領導閒置再送）。"
+[ "$light" = 0 ] || prompt="讀 $ldir/dev.dispatch.md 並照做"
 "$DK_ROOT/bin/dk-watch" --chores --ensure >/dev/null 2>&1 || true   # a chore pane just appeared
-dk_index_add "$(dk_today)" "${instr%%$'\n'*}" chore working "$cf"   # first line only; dk-chore-close matches the same
+dk_index_add "$(dk_today)" "${instr%%$'\n'*}" chore working "$([ "$light" = 0 ] || printf '輕量（%s）：' "$workers")$cf"   # first line only; dk-chore-close matches the same
 if ! dk_prompt_start "$agent" "$prompt"; then
   echo "dk-chore: first prompt to $agent failed or timed out; pane $pane 與 worktree $cwd 都留著 —— herdr agent read $agent 看它卡在哪，再重送提示，或 dk-chore-close $agent --abandon" >&2
   echo "$agent $pane $cf"; exit 1

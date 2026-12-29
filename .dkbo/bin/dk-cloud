@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# dk-cloud "<需求>" [--auto "<人的原話>"] [--dry-run]
+# dk-cloud --file <需求檔> [--auto "<人的原話>"] [--dry-run]
+# 把一件事送到 Claude Code 雲端做：檢查雲端看得到這份程式，再用 templates/cloud.md 組好交代，叫 `claude --cloud`。
+# 預設做到開好 PR、不合併；--auto 帶上人親口的一句話，才會在 CI 全綠後合併進收件分支。
+# --dry-run 只印交代、不送。退出碼：0 送出、1 送出失敗、2 用法或前置不過、3 有還沒推上去的 commit、4 這裡不是互動終端（印出要人在終端機跑的指令，沒有送）。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"
+bad() { echo "dk-cloud: $*" >&2; exit 2; }
+usage() { bad '用法：dk-cloud "<需求>"｜--file <需求檔> [--auto "<人的原話>"] [--dry-run]'; }
+[ -z "${DK_AGENT:-}" ] || bad "員工（$DK_AGENT）不能送雲端；需要就 dk-msg leader"
+need=""; words=""; dry=0; got=0
+while [ $# -gt 0 ]; do case "$1" in
+  --file) [ $# -ge 2 ] && [ "$got" = 0 ] || usage; [ -f "$2" ] || bad "沒有這個檔：$2"; need=$(cat "$2"); got=1; shift 2;;
+  --auto) [ $# -ge 2 ] || usage; words="$2"; shift 2
+    [[ "$words" != *$'\n'* && "${#words}" -ge 4 && "$words" != --* ]] || bad "--auto 要帶人親口的一句話（一行、至少 4 個字，逐字照抄）";;
+  --dry-run) dry=1; shift;;
+  -*) usage;;
+  *) [ "$got" = 0 ] || usage; need="$1"; got=1; shift;;
+esac; done
+[ -n "${need//[[:space:]]/}" ] || usage
+dk_settings
+root="$DK_PROJECT_ROOT"; g() { git -C "$root" "$@"; }
+! dk_repos_multi || bad "多 repo 專案不支援：claude --cloud 一次只能帶一個 repo；改用 Claude Projects（見 $DK_ROOT/CLOUD.md）"
+branch=$(g symbolic-ref -q --short HEAD) || bad "現在是 detached HEAD，先切到一個分支"
+remote=$(g config "branch.$branch.remote" || echo origin)
+url=$(g config "remote.$remote.url") || bad "沒有 remote：雲端從 GitHub 抓程式，先把專案推上 GitHub"
+case "$url" in *github.com*) ;; *) bad "remote 不是 GitHub，雲端抓不到";; esac
+[ -n "$(g ls-files -- .dkbo/ENTRY.md)" ] || bad ".dkbo/ 還沒進版控：先 git add .dkbo && git commit，再推上去"
+[ -n "$(g ls-files -- .claude/agents/dkbo-worker.md)" ] || echo "dk-cloud: 警告：.claude/agents/dkbo-worker.md 沒進版控，雲端會找不到員工定義檔。從 .gitignore 拿掉那一行、git add -f 它、提交再推" >&2
+head=$(g rev-parse HEAD)
+there=$(g ls-remote "$remote" "refs/heads/$branch" 2>/dev/null </dev/null | awk '{ print $1 }') || { echo "dk-cloud: 連不上 $remote" >&2; exit 1; }
+[ "$there" = "$head" ] || { echo "dk-cloud: $branch 有還沒推上去的 commit（或遠端比較新），雲端看不到你現在的版本；先推送或拉回再送" >&2; exit 3; }
+[ -z "$(g status --porcelain --untracked-files=no)" ] || echo "dk-cloud: 提醒：還有沒 commit 的改動，不會帶到雲端" >&2
+base="${DK_PR_BASE:-$branch}"
+if [ -n "$words" ]; then
+  auth="使用者親口說：「$words」。這句涵蓋：開工、過關卡①、開 PR、CI 全綠後把 PR 合併進 $base。"
+else auth="使用者親手送出這件事，涵蓋：開工、過關卡①、開 PR。不含合併：PR 開好就停下來，留給使用者看。"; fi
+text=$(NEED="$need" AUTH="$auth" BASE="$base" awk '
+  function put(k, v,   i) { while ((i = index($0, k))) { out = out substr($0, 1, i - 1) v; $0 = substr($0, i + length(k)) } $0 = out $0; out = "" }
+  /^<!--.*-->$/ { next }
+  { out = ""; if ($0 == "{{NEED}}") { print ENVIRON["NEED"]; next } put("{{AUTH}}", ENVIRON["AUTH"]); put("{{BASE}}", ENVIRON["BASE"]); print }' "$DK_ROOT/templates/cloud.md")
+if [ "$dry" = 1 ]; then printf '%s\n' "$text"; exit 0; fi
+command -v claude >/dev/null 2>&1 || bad "這台沒有 claude（Claude Code）"
+# claude --cloud 只在互動終端能用：領導（AI）的指令環境、排程、管線都不是，要交給人在終端機跑
+if [ "${DK_CLOUD_TTY:-}" != 1 ] && ! { [ -t 0 ] && [ -t 1 ]; }; then   # DK_CLOUD_TTY 只給測試用
+  f="$DK_ROOT/.sessions/cloud-$(date +%Y%m%d-%H%M%S)-$$.md"; mkdir -p "$DK_ROOT/.sessions"; printf '%s\n' "$need" > "$f"
+  cmd=$(printf 'cd %q && %q --file %q' "$root" "$DK_ROOT/bin/dk-cloud" "$f"); [ -z "$words" ] || cmd="$cmd --auto '${words//\'/\'\\\'\'}'"
+  printf 'dk-cloud: 還沒送：claude --cloud 要在互動終端才能用，這裡不是。檢查都過了，請人在終端機貼這一行：\n%s\n' "$cmd" >&2; exit 4
+fi
+cd "$root"; claude --cloud "$text" || { echo "dk-cloud: 送不出去（原因見上）。要用 claude.ai 帳號登入，而且 GitHub 已連接" >&2; exit 1; }

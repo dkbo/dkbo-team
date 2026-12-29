@@ -1,39 +1,5 @@
 load ../helpers
-# dk-ws：產品資料夾。ws 根、來源 repo 與 remote 全在 $BATS_TEST_TMPDIR，不碰家目錄、不連網。
-# 來源不能放在 $PROJECT 底下：那裡有 .dkbo/，會被當成「在別的產品底下」。
-setup() {
-  setup_project
-  T=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
-  export DK_WS="$T/ws" GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
-  git config --global user.name t; git config --global user.email t@t; git config --global init.defaultBranch main
-  P="$DK_WS/shop"; SRC="$T/src"; mkdir -p "$SRC"
-  WORDS="把它搬進去吧"
-  agents_at "$T/elsewhere"
-}
-teardown() {
-  if [ -n "${BG:-}" ]; then kill "$BG" 2>/dev/null || true; fi
-  teardown_project
-}
-agents_at() { # CWD — 假 herdr 的 agent list 只有一個在這個 cwd 的 agent
-  jq -n --arg c "$1" '{id: "x", result: {agents: [{agent: "claude", name: "someone", agent_status: "idle", pane_id: "wB:p9", cwd: $c}]}}' \
-    > "$HERDR_STUB_RESPONSES/agent_list.json"
-}
-ws() { "$DK_ROOT/bin/dk-ws" "$@"; }
-ok() { run ws "$@"; [ "$status" -eq 0 ] || { echo "dk-ws $* → $status"; echo "$output"; return 1; }; }
-code() { local want="$1"; shift; run ws "$@"; [ "$status" -eq "$want" ] || { echo "dk-ws $* → $status（要 $want）"; echo "$output"; return 1; }; }
-has() { [[ "$output" == *"$1"* ]] || { echo "輸出沒有「$1」："; echo "$output"; return 1; }; }
-mkrepo() { # NAME — $SRC/NAME，一個有 commit 的 git 倉
-  git init -q "$SRC/$1"; echo v1 > "$SRC/$1/a.txt"; echo 'ign/' > "$SRC/$1/.gitignore"
-  git -C "$SRC/$1" add -A; git -C "$SRC/$1" commit -q -m base
-}
-setting() { ( unset "${!DK_@}"; . "$1/.dkbo/settings.env"; eval "printf '%s' \"\${$2:-}\"" ); }
-clean() { [ -z "$(git -C "$1" status --porcelain)" ] || { git -C "$1" status --porcelain; return 1; }; }
-running_task() { # PRODUCT_DIR
-  mkdir -p "$1/.dkbo/tasks/2026-01-01-cart"
-  echo 'DK_DISPLAY="購物車"' > "$1/.dkbo/tasks/2026-01-01-cart/.task.env"
-  echo '| 2026-01-01 | 購物車 | task | running | - |' >> "$1/.dkbo/tasks/INDEX.md"
-}
-tree() { ( cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort | xargs -d '\n' cksum ); }
+load 48_ws
 
 # --- AC4：init ------------------------------------------------------------------
 @test "AC4: init 建出主 repo：只有發佈內容、設定寫好、做了第一個 commit、git status 是空的" {
@@ -124,9 +90,6 @@ tree() { ( cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C so
   [ "$(git -C "$SRC/web-out" status --porcelain)" = " M a.txt" ]
   [ "$(cd "$(git -C "$SRC/web-out" rev-parse --git-common-dir)" && pwd -P)" = "$P/web/.git" ]
   git -C "$P/web" worktree list > "$T/l"; grep -q "^$P/web/.wt/in " "$T/l"; grep -q "^$SRC/web-out " "$T/l"; refute_grep prunable "$T/l"
-}
-refused() { # 說明關鍵字 來源 — --move 要 exit 2、來源還在、產品沒變
-  code 2 add shop "$2" --name web --move "$WORDS"; has "$1"; [ -e "$2" ]; [ ! -e "$P/web" ]; [ "$(setting "$P" DK_REPOS)" = "hub=." ]
 }
 @test "AC5: --move 的前置：不是倉根、linked worktree、在別的產品底下、做到一半的 merge／rebase" {
   ok init shop; ok init other; mkrepo web; mkdir "$SRC/plain" "$SRC/web/sub"
@@ -220,14 +183,6 @@ refused() { # 說明關鍵字 來源 — --move 要 exit 2、來源還在、產�
 @test "AC6: 設定裡的萬用字元不展開" {
   ok init shop; sed -i 's/^DK_REPOS="[^"]*"/DK_REPOS="hub=. *=*"/' "$P/.dkbo/settings.env"; code 3 check shop; has '「*」'
 }
-
-# --- AC7：upgrade ---------------------------------------------------------------
-newer() { # 把執行 dk-ws 的 .dkbo 變成新版：改一支 bin、一個角色、加一個檔與一個鍵、拿掉一個檔
-  echo 99.0.0 > "$DK_ROOT/VERSION"; echo '# v99' >> "$DK_ROOT/bin/dk-whoami"; echo v99 >> "$DK_ROOT/roles/qa.md"; echo v99 >> "$DK_ROOT/roles/pm.md"
-  echo n > "$DK_ROOT/lib/brandnew.sh"; echo 'DK_BRANDNEW="7"   # 新鍵' >> "$DK_ROOT/templates/seed/settings.seed.env"
-  rm "$DK_ROOT/status-schema.md" "$DK_ROOT/methods/debugging.md"
-}
-UP="全部更新到新版"
 @test "AC7: upgrade 換發佈內容、保留專案檔與改過的角色、處理移除的檔、列新鍵、commit" {
   ok init shop
   echo 我的 >> "$P/.dkbo/roles/qa.md"; echo c > "$P/.dkbo/roles/translator.md"; echo 改 >> "$P/.dkbo/methods/debugging.md"; echo d >> "$P/.dkbo/decisions.md"
@@ -286,81 +241,4 @@ UP="全部更新到新版"
     if [ "$f" = 未追蹤 ]; then echo brandnew.sh >> "$P/.gitignore"; git -C "$P" commit -qam ign; fi
   done
   cp "$DK_ROOT/lib/brandnew.sh" "$P/.dkbo/lib/brandnew.sh"; ok upgrade shop "$UP"; [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0 ]
-}
-@test "AC7: 一個產品失敗 → 完整還原它、續跑下一個、exit 1" {
-  ok init blog; ok init shop; local b="$DK_WS/blog" t h; echo mem >> "$b/.dkbo/tasks/BACKLOG.md"
-  printf '#!/bin/sh\nexit 1\n' > "$b/.git/hooks/pre-commit"; chmod +x "$b/.git/hooks/pre-commit"
-  t=$(tree "$b"); h=$(git -C "$b" rev-parse HEAD); newer
-  code 1 upgrade "$UP"; has blog; [ "$(tree "$b")" = "$t" ]; [ "$(git -C "$b" rev-parse HEAD)" = "$h" ]; [ "$(git -C "$b" status --porcelain)" = " M .dkbo/tasks/BACKLOG.md" ]
-  [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0 ]; clean "$P"
-}
-@test "AC7: 原話不合格、忘了帶原話（最後一個是產品名）、產品不存在、員工 → exit 2 不動" {
-  ok init shop; newer; code 2 upgrade; code 2 upgrade shop; code 2 upgrade shop 好; code 2 upgrade nope "$UP"; code 2 upgrade shop nope
-  DK_AGENT=x code 2 upgrade shop "$UP"; [ "$(cat "$P/.dkbo/VERSION")" != 99.0.0 ]
-}
-
-# --- AC8：remote ----------------------------------------------------------------
-gh_setup() { # 假 gh 已登入（帳號 acme）；github.com 的網址轉到本機 bare
-  export FAKE_GITHUB="$T/gh" FAKE_GH_AUTH=1; mkdir -p "$FAKE_GITHUB"; ok init shop
-  git config --global "url.$FAKE_GITHUB/repos/.insteadOf" https://github.com/
-}
-rsha() { git --git-dir="$FAKE_GITHUB/repos/$1.git" rev-parse refs/heads/main; }
-@test "AC8: remote 先印名稱、建私有倉、確認 private、加 origin、推主分支；再跑一次 exit 2" {
-  gh_setup; ok remote shop "推到私有倉吧"
-  [[ "$(head -1 <<< "$output")" == *acme/shop-dkbo* ]]; grep -q '^repo create acme/shop-dkbo --private' "$FAKE_GITHUB/gh.log"
-  [ "$(rsha acme/shop-dkbo)" = "$(git -C "$P" rev-parse HEAD)" ]; [ "$(git -C "$P" config remote.origin.url)" = https://github.com/acme/shop-dkbo.git ]
-  [ "$(git -C "$P" config branch.main.merge)" = refs/heads/main ]
-  code 2 remote shop "推到私有倉吧"; code 2 remote shop "推到私有倉吧" --repo acme/else
-}
-@test "AC8: 建出來不是 private → 不加 origin、不推、exit 1" {
-  gh_setup; FAKE_GH_VISIBILITY=PUBLIC code 1 remote shop "推到私有倉吧" --repo acme/pub
-  [ -z "$(git -C "$P" remote)" ]; refute rsha acme/pub
-}
-@test "AC8: 加了 origin 而推失敗 → 重跑只補推；origin 指向別處 → exit 2" {
-  gh_setup; printf '#!/bin/sh\nexit 1\n' > "$P/.git/hooks/pre-push"; chmod +x "$P/.git/hooks/pre-push"
-  code 1 remote shop "推到私有倉吧"; [ -n "$(git -C "$P" config remote.origin.url)" ]; rm "$P/.git/hooks/pre-push"
-  ok remote shop "推到私有倉吧"; [ "$(grep -c '^repo create' "$FAKE_GITHUB/gh.log")" -eq 1 ]; [ "$(rsha acme/shop-dkbo)" = "$(git -C "$P" rev-parse HEAD)" ]
-  ok init blog; git -C "$DK_WS/blog" remote add origin https://github.com/acme/shop-dkbo.git; code 2 remote blog "推到私有倉吧"
-}
-@test "AC8: 沒有 gh 登入、原話不合格、倉名不合、員工 → exit 2，什麼都沒建" {
-  gh_setup; FAKE_GH_AUTH= code 2 remote shop "推到私有倉吧"; has gh; code 2 remote shop; code 2 remote shop 好; code 2 remote nope "推到私有倉吧"
-  code 2 remote shop "推到私有倉吧" --repo 'a b/c'; code 2 remote shop "推到私有倉吧" --repo --x/y; DK_AGENT=x code 2 remote shop "推到私有倉吧"
-  refute_grep '^repo create' "$FAKE_GITHUB/gh.log"; [ -z "$(git -C "$P" remote)" ]
-}
-
-# --- 波 1 審查 --------------------------------------------------------------------
-@test "審查 I1: 找不到基準 → 說明查不到基準，並列出每個跟新版不同而被換掉的檔" {
-  ok init shop; echo '# 我改的' >> "$P/.dkbo/lib/title.sh"; git -C "$P" add -A; git -C "$P" commit -q --amend -m "手動裝的"
-  newer; ok upgrade shop "$UP"; cmp "$P/.dkbo/lib/title.sh" "$DK_ROOT/lib/title.sh"
-  has '查不到基準（'; has '改過、已換成新版，舊版在 git：.dkbo/lib/title.sh'; has '舊版在 git：.dkbo/bin/dk-whoami'
-  [[ "$output" != *"舊版在 git：.dkbo/lib/common.sh"* ]]; [[ "$output" != *"舊版在 git：.dkbo/lib/brandnew.sh"* ]]   # 沒變的、新增的不算換掉
-}
-@test "審查 M2: 只有這台機器忽略（全域 excludes、.git/info/exclude）不算寫進 .gitignore" {
-  ok init shop; mkrepo web; git clone -q --bare "$SRC/web" "$SRC/web.git"; git clone -q --bare "$SRC/web" "$SRC/api.git"
-  printf 'web/\n' > "$T/excl"; git config --global core.excludesFile "$T/excl"; echo 'api/' >> "$P/.git/info/exclude"
-  ok add shop "$SRC/web.git"; grep -qx '/web/' "$P/.gitignore"; ok add shop "$SRC/api.git"; grep -qx '/api/' "$P/.gitignore"
-  printf 'DK_TEST_CMD_web="true"\nDK_TEST_CMD_api="true"\n' >> "$P/.dkbo/settings.env"; git -C "$P" commit -qam cmd; ok check shop
-  sed -i '/^\/web\/$/d; /^\/api\/$/d' "$P/.gitignore"; git -C "$P" commit -qam i
-  code 3 check shop; has 'web 沒有寫進主 repo 的 .gitignore'; has 'api 沒有寫進主 repo 的 .gitignore'
-}
-@test "審查 M3: herdr 沒回報 cwd 的 agent → 印提醒並點名，照樣搬" {
-  ok init shop; mkrepo web
-  echo '{"result":{"agents":[{"name":"ghost","pane_id":"wB:p8"},{"name":"seen","cwd":"/"}]}}' > "$HERDR_STUB_RESPONSES/agent_list.json"
-  ok add shop "$SRC/web" --move "$WORDS"; has 提醒; has ghost; [[ "$output" != *seen* ]]; [ -d "$P/web/.git" ]
-}
-@test "審查 M5: 新增的檔落在產品 .gitignore 忽略的位置 → 照樣進 commit；失敗還原時也清掉" {
-  ok init shop; echo 'lib/' >> "$P/.gitignore"; git -C "$P" commit -qam ign; newer
-  printf '#!/bin/sh\nexit 1\n' > "$P/.git/hooks/pre-commit"; chmod +x "$P/.git/hooks/pre-commit"
-  local t; t=$(tree "$P"); code 1 upgrade shop "$UP"; [ "$(tree "$P")" = "$t" ]; clean "$P"; [ -z "$(git -C "$P" ls-files -- .dkbo/lib/brandnew.sh)" ]
-  rm "$P/.git/hooks/pre-commit"; ok upgrade shop "$UP"
-  git -C "$P" cat-file -e HEAD:.dkbo/lib/brandnew.sh; clean "$P"
-}
-@test "用法：不認得的子指令 exit 2" { code 2 bogus; code 2 list x; }
-@test "AC7: 裝了 beta 的產品升得到同號正式版；正式版不會被 beta 蓋回去" {
-  ok init shop; newer; echo 99.0.0-beta.1 > "$DK_ROOT/VERSION"; ok upgrade shop "$UP"; [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0-beta.1 ]
-  echo 99.0.0 > "$DK_ROOT/VERSION"; code 3 check shop; has 99.0.0-beta.1; ok upgrade shop "$UP"; [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0 ]
-  echo 99.0.0-beta.2 > "$DK_ROOT/VERSION"; run ws upgrade shop "$UP"; has 已經是; [ "$(cat "$P/.dkbo/VERSION")" = 99.0.0 ]
-}
-@test "hostlocal: 來源的 settings.local.env 不帶到產品" {
-  echo 'DK_RC="0"' > "$DK_ROOT/settings.local.env"; ok init shop; [ ! -e "$P/.dkbo/settings.local.env" ]; clean "$P"
 }

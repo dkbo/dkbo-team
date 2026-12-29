@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# dk-known-red add [--cmd "<測試指令>"]  — 在任務起點（DK_BASE）的乾淨 worktree 跑一次測試，把本來就紅的登記下來
+# dk-known-red list                      — 印目前的登記
+# dk-known-red report                    — 把「## 已知的紅測試」段寫進 report.md（dk-task-close 也會自動填）
+# 只有領導能跑。只認 bats 的 TAP 輸出、只支援單 repo。判讀與放行規則見 lib/known-red.sh。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/procs.sh"; . "$DK_ROOT/lib/known-red.sh"
+usage="用法：dk-known-red add [--cmd \"<測試指令>\"]｜list｜report"
+[ -z "${DK_AGENT:-}" ] || dk_die "員工（$DK_AGENT）不能跑 dk-known-red：在 report 的「## 測試」註明哪幾條起點就紅，由領導登記"
+dk_require_host
+dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env; dk_settings
+f="$dir/known-red"
+case "${1:-}" in
+  add) ;;
+  list)
+    [ $# -eq 1 ] || dk_die "$usage"
+    if [ ! -f "$f" ]; then echo "沒有登記已知的紅測試$(if dk_kr_any "$dir"; then echo "（process.md 記過登記，但登記檔不見了；要用就重跑 dk-known-red add）"; fi)"; exit 0; fi
+    if ! dk_kr_valid "$dir"; then echo "⚠ 登記無效，結波與結案不會認它：$KR_WHY"; fi
+    now=$(sed 1,4d "$f")
+    echo "起點 $(sed -n '3s/^base //p' "$f")"; echo "指令 $(sed -n '4s/^cmd //p' "$f")"
+    echo "起點就紅的測試 $(dk_kr_count "$now") 條："; dk_kr_show "$now"; exit 0;;
+  report)
+    [ $# -eq 1 ] || dk_die "$usage"
+    [ -f "$dir/report.md" ] || dk_die "還沒有 $dir/report.md，先寫 report 再跑"
+    if ! dk_kr_any "$dir"; then echo "沒有登記已知的紅測試，report.md 沒動"; exit 0; fi
+    dk_kr_report "$dir"; echo "已寫進 $dir/report.md 的「## 已知的紅測試」"; exit 0;;
+  *) dk_die "$usage";;
+esac
+shift
+cmd="${DK_TEST_CMD:-}"
+while [ $# -gt 0 ]; do case "$1" in
+  --cmd) [ $# -ge 2 ] || dk_die "--cmd 要帶測試指令，例：--cmd \"tests/run.sh tests/unit/x.bats\""; cmd="$2"; shift 2;;
+  *) dk_die "不認得的參數 $1；$usage";; esac; done
+no="不能登記已知的紅測試"
+! dk_repos_multi || dk_die "$no：多 repo 任務不支援，紅的測試要修好才能結波"
+! dk_legacy_task || dk_die "$no：這是舊任務，沒有記開工時的起點（DK_BASE）"
+[ -f "$dir/.repos" ] && [ -n "${DK_BASE:-}" ] || dk_die "$no：任務還沒實體化（沒有起點），先過關卡①並 dk-leader $DK_SHORT --run"
+base=$(git -C "$DK_PROJECT_ROOT" rev-parse -q --verify "$DK_BASE^{commit}") || dk_die "$no：repo 裡找不到起點 $DK_BASE"
+dk_kr_simple "$cmd" || dk_die "$no：$KR_WHY$([ -n "$cmd" ] || echo "（DK_TEST_CMD 沒設，用 --cmd 指定）")"
+
+echo "在起點 ${base:0:7} 的乾淨 worktree 跑：$cmd" >&2
+rc=0; dk_kr_at "$base" "$cmd" "$dir/waves/known-red.${base:0:7}" "$DK_WORKTREE" || rc=$?
+warn_env() { # 乾淨 worktree 少了東西：紅可能是假的。放在最後印，才不會被清單蓋掉
+  [ -n "$KR_ENV" ] || return 0
+  echo "⚠ 紅的原因可能只是環境不同（$KR_ENV）"
+  [ -z "$KR_ENV_LIST" ] || printf '%s\n' "$KR_ENV_LIST" | sed 's/^/    /'
+  echo "  這種紅登記了，之後真的改壞也會被放行。先看 $dir/waves/known-red.${base:0:7}.test.log 確認原因；是缺東西就用 DK_SETUP_CMD 補上再重新登記。"
+}
+case "$rc" in
+  0) ;;
+  2) dk_die "$no：起點 ${base:0:7} 上沒有紅，是這個任務改壞的（或這條指令在起點選不到那個測試檔，用 --cmd 指定）";;
+  *) warn_env >&2; dk_die "$no：$KR_WHY";;
+esac
+[ "$KR_GREEN" -gt 0 ] || { warn_env >&2; dk_die "$no：起點上一條綠的都沒有，多半是環境沒備好，不是測試本來就紅。環境沒問題的話，--cmd 多帶一個會綠的測試檔"; }
+k=$(dk_kr_count "$KR_RED")
+tmp="$f.tmp.$$"
+if ! { printf '# dkbo known-red v1\ntask %s\nbase %s\ncmd %s\n%s\n' "$DK_SHORT" "$base" "$cmd" "$KR_RED" > "$tmp" && sum=$(dk_kr_sum "$tmp"); }; then
+  rm -f "$tmp"; dk_die "$no：寫不進 $dir"
+fi
+at=$(dk_now)
+rows=$(printf '%s\n' "$KR_RED" | sed "s/$(printf '\t')/: /; s/^/$at known-red test /")
+mv "$tmp" "$f" || { rm -f "$tmp"; dk_die "$no：寫不進 $f"; }
+# 紀錄一次寫完；寫不進去就把登記檔也收掉（沒有對應的紀錄，放行時本來就不認）
+[ -z "$KR_ENV" ] || rows="$rows
+$at known-red env $KR_ENV"
+if ! printf '%s known-red add %s base %s sum %s (%s)\n%s\n' "$at" "$k" "${base:0:7}" "$sum" "$cmd" "$rows" >> "$dir/process.md"; then
+  rm -f "$f"; dk_die "$no：寫不進 $dir/process.md"
+fi
+echo "登記了 $k 條起點（${base:0:7}）就紅的測試："; dk_kr_show "$KR_RED"
+echo "之後結波與接主分支時，紅的全在這份清單裡才放行，而且不算全過；選了自動合併的任務會改成等人看過。"
+warn_env

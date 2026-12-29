@@ -262,7 +262,7 @@ S
 # --- AC4／AC5：session 名與 RC ------------------------------------------------------
 @test "AC4+AC5: 執行領導帶 --name 與 --remote-control，含空白的標題各是一個參數" {
   mk; run dk-leader pay --run; [ "$status" -eq 0 ]
-  [ "$(argv)" = "$(printf '%s\n' --model opus --effort medium --permission-mode auto --add-dir "$PROJECT" --settings "$DK_ROOT/hooks/claude-leader.settings.json" --name "$P・金流 改版" --remote-control "$P・金流 改版")" ]
+  [ "$(argv)" = "$(printf '%s\n' --model opus --effort low --permission-mode auto --add-dir "$PROJECT" --settings "$DK_ROOT/hooks/claude-leader.settings.json" --name "$P・金流 改版" --remote-control "$P・金流 改版")" ]
 }
 @test "AC4+AC5: 規劃領導只帶 --name；自訂名進執行領導的 session 標題" {
   run dk-leader pay '金 * 流'; [ "$status" -eq 0 ]
@@ -300,8 +300,8 @@ S
   grep -q 'handoff run-leader pane wB:p10' "$d/process.md"; grep -q '^agent prompt leader-pay ' "$HERDR_STUB_LOG"
   [ "$(grep -c '^tab create' "$HERDR_STUB_LOG")" -eq 1 ]
 }
-@test "AC5: seed 與本倉 settings 都是 DK_PRODUCT 空、DK_RC 1" {
-  for f in "$REPO_ROOT/.dkbo/settings.env" "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"; do
-    grep -q '^DK_PRODUCT=""' "$f"; grep -q '^DK_RC="1"' "$f"
-  done
+@test "AC5: seed 與本倉 settings 的 DK_PRODUCT 都是空；DK_RC 本倉開、新安裝關（會上傳對話，要人自己開）" {
+  s="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
+  for f in "$REPO_ROOT/.dkbo/settings.env" "$s"; do grep -q '^DK_PRODUCT=""' "$f"; done
+  grep -q '^DK_RC="1"' "$REPO_ROOT/.dkbo/settings.env"; grep -q '^DK_RC="0"' "$s"
 }

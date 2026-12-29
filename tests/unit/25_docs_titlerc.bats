@@ -11,8 +11,8 @@ has() { # FILE WORD…
   done
 }
 
-@test "titlerc AC6: .dkbo/README.md 有取名與 RC 一節" {
-  f="$DK_ROOT/README.md"
+@test "titlerc AC6: .dkbo/MANUAL.md 有取名與 RC 一節" {
+  f="$DK_ROOT/MANUAL.md"
   has "$f" 'dk-title' 'DK_PRODUCT' 'DK_RC' 'disableRemoteControl' 'Anthropic' '/rc'
   sec=$(awk '/^## /{s = (index($0, "## 取名與遠端控制") == 1)} s' "$f")
   for w in '<產品>・<任務>・<狀態>' '<產品>・<任務>' \
@@ -53,11 +53,11 @@ has() { # FILE WORD…
 }
 
 @test "titlerc AC6: README 與 PROJECT.md 不再把任務 tab 的 label 寫成 dk/<short>" {
-  refute_grep -F '開一個 label `dk/<short>`' "$DK_ROOT/README.md"
+  refute_grep -F '開一個 label `dk/<short>`' "$DK_ROOT/MANUAL.md"
   refute_grep -F '開一個 label `dk/<short>`' "$REPO_ROOT/README.md"
   refute_grep -F 'a new tab labeled `dk/<short>`' "$REPO_ROOT/README.en.md"
   refute_grep -F '開 label `dk/<short>`' "$DK_ROOT/PROJECT.md"
-  refute_grep -F '新 tab `plan/<短名>`' "$DK_ROOT/README.md"
+  refute_grep -F '新 tab `plan/<短名>`' "$DK_ROOT/MANUAL.md"
 }
 
 @test "titlerc AC6: 本任務條目（小檔或出版後的版本節）含升級提醒" {

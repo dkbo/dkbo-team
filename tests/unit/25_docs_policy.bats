@@ -6,7 +6,7 @@ teardown() { teardown_project; }
   grep -qE '^docs/$' "$REPO_ROOT/.gitignore" || { echo ".gitignore does not ignore docs/"; false; }
   [ -z "$(git -C "$REPO_ROOT" ls-files docs)" ] || { echo "docs/ is still tracked"; false; }
   # CHANGELOG 的歷史條目是當時的事實，不改。
-  for f in README.md README.en.md .dkbo/README.md .dkbo/decisions.md .dkbo/tasks/BACKLOG.md; do
+  for f in README.md README.en.md .dkbo/MANUAL.md .dkbo/decisions.md .dkbo/tasks/BACKLOG.md; do
     refute_grep -q 'docs/design' "$REPO_ROOT/$f" || { echo "$f still points into docs/design"; false; }
   done
 }
@@ -20,20 +20,20 @@ teardown() { teardown_project; }
   grep -q 'DK_REPOS' "$DK_ROOT/LEADER.md"
   grep -q '<名>:' "$DK_ROOT/PROTOCOL.md"
   grep -q '<名>:' "$DK_ROOT/roles/reviewer.md"
-  for f in README.md README.en.md .dkbo/README.md; do
+  for f in README.md README.en.md .dkbo/MANUAL.md; do
     grep -qE '交棒|handoff' "$REPO_ROOT/$f" || { echo "$f 沒提到交棒"; false; }
   done
   grep -q 'feat(workspace)' "$REPO_ROOT/CHANGELOG.md"
   grep -q 'feat(repos)' "$REPO_ROOT/CHANGELOG.md"
 }
 
-@test "AC7: 交棒改開 tab，三份 README 與 .dkbo/README.md 不再說任務專屬 workspace" {
-  for f in README.md README.en.md .dkbo/README.md; do
+@test "AC7: 交棒改開 tab，三份 README 與 .dkbo/MANUAL.md 不再說任務專屬 workspace" {
+  for f in README.md README.en.md .dkbo/MANUAL.md; do
     grep -q 'tab' "$REPO_ROOT/$f" || { echo "$f 沒提到 tab"; false; }
     refute_grep '任務專屬的 herdr workspace' "$REPO_ROOT/$f"
     refute_grep 'a task-specific herdr workspace' "$REPO_ROOT/$f"
   done
-  grep -q 'DK_TASK_TAB' "$DK_ROOT/README.md"
+  grep -q 'DK_TASK_TAB' "$DK_ROOT/MANUAL.md"
 }
 
 @test "Important4（0.16.0 反轉）: --run 的 tab 開在你叫 /dkbo-run 當下所在的 workspace，不再講計畫時記下" {
@@ -50,7 +50,7 @@ teardown() { teardown_project; }
   done < <(git -C "$REPO_ROOT" ls-files)
   sec=$(awk '/^## [0-9]/{n++} n==1' "$REPO_ROOT/CHANGELOG.md")
   refute_grep -E '計畫時記下|recorded at plan time' <<< "$sec"
-  for f in README.md .dkbo/README.md .dkbo/LEADER.md .dkbo/PROJECT.md .dkbo/skills/run/SKILL.md; do
+  for f in README.md .dkbo/MANUAL.md .dkbo/LEADER.md .dkbo/PROJECT.md .dkbo/skills/run/SKILL.md; do
     grep -qF '你叫 `/dkbo-run` 當下所在的 workspace' "$REPO_ROOT/$f" || { echo "$f 缺新說法"; false; }
     refute_grep -F '任務所屬的 workspace' "$REPO_ROOT/$f"
   done
@@ -82,7 +82,7 @@ teardown() { teardown_project; }
 }
 
 @test "AC16: 三份 README 的 dk-kind 補 down、dk-task-close 補任務 tab 不自動關" {
-  for f in README.md README.en.md .dkbo/README.md; do
+  for f in README.md README.en.md .dkbo/MANUAL.md; do
     grep -qF 'dk-kind down' "$REPO_ROOT/$f" || { echo "$f 缺 dk-kind down"; false; }
     grep -qF 'herdr tab close <id>' "$REPO_ROOT/$f" || { echo "$f 缺 tab close"; false; }
   done
@@ -90,7 +90,7 @@ teardown() { teardown_project; }
   grep -E '^\| `dk-task-close`' "$REPO_ROOT/README.en.md" | grep -qF 'herdr tab close <id>'
   # dk-kind down 的簽名照契約原句
   grep -qF -- '`dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]`' "$REPO_ROOT/README.md"
-  grep -qF -- '`dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]`' "$DK_ROOT/README.md"
+  grep -qF -- '`dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <文字>]`' "$DK_ROOT/MANUAL.md"
   grep -qF -- '`dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]`' "$REPO_ROOT/README.en.md"
 }
 
@@ -98,7 +98,7 @@ teardown() { teardown_project; }
   for w in 'hit:' 'dk-kind up' '未 ack' 'wave-open <N> --refresh' '不等人看畫面'; do
     grep -q -- "$w" "$DK_ROOT/skills/run/SKILL.md" || { echo "SKILL.md 缺 $w"; false; }
   done
-  for f in README.md README.en.md .dkbo/README.md; do
+  for f in README.md README.en.md .dkbo/MANUAL.md; do
     grep -q 'dk-kind' "$REPO_ROOT/$f" || { echo "$f 沒提到 dk-kind"; false; }
   done
 }
@@ -139,10 +139,10 @@ teardown() { teardown_project; }
 @test "brloop 修復: plan SKILL 收斂後動到必改等級內容就 --recheck（腳本放行），第 7 步括註提 --gate1 擋未結束的一輪與未收斂" {
   f="$DK_ROOT/skills/plan/SKILL.md"
   for w in '動到必改等級的內容要再 `--recheck`' '未結束的一輪' '未收斂'; do grep -qF -- "$w" "$f" || { echo "plan SKILL 缺 $w"; false; }; done
-  grep -qF -- '收斂後動到必改等級' "$REPO_ROOT/.dkbo/README.md"
+  grep -qF -- '收斂後動到必改等級' "$REPO_ROOT/.dkbo/MANUAL.md"
 }
-@test "員工的完整測試只在送 DONE／FIXED 前跑一次" {
-  grep -q -- '完整測試只在送 `\[DONE\]`／`\[FIXED\]` 前跑一次' "$DK_ROOT/PROTOCOL.md"
+@test "員工只跑相關測試檔，整套由領導在合併前跑一次" {
+  grep -q -- '員工只跑跟改動相關的測試檔、不跑整套' "$DK_ROOT/PROTOCOL.md"
 }
 @test "run 開跑後不停車：自己裁定記 [自主]、熔斷器取代關卡②、審批卡住自己重派" {
   f="$DK_ROOT/skills/run/SKILL.md"
@@ -160,7 +160,7 @@ teardown() { teardown_project; }
   grep -q -- '## 自主裁定（待你複核）' "$DK_ROOT/templates/report.md"
   refute_grep '不能判的問你' "$REPO_ROOT/README.md"
   refute_grep 'otherwise it asks you' "$REPO_ROOT/README.en.md"
-  refute_grep '員工升報時問你' "$DK_ROOT/README.md"
+  refute_grep '員工升報時問你' "$DK_ROOT/MANUAL.md"
   grep -q -- '附截圖' "$DK_ROOT/roles/qa.md"
 }
 @test "dev→qa 的 [DONE] 背景送：PROTOCOL 不再說照常即時送達" {
@@ -189,10 +189,10 @@ teardown() { teardown_project; }
   [ "$(wc -l < "$f")" -le 60 ]
 }
 
-@test "noprompt AC9: .dkbo/README.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG 0.22.0 節有三條與升級提醒" {
-  f="$REPO_ROOT/.dkbo/README.md"
+@test "noprompt AC9: .dkbo/MANUAL.md 有員工 guard 一節與新的鍵、變數、函式；CHANGELOG 0.22.0 節有三條與升級提醒" {
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   for w in '員工 guard' 'DK_GUARD_DENY_RE' 'kind_guard_args' 'KIND_BLOCK_GRACE_SEC' 'hooks/dk-guard' 'LICENSE-mattpocock-skills' 'claude-employee.settings.json'; do
-    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+    grep -qF -- "$w" "$f" || { echo ".dkbo/MANUAL.md 缺 $w"; false; }
   done
   sec=$(awk '/^## 0\.22\.0 /{f=1;next} /^## /{f=0} f' "$REPO_ROOT/CHANGELOG.md")
   for w in 'feat(guard)' 'feat(watch)' 'docs(protocol)' '升級：' 'chmod' 'KIND_BLOCK_GRACE_SEC' 'DK_GUARD_DENY_RE' '尚未實跑' '--add-dir'; do
@@ -232,10 +232,10 @@ teardown() { teardown_project; }
   [ "$(wc -l < "$f")" -le 25 ]
 }
 
-@test "autofinish AC9: .dkbo/README.md 有結案方式一節，頂層 README 與 CHANGELOG 0.22.0 節同步" {
-  f="$REPO_ROOT/.dkbo/README.md"
+@test "autofinish AC9: .dkbo/MANUAL.md 有結案方式一節，頂層 README 與 CHANGELOG 0.22.0 節同步" {
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   for w in '結案方式' 'DK_FINISH' 'dk-task-close --auto' 'git revert -m 1' '退出碼 6' '摘要：' 'auto-declined' '.task.env'; do
-    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+    grep -qF -- "$w" "$f" || { echo ".dkbo/MANUAL.md 缺 $w"; false; }
   done
   for f in README.md README.en.md; do
     grep -qF -- 'dk-task-close --auto' "$REPO_ROOT/$f" || { echo "$f 缺 dk-task-close --auto"; false; }
@@ -247,9 +247,9 @@ teardown() { teardown_project; }
 }
 
 @test "brloop AC6: README 三份與 CHANGELOG 0.22.0 節講計畫審查收斂迴圈" {
-  f="$REPO_ROOT/.dkbo/README.md"
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   for w in 'brief-review round' '--recheck' '--over-cap' '4 輪' 'DK_REVIEW_MIN' '--abandon' '--kinds' 'p1–p12' 'dk-wave-close --agent'; do
-    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+    grep -qF -- "$w" "$f" || { echo ".dkbo/MANUAL.md 缺 $w"; false; }
   done
   grep -qF -- '要等該輪全員交' "$f"
   grep -qF -- '`--recheck` 請同一批續看' "$REPO_ROOT/README.md"
@@ -268,10 +268,10 @@ teardown() { teardown_project; }
   [ "$o" -eq "$c" ] || { echo "CHANGELOG 測試那行全形括號不成對: $o vs $c"; false; }
 }
 
-@test "metrics AC5: .dkbo/README.md、兩份頂層 README 的指令表與 run SKILL 講 dk-metrics" {
-  f="$REPO_ROOT/.dkbo/README.md"
+@test "metrics AC5: .dkbo/MANUAL.md、兩份頂層 README 的指令表與 run SKILL 講 dk-metrics" {
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   for w in 'dk-metrics' 'guard.log' '--all' '## 中斷' '修復波' '自動合併' '送不到' '[UNDELIVERED]' '無紀錄'; do
-    grep -qF -- "$w" "$f" || { echo ".dkbo/README.md 缺 $w"; false; }
+    grep -qF -- "$w" "$f" || { echo ".dkbo/MANUAL.md 缺 $w"; false; }
   done
   for r in README.md README.en.md; do
     grep -qE '^\| `dk-metrics' "$REPO_ROOT/$r" || { echo "$r 指令表缺 dk-metrics 列"; false; }

@@ -9,8 +9,8 @@ has() { local f="$1" w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || { echo
 }
 @test "tier 文件：雜務放行只認人的原話；三份 README、init 與 reviewer 角色檔都提到" {
   has "$REPO_ROOT/.dkbo/skills/brain/SKILL.md" '--allow-risk "<人的原話>"' '改開任務'
-  for f in README.md README.en.md .dkbo/README.md; do has "$REPO_ROOT/$f" 'dk-tier' '--allow-risk' 'DK_RISK_PATHS'; done
-  has "$REPO_ROOT/.dkbo/README.md" 'review-docs' '未記錄' '樣本不足' 'tier-raise'
+  for f in README.md README.en.md .dkbo/MANUAL.md; do has "$REPO_ROOT/$f" 'dk-tier' '--allow-risk' 'DK_RISK_PATHS'; done
+  has "$REPO_ROOT/.dkbo/MANUAL.md" 'review-docs' '未記錄' '樣本不足' 'tier-raise'
   has "$REPO_ROOT/.dkbo/skills/init/SKILL.md" 'DK_RISK_PATHS'; has "$REPO_ROOT/.dkbo/roles/reviewer.md" '你的分工'
 }
 @test "tier 文件：危險類別的清單只有 lib/tier.sh 一份，別的腳本不自己列" {

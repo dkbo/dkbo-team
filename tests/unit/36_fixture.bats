@@ -153,6 +153,19 @@ fake_git_repo() {
   rm -rf "$dest"
 }
 
+@test "主樹 commit 過雜務紀錄：夾具的 tasks/_chores/ 仍只有 .gitkeep，來源不動" {
+  FAKE_REPO=$(mktemp -d)
+  cp -r "$REPO_ROOT/.dkbo" "$FAKE_REPO/.dkbo"; mkdir -p "$FAKE_REPO/tests"; cp -r "$REPO_ROOT/tests/stub" "$FAKE_REPO/tests/stub"
+  local c="$FAKE_REPO/.dkbo/tasks/_chores"
+  mkdir -p "$c/2026-09-24"; echo '交代：舊的' > "$c/2026-09-24/chore-x-1.md"; echo 舊訊息 > "$c/messages.log"
+  git -C "$FAKE_REPO" init -q; git -C "$FAKE_REPO" add -A
+  git -C "$FAKE_REPO" -c user.name=t -c user.email=t@t commit -q -m base
+  teardown_project
+  REPO_ROOT="$FAKE_REPO" setup_project
+  [ "$(ls -A "$DK_ROOT/tasks/_chores")" = ".gitkeep" ] || { ls -A "$DK_ROOT/tasks/_chores"; false; }
+  [ -f "$c/messages.log" ]; [ -f "$c/2026-09-24/chore-x-1.md" ]
+}
+
 @test "teardown_project 只殺夾具自己起的守望，不殺 PID 剛好同號的無關行程" {
   local other own d="$DK_ROOT/tasks/2026-01-01-old"
   sleep 60 3>&- & other=$!

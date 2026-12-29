@@ -43,20 +43,20 @@ in_section() { # TEXT WORD…
 @test "boss AC6: 題停住的名額：領導不見自動放掉，領導還活著照占" {
   line=$(grep -F -- '- 題停住' "$DK_ROOT/skills/boss/SKILL.md")
   in_section "$line" '領導不見' '自動放掉名額' '領導還活著' '只解除同產品' '結案、放棄或領導退出'
-  row=$(grep -F '| BOSS 不再派工 |' "$DK_ROOT/README.md")
+  row=$(grep -F '| BOSS 不再派工 |' "$DK_ROOT/MANUAL.md")
   in_section "$row" '領導不見' '自動放掉名額' '領導還活著' '只解除同產品' '結案、放棄或領導退出' 'herdr 查不到' '人自己起的'
 }
 
 @test "boss AC11: README 講沒有 flock 的機器不上鎖" {
-  sec=$(section "$DK_ROOT/README.md" "## BOSS 層")
+  sec=$(section "$DK_ROOT/MANUAL.md" "## BOSS 層")
   in_section "$sec" 'flock' 'macOS' '不上鎖' '蓋掉'
 }
 
 @test "boss AC1、AC2: README 講 herdr 重啟後關掉那個 tab 再 start、看板來不及叫它自己跑 status" {
-  sec=$(section "$DK_ROOT/README.md" "## BOSS 層")
+  sec=$(section "$DK_ROOT/MANUAL.md" "## BOSS 層")
   line=$(grep -F 'herdr 重啟' <<< "$sec")
   in_section "$line" '沒有' 'DK_BOSS' '關掉那個 tab 再 `dk-boss start`' '來不及' '自己跑 `dk-boss status`'
-  sec=$(section "$DK_ROOT/README.md" "## 清對話自動恢復")
+  sec=$(section "$DK_ROOT/MANUAL.md" "## 清對話自動恢復")
   in_section "$sec" 'BOSS' '自己跑 `dk-boss status`'
 }
 
@@ -76,8 +76,8 @@ in_section() { # TEXT WORD…
   has "$DK_ROOT/skills/brain/SKILL.md" 'BOSS'
 }
 
-@test "boss AC11: .dkbo/README.md 有一節講 BOSS 層：指令、設定、從零到第一張單" {
-  sec=$(section "$DK_ROOT/README.md" "## BOSS 層")
+@test "boss AC11: .dkbo/MANUAL.md 有一節講 BOSS 層：指令、設定、從零到第一張單" {
+  sec=$(section "$DK_ROOT/MANUAL.md" "## BOSS 層")
   [ -n "$sec" ] || { echo "沒有「BOSS 層」一節"; false; }
   in_section "$sec" '/dkbo-boss' 'dk-ws init' 'dk-ws add' 'dk-boss start' 'dk-boss enroll' 'BOSS_MAX' 'BOSS_RC' \
     'dk-boss stop' 'dk-boss resume' 'dk-boss status' 'dk-boss pending' 'dk-boss answer' 'dk-boss grant' 'dk-boss drop' \
@@ -86,7 +86,7 @@ in_section() { # TEXT WORD…
 }
 
 @test "boss AC11: 三份 README 的指令表有 dk-boss、有 skill 與步驟" {
-  for f in "$DK_ROOT/README.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
+  for f in "$DK_ROOT/MANUAL.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
     has "$f" 'dk-boss' 'enroll' 'BOSS_MAX' 'BOSS_RC' '/dkbo-boss' 'dk-ws init' 'dk-boss start'
   done
   for f in "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
@@ -97,7 +97,7 @@ in_section() { # TEXT WORD…
 
 @test "boss AC11: .dkbo/README.md 的安裝段算上 dkbo-boss" {
   f="$DK_ROOT/README.md"
-  has "$f" '`dkbo-boss` 七個 symlink' '# 十四個 symlink'
+  has "$f" '`dkbo-boss`、`dkbo-verify` 八個 symlink' '# 十六個 symlink'
 }
 
 @test "boss AC11: 本任務條目含升級提醒與尚未實跑" {

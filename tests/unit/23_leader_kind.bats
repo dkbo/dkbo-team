@@ -25,7 +25,7 @@ teardown() { teardown_project; }
   echo 'DK_LEADER_KIND="codex"' >> "$DK_ROOT/settings.env"
   run dk-leader pay 金流 --kind claude; [ "$status" -eq 0 ]
   # --name <產品>・<任務>：CLI 那側的 session 標題（kinds/claude.sh 的 kind_session_args）
-  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --settings '"$DK_ROOT"'/hooks/claude-leader.settings.json --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
+  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort low --permission-mode auto --add-dir '"$PROJECT"' --settings '"$DK_ROOT"'/hooks/claude-leader.settings.json --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
 }
 
 @test "init skill asks for the leader kind" {
@@ -38,7 +38,7 @@ teardown() { teardown_project; }
 
 @test "settings.env 有整波逾時這個鍵" {
   grep -q '^DK_WAVE_TIMEOUT_MIN=' "$DK_ROOT/settings.env"
-  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 20 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE、DK_RISK_PATHS
+  [ "$(grep -c '^DK_' "$DK_ROOT/settings.env")" -eq 21 ]   # 0.10.0 多了 DK_REPOS 與 DK_SETUP_CMD；之後多了 DK_LAYOUT、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE、DK_RISK_PATHS、DK_WORKERS
 }
 @test "dk_settings provides and exports DK_REVIEW_TIER, defaulting to L" {
   rm -f "$DK_ROOT/settings.env"
@@ -50,7 +50,7 @@ teardown() { teardown_project; }
 }
 
 @test "並跑 AC2: DK_HOTSPOTS —— 本倉 settings.env 設熱點清單，seed 是空字串加一句註解" {
-  grep -q '^DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats"' "$REPO_ROOT/.dkbo/settings.env"
+  grep -q '^DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/MANUAL.md tests/unit/25_docs_policy.bats"' "$REPO_ROOT/.dkbo/settings.env"
   seed="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
   grep -q '^DK_HOTSPOTS=""' "$seed"
   line=$(grep '^DK_HOTSPOTS=' "$seed")

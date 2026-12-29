@@ -1,6 +1,9 @@
 .dkbo/.sessions/*
 !.dkbo/.sessions/.gitkeep
 .dkbo/tasks/*/waves/
+.dkbo/tasks/*/.blocked/
+.dkbo/tasks/*/.panes
+.dkbo/tasks/*/.panes.tmp
 tests/lib/
 example/node_modules/
 .worktrees/

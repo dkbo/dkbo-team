@@ -56,3 +56,23 @@
 | 2026-12-26 | lanes 波 1 Minor | 題目先被 `dk-queue remove`、之後才跑 `dk-task-new`，`.task.env` 不會留佇列記號，被當成人開的任務（reviewer 用測試替身實測；需求檔也沒了，機會小） | `--from` 指向佇列需求檔路徑時也留記號 |
 | 2026-12-26 | lanes 波 1 Minor | `brief-review settled` 的交代只寫 `…` 仍算有交代（reviewer 實測） | 去掉標點後是空的就不算 |
 | 2026-12-26 | cloudchief 波 1 Minor | brief 任一段的 code block 裡有行首 `## ` 的內容，切片會從那行截斷，圍欄沒關（reviewer 實測；`dk_brief_section` 既有行為） | 讀段落時略過圍欄內的行 |
+| 2026-12-26 | verify 實跑 | 結案時填的 `report.md`「時間」段可能混進 `shell-init: error retrieving current directory: getcwd…`（`dk-task-close` 的 `fill_timeline` 把 stderr 一起收；本倉 boss 任務的 report 也有） | 只收 stdout，或先 `cd` 到主樹再呼叫 `dk-timeline` |
+| 2026-12-26 | verify 實跑 | 全新安裝的專案，任務記憶 commit 帶進 `.blocked/`（含 `panes.lock`）與 `.panes` 這些執行期檔（`install.sh` 的 `.gitignore` 沒列） | 確認是否有東西需要它們進版控；沒有就加進 `install.sh` 的忽略清單 |
+| 2026-12-26 | verify 實跑 | 雲端從 Claude session 裡起 `herdr server`，pane 繼承 `CLAUDE_CODE_SESSION_ID` 等變數，多個員工的逐字紀錄寫進同一個檔；對 `/clear` 恢復與 context 量測的影響未驗 | `CLOUD.md` 起 server 那一步先用 `env -u` 拿掉，實測後寫進去 |
+| 2026-12-26 | hubagents 整枝評議 Minor 3、7 | `dk-ws check` 只看產品資料夾與 `$DK_WS`：更上層的 `CLAUDE.md`（總目錄 `~/ws` 時的 `~/CLAUDE.md`）一樣擋住 `AGENTS.md` 卻印「沒有問題」（已重現）；`CLAUDE_CONFIG_DIR` 換掉的使用者層設定也沒認（Claude Code 端未實測） | 人要的話往上查到 `/`；`CLAUDE_CONFIG_DIR` 先實測再認 |
+| 2026-12-26 | hubagents qa 疑慮 | 沒有 `HOME` 又沒設 `DK_WS` 時，`dk-ws check` 以 `HOME: unbound variable` 中止（改動前就如此） | 印一行要人設 `DK_WS` 再退出 |
+| 2026-12-26 | hubagents 波 1（領導實跑） | `dk-wave-open` 的切片不含 brief 的「做法」與官方規則段，寫在「做法（給成員）」的話成員看不到（領導追加指示時踩到） | 切片帶上「做法」段，或範本註明要寫進全域約束 |
+| 2026-12-26 | subworker 波 1 Minor | 拿不到 pane 與 session id 時任務共用 `.sessions/none`，後開的蓋掉前一個綁定（reviewer 實測；結案只清綁本任務的那個） | 子代理任務拿不到 session id 就直接報錯 |
+| 2026-12-26 | subworker 波 1 Minor | 已交件的 dev 被 `dk-wave-close --agent` 移出名單後，本波不再記 `dev-done`，叫 qa 的提醒也沒有（reviewer 實測） | 判交齊時把移出的人算進去或排除 |
+| 2026-12-26 | subworker 波 1 Minor | `dk-pending`（`dk-ship` 讀碼看是同一個寫法）在子代理任務仍叫 `herdr notification`；沒有 herdr 時 `answer` 記 `undelivered`，`dk-metrics` 送不到會多算（reviewer 實測） | 通知前先看 `dk_subagents` |
+| 2026-12-26 | subworker 波 1 Minor | `dk-guard` 把 here-string（`<<<`）當成 heredoc，後面幾行都不檢查：下一行的 `git push` 放行（reviewer 實測；本任務之前就有，兩種模式都一樣） | 分開認 `<<<` 與 `<<`，會改到多窗格的判定，要單獨審 |
+| 2026-12-26 | subworker 波 1 Minor | `dk-leader --run` 收半成品時，worktree 資料夾不在就只比登記路徑、不看分支；人自己的 worktree 剛好同路徑又暫時不在時會丟 index（reviewer 實測） | 從 `git worktree list --porcelain` 一起讀 `branch`，不是任務分支就報錯 |
+| 2026-12-26 | subworker 波 1 Minor | 依賴鉤子留下的常駐程式會一直拿著 `dk-leader --run` 的鎖（reviewer 實測；訊息已教用 `fuser` 找） | 起鉤子時關掉鎖的 fd，另想辦法判斷鉤子還活著 |
+| 2026-12-26 | subworker 波 2 qa | 換 session 後沒先 `dk-resume <短名>` 就跑 `dk-wave-close`，不在 herdr 裡會看到 `not running inside herdr`，沒說要先 `dk-resume`（qa 實測；文件已補） | `dk_require_host` 找不到綁定又在 Claude Code 裡時，多印一句 |
+| 2026-12-26 | subworker 整枝評議 | `dk-ws upgrade` 失敗說「已還原」，卻留下斷掉的連結 `.claude/agents/dkbo-worker.md`（reviewer 實測；再升級成功就正常） | 還原時也認 `agents` 的連結 |
+| 2026-12-26 | subworker 整枝評議 | 在 herdr 裡開、從 herdr 外結案的子代理任務，`.sessions/<pane id>` 會留著、指向已結案的任務（reviewer 實測） | 結案時清掉所有綁本任務的檔 |
+| 2026-12-26 | subworker 整枝評議 | 子代理只帶 `DK_AGENT`、沒帶 `DK_TASK_DIR`，guard 又沒跑時，`dk-resume <短名>` 仍會改掉領導的綁定（reviewer 實測） | 拿掉 `DK_TASK_DIR` 非空的條件，重驗多窗格與雜務員工 |
+| 2026-12-26 | subworker 結波（領導實跑） | 雲端機器上基底就紅的測試六條：`12_task_close`「沒有 flock」（rm 保護包裝）、`45_ship`「pushurl 是同一個倉」（git 代理 403）、`26_watch_events`「兩條都收」與 `39_procs` 三條（根因沒查）。每個任務結波都過不了測試閘、只能 `--force`，`--auto` 也必退回 | 查 26、39 的根因；環境做不到的改成 skip 並寫明原因 |
+| 2026-12-26 | subworker 結波（領導實跑） | `dk-wave-close` 單線跑整套要一小時，四份並行約 19 分鐘 | `DK_TEST_CMD` 支援並行分片 |
+| 2026-12-26 | subworker 波 1、2（領導實跑） | 員工把測試放背景後畫面閒置，`dk-watch` 就推 `[TIMEOUT] 閒置`；本任務 6 次全是誤報 | 判閒置前看 pane 底下還有沒有子行程 |
+| 2026-12-26 | subworker 結案（領導實跑） | `dk-task-close --auto` 只要驗收標準那行任何位置出現「【未達成】」就當成未達成；條文裡提到這個標記（例「沒跑成就標【未達成】」）會誤判退回 | 只認行尾的標記，或 `dk-brief-check` 先警告 |

@@ -3,20 +3,21 @@
 # dk-queue add <短名> "<顯示名>" --from <需求檔>   ｜ remove <短名>
 # dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]
 # dk-queue resume [--interval <秒>] [--max-hours <N>]   ｜ stop
+# dk-queue next   ｜ watch <短名>   — 不在 herdr 裡時用：由目前的對話一題接一題做（子代理派工）
 # 自動佇列：依序開任務、等它合併再開下一個、有做完沒合併的就停。退出碼：0 成功／2 用法或驗證不過／1 其他。
 #
 # 狀態全在 .sessions/（不進版控）：queue/<短名>/ 一鍵一檔（見 lib/common.sh 的 dk_queue_*）、
 # queue.pid／queue.lock／queue.log／queue.stop（請執行器退出的旗標）、queue.opts（上一次 start 的旗標）、
-# queue.run（執行器這一刻在用的旗標）。每一項的狀態：queued → running ⇄ held → merged｜stopped。
+# queue.run（執行器這一刻在用的旗標）、queue.session（不在 herdr 裡時，正在做這批題目的對話）。每一項的狀態：queued → running ⇄ held → merged｜stopped。
 # 執行器（--runner，內部用）零 token，只讀任務的 process.md 與問 herdr；它能隨時死掉，下一個接著看。
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 unset DK_TASK_DIR   # 佇列不屬於任何一個任務；繼承來的綁定不得影響 dk-pending 與 dk-leader
-S="$DK_ROOT/.sessions"; Q="$S/queue"; pidf="$S/queue.pid"; stopf="$S/queue.stop"; qlog="$S/queue.log"
+S="$DK_ROOT/.sessions"; Q="$S/queue"; pidf="$S/queue.pid"; stopf="$S/queue.stop"; sessf="$S/queue.session"; qlog="$S/queue.log"
 SHORT_RE='^[a-z][a-z0-9-]{0,11}$'
 
 bad() { echo "dk-queue: $*" >&2; exit 2; }
-usage() { bad '用法：dk-queue [list]｜add <短名> "<顯示名>" --from <需求檔>｜remove <短名>｜start "<人的原話>" [--interval <秒>] [--max-hours <N>]｜resume [--interval <秒>] [--max-hours <N>]｜stop'; }
+usage() { bad '用法：dk-queue [list]｜add <短名> "<顯示名>" --from <需求檔>｜remove <短名>｜start "<人的原話>" [--interval <秒>] [--max-hours <N>]｜resume [--interval <秒>] [--max-hours <N>]｜stop｜next｜watch <短名>'; }
 not_employee() { [ -z "${DK_AGENT:-}" ] || bad "員工 pane（$DK_AGENT）不能動佇列；需要就 dk-msg leader"; }
 note() { echo "$(dk_now) $*" >> "$qlog"; }
 
@@ -142,10 +143,14 @@ leader_seen() { # SHORT → 0 表示領導還在。先問名字；名字對不�
   [ -n "$p" ] || return 1
   herdr agent get "$p" >/dev/null 2>&1 </dev/null 8>&-
 }
+overdue() { # SHORT MAX_HOURS — 0 表示做超過時限了
+  local a b
+  a=$(dk_ts_minutes "$(dk_queue_get "$1" since)") && b=$(dk_ts_minutes "$(dk_now)") && [ $((b - a)) -gt $(($2 * 60)) ]
+}
 watch_running() { # MAX_HOURS — 逾時與領導不見；要在鎖內、對帳之後
-  local s a b m
+  local s m
   for s in $(in_state running); do
-    if a=$(dk_ts_minutes "$(dk_queue_get "$s" since)") && b=$(dk_ts_minutes "$(dk_now)") && [ $((b - a)) -gt $(($1 * 60)) ]; then
+    if overdue "$s" "$1"; then
       stop_item "$s" choice "超過 $1 小時還沒做完"; continue
     fi
     if leader_seen "$s"; then dk_queue_set "$s" miss 0; continue; fi
@@ -161,11 +166,14 @@ launch() { # SHORT — 已標成 running；鎖外
   out=$(printf '%s\n' "$out" | awk '/^(dk-leader|dk): / { d = $0 } { l = $0 } END { print (d != "" ? d : l) }')
   lock; stop_item "$1" choice "開不起規劃領導：$out"; unlock
 }
-finish() { # 要在鎖內：先通知再拿掉 pid 檔，看到 pid 檔消失的人就看得到結果
-  local m=0 h st s msg
+tally() { # → 合併 N 項、等人 N 項、停了 N 項
+  local m=0 h st s
   for s in $(in_state merged); do [ -n "$(dk_queue_get "$s" old)" ] || m=$((m + 1)); done
   h=$(in_state held | grep -c . || true); st=$(in_state stopped | grep -c . || true)
-  msg="合併 $m 項、等人 $h 項、停了 $st 項"
+  echo "合併 $m 項、等人 $h 項、停了 $st 項"
+}
+finish() { # 要在鎖內：先通知再拿掉 pid 檔，看到 pid 檔消失的人就看得到結果
+  local msg; msg=$(tally)
   note "佇列結束：$msg"
   herdr notification show "dkbo: 佇列結束，$msg" --body "dk-queue 看清單，dk-pending 看待決" >/dev/null 2>&1 </dev/null 8>&- || true
   rm -f "$pidf"
@@ -214,6 +222,86 @@ start_runner() { # 要在鎖內。脫離呼叫者的 session：關掉那個 pane
   echo "$!" > "$pidf"
   while [ "$i" -lt 30 ] && ! runner_pid >/dev/null; do sleep 0.1; i=$((i + 1)); done
   echo "執行器已在背景啟動（pid $(cat "$pidf")，log：$qlog）"
+}
+
+# ── 由對話接著做（不在 herdr 裡）──────────────────────────────────────────────────
+# 沒有背景執行器：領導就是說「開始」的那個對話，做完一題跑一次 next 拿下一題。狀態檔與對帳跟執行器共用。
+in_herdr() { [ "${HERDR_ENV:-}" = 1 ]; }
+session_ready() { # 不在 herdr 裡能不能跑；不能就說怎麼補
+  local w; dk_settings
+  w=$(dk_workers_pick "$DK_WORKERS")
+  [ "$w" = subagents ] || bad "現在不在 herdr 裡（not running inside herdr），而 $DK_ROOT/settings.env 指定用多窗格。改成 DK_WORKERS=\"auto\"，就會由目前的對話用子代理一題接一題做"
+  [ "${CLAUDECODE:-}" = 1 ] && [ "$(dk_session_key)" != none ] || bad "不在 herdr 裡時，要在 Claude Code 的對話裡跑（子代理由它派）"
+}
+session_running() { # → 由對話做到一半的短名
+  local s; for s in $(in_state running); do if [ "$(dk_queue_get "$s" via)" = session ]; then echo "$s"; fi; done
+}
+mine() { [ "$(cat "$sessf" 2>/dev/null || true)" = "$(dk_session_key)" ]; }
+session_claim() { # 要在鎖內
+  dk_session_key > "$sessf.tmp.$$" && mv "$sessf.tmp.$$" "$sessf"
+  rm -f "$stopf"
+}
+herdr_may_run() { # 要在鎖內：對話做到一半的題目沒有 pane 可看，執行器接手只會判成領導不見
+  local s; s=$(session_running | join)
+  [ -z "$s" ] || bad "$s 正由一個 Claude Code 對話用子代理做，執行器不能接手。在那個對話做完，或到 herdr 外面開 Claude Code 跑 dk-queue resume 接手"
+  rm -f "$sessf"
+}
+idle_min() { # SHORT → 任務紀錄幾分鐘沒動；查不到就印空
+  local d a b; d=$(task_dir "$1"); [ -n "$d" ] || return 0
+  a=$(dk_ts_minutes "$(tail -1 "$d/process.md" 2>/dev/null | cut -d' ' -f1)" 2>/dev/null) && b=$(dk_ts_minutes "$(dk_now)") || return 0
+  echo $((b - a))
+}
+brief_item() { # SHORT — 印這一題要怎麼做
+  local d; d=$(task_dir "$1")
+  echo "這一題：$1「$(dk_queue_get "$1" display)」"
+  if [ -n "$d" ]; then echo "接著做：先 dk-resume $1，照它印的現場往下。還沒過關卡①照 .dkbo/skills/plan/SKILL.md 的「佇列任務」，過了照 .dkbo/skills/run/SKILL.md"
+  else
+    echo "開始做：照 .dkbo/skills/plan/SKILL.md 的「佇列任務」一路做到結案。第一步："
+    echo "  .dkbo/bin/dk-task-new $1 \"$(dk_queue_get "$1" display)\" --from \"$(dk_queue_dir "$1")/request.md\""
+  fi
+  echo "同時在背景跑（Bash 的 run_in_background）：.dkbo/bin/dk-queue watch $1"
+  echo "這一題合併、停下或進待決清單之後，再跑一次 dk-queue next"
+}
+cmd_next() {
+  local s max _
+  [ $# -eq 0 ] || usage
+  if in_herdr; then bad "在 herdr 裡由背景執行器取下一題，不用 next"; fi
+  lock
+  [ -f "$sessf" ] || bad "佇列沒有在跑：人說開始才 dk-queue start \"<原話>\"，接著跑用 dk-queue resume"
+  mine || bad "這個佇列正由另一個對話在做。確定那邊已經停了，就在這裡跑 dk-queue resume 接手"
+  read -r _ max < "$S/queue.run"
+  reconcile
+  for s in $(session_running); do if overdue "$s" "$max"; then stop_item "$s" choice "超過 $max 小時還沒做完"; fi; done
+  s=$(session_running | first_line)
+  if [ -n "$s" ]; then brief_item "$s"; return 0; fi
+  if [ -n "$(in_state stopped)" ]; then
+    rm -f "$sessf"; note "對話停下：有停住的項目"
+    echo "佇列停住，不取下一題：$(in_state stopped | join)。原因看 dk-queue，要人決定的看 dk-pending"; return 0
+  fi
+  while s=$(covered_queued | first_line); [ -n "$s" ]; do
+    [ -n "$(task_dir "$s")" ] || break
+    stop_item "$s" choice "已經有同名任務，沒有開"; rm -f "$sessf"
+    echo "佇列停住：$s 已經有同名任務。看 dk-pending"; return 0
+  done
+  if [ -z "$s" ]; then rm -f "$sessf"; note "佇列結束：$(tally)"; echo "佇列做完了：$(tally)。待決看 dk-pending"; return 0; fi
+  dk_queue_set "$s" since "$(dk_now)"; dk_queue_set "$s" via session
+  dk_queue_set "$s" reason "規劃或執行中（由對話做）"; dk_queue_set "$s" state running
+  note "running $s：由對話做"; brief_item "$s"
+}
+cmd_watch() { # 給對話放在背景跑的鬧鐘：子代理卡住時沒有人會叫醒領導
+  local s="${1:-}" max _ i=0
+  [ $# -eq 1 ] && [[ "$s" =~ $SHORT_RE ]] || usage
+  # Claude Code 的背景指令有時限（最長 2 小時）；到 100 分鐘就先結束，請它再跑一次
+  while [ "$i" -lt "${DK_QUEUE_WATCH_ROUNDS:-200}" ]; do
+    lock; if [ -f "$S/queue.run" ]; then read -r _ max < "$S/queue.run"; else max=6; fi
+    reconcile; unlock
+    [ "$(dk_queue_get "$s" state)" = running ] || { echo "$s 已經不在執行中：$(dk_queue_get "$s" state)。跑 dk-queue next"; return 0; }
+    if overdue "$s" "$max"; then
+      echo "$s 超過 $max 小時還沒做完：先用 TaskStop 停掉還在跑的子代理，再跑 dk-queue next（它會停下這一題並記進待決清單）"; return 0
+    fi
+    sleep "${DK_QUEUE_WATCH_SEC:-30}"; i=$((i + 1))
+  done
+  echo "$s 還在時限內，紀錄 $(idle_min "$s") 分鐘沒動。看一下子代理是不是卡住，沒有就再跑一次 dk-queue watch $s"
 }
 
 # ── 子指令 ────────────────────────────────────────────────────────────────────
@@ -270,10 +358,12 @@ cmd_start() {
   shift; parse_opts "$@"
   [ -n "${words//[[:space:]]/}" ] || bad "start 要帶人的原話，不得為空"
   case "$words" in *$'\n'*|*$'\r'*) bad "原話不得含換行";; --*) usage;; esac
-  dk_require_herdr
+  if in_herdr; then dk_require_herdr; else session_ready; fi
   lock; reconcile
   blocked=$(in_state stopped | join)
   [ -z "$blocked" ] || bad "還有停住沒處理的項目：$blocked —— 合併它或 dk-queue remove <短名> 之後再 start（原因見 dk-queue、dk-pending）"
+  if in_herdr; then herdr_may_run
+  elif [ -f "$sessf" ] && ! mine && [ -n "$(session_running)" ]; then bad "$(session_running | join) 正由另一個對話在做。確定那邊已經停了，先在這裡 dk-queue resume 接手"; fi
   for s in $(items); do [ "$(dk_queue_get "$s" state)" = merged ] || dk_queue_set "$s" words "$words"; done
   note "start：$words"
   if p=$(runner_pid); then
@@ -285,12 +375,13 @@ cmd_start() {
   for s in $(in_state merged); do dk_queue_set "$s" old 1; done   # 之前那幾批的，不算進這一批的結果
   if [ -z "$(in_state running)$(covered_queued)" ]; then echo "佇列裡沒有要跑的項目"; return 0; fi
   echo "原話：$words"; echo "涵蓋：$( { in_state running; in_state held; in_state queued; } | join)"
-  start_runner
+  if in_herdr; then start_runner; else session_claim; echo "不在 herdr 裡：由這個對話一題接一題做。現在跑 dk-queue next"; fi
 }
 cmd_resume() {
-  local p blocked run
-  parse_opts "$@"; dk_require_herdr
+  local p blocked run s
+  parse_opts "$@"; if in_herdr; then dk_require_herdr; else session_ready; fi
   lock; reconcile
+  if in_herdr; then herdr_may_run; fi
   blocked=$(in_state stopped | join); run=$(in_state running)
   [ -z "$blocked" ] || echo "停住沒處理的項目擋著，不會取新的：$blocked（合併它或 dk-queue remove <短名>）"
   if p=$(runner_pid); then
@@ -299,25 +390,37 @@ cmd_resume() {
   fi
   if [ -z "$run" ] && { [ -n "$blocked" ] || [ -z "$(covered_queued)" ]; }; then echo "沒有要接著跑的項目"; return 0; fi
   opts_from "$S/queue.opts"; echo "$iv $max" > "$S/queue.run"
-  start_runner
+  if in_herdr; then start_runner; return 0; fi
+  for s in $run; do [ "$(dk_queue_get "$s" via)" = session ] || bad "$s 是 herdr 裡的領導在做，這裡接不了手；回 herdr 跑 dk-queue resume"; done
+  for s in $run; do dk_queue_set "$s" since "$(dk_now)"; done   # 停著的時間不算進時限
+  session_claim; note "對話接手"; echo "由這個對話接著做。現在跑 dk-queue next"
 }
 cmd_stop() {
   local p
   [ $# -eq 0 ] || usage
   lock
+  if [ -f "$sessf" ]; then
+    rm -f "$sessf" "$stopf"; note "stop（對話）"
+    echo "已停止，不再取下一題；正在做的任務不動：$(session_running | join)"; return 0
+  fi
   if ! p=$(runner_pid); then rm -f "$stopf"; echo "執行器沒在跑"; return 0; fi
   : > "$stopf"; note "stop"
   echo "已請執行器（pid $p）退出，不再取下一項；正在跑的任務不動：$(in_state running | join)"
 }
 cmd_list() {
-  local s i=0 p st why
+  local s i=0 p st why idle
   [ $# -eq 0 ] || usage
   if [ -z "${DK_AGENT:-}" ] && [ -n "$(items)" ]; then lock; reconcile; unlock; fi   # 員工看得到，但不由他改狀態
-  if p=$(runner_pid); then echo "執行器：在跑（pid $p）"; else echo "執行器：沒在跑"; fi
+  if p=$(runner_pid); then echo "執行器：在跑（pid $p）"
+  elif [ -f "$sessf" ]; then echo "執行方式：由$(if mine; then echo 這個; else echo 另一個; fi)對話用子代理做"; else echo "執行器：沒在跑"; fi
   for s in $(items); do
     i=$((i + 1)); st=$(dk_queue_get "$s" state); why=$(dk_queue_get "$s" reason)
     if [ "$st" = queued ]; then
       if [ -n "$(dk_queue_get "$s" words)" ]; then why="等前面的做完"; else why="還沒被 dk-queue start 涵蓋"; fi
+    fi
+    if [ "$st" = running ] && [ "$(dk_queue_get "$s" via)" = session ]; then
+      idle=$(idle_min "$s"); [ -z "$idle" ] || why="$why，紀錄 $idle 分鐘沒動"
+      [ -f "$sessf" ] || why="$why；目前沒有對話在做，接手用 dk-queue resume"
     fi
     echo "$i. $s「$(dk_queue_get "$s" display)」 $st — $why"
   done
@@ -327,7 +430,7 @@ cmd_list() {
 cmd="${1:-list}"; [ $# -eq 0 ] || shift
 case "$cmd" in
   list) cmd_list "$@";;
-  add|remove|start|resume|stop) not_employee; "cmd_$cmd" "$@";;
+  add|remove|start|resume|stop|next|watch) not_employee; "cmd_$cmd" "$@";;
   --runner) not_employee; runner;;
   *) usage;;
 esac

@@ -72,9 +72,9 @@ nmerge() { grep -c '^pr merge' "$FAKE_GITHUB/gh.log" || true; }
   for c in sync 'deliver 做完就交付出去'; do run dk-ship $c; is 2; has '多 repo' 'DK_PR_BASE'; done
   run dk-ship --after-close; is 0; [ -z "$output" ]
 }
-@test "AC1: DK_GH=api／off、DK_PUSH_MAIN=0 → deliver exit 2，sync 照用" {
+@test "AC1: DK_GH=off、DK_PUSH_MAIN=0 → deliver exit 2，sync 照用" {
   commit x; local l
-  for l in 'DK_GH="api"' 'DK_GH="off"' 'DK_PUSH_MAIN="0"'; do
+  for l in 'DK_GH="off"' 'DK_PUSH_MAIN="0"'; do
     echo "$l" > "$DK_ROOT/settings.local.env"; run dk-ship deliver "$WORDS"; is 2; has "${l%%=*}"; run dk-ship sync; is 0
   done; unpushed
 }
@@ -330,4 +330,31 @@ settled() { refute pgrep -f "$DK_ROOT/bin/dk-ship --deliver-auto"; }
   dk-ship deliver "這是產品名可以公開" --allow "$c"; until_ok is_concl red; dk-ship auto-deliver on "$WORDS"
   green; task b 任務乙; run dk-task-close --auto; is 0; until_ok is_concl delivered; [ "$(npend 私有字)" -eq 0 ]
   commit '又一個 SecretCo'; run dk-ship deliver "$WORDS"; is 2; has "$(git rev-parse --short HEAD)"; hasnt "$c"
+}
+
+# --- REST（DK_GH=api：雲端只有 gh api 能用）---
+rest() { echo 'DK_GH="api"' > "$DK_ROOT/settings.local.env"; unset FAKE_GH_AUTH; }
+no_graphql() { refute_grep '^auth status' "$FAKE_GITHUB/gh.log"; refute_grep '^pr list' "$FAKE_GITHUB/gh.log"; }
+@test "REST: 開 PR、更新、CI 綠了用檢查過的 sha 合併並拉回，不看 gh auth status" {
+  rest; pr_ci; fast; green; commit x; local h; h=$(git rev-parse HEAD); deliver; until_ok is_concl delivered
+  grep -q '^api --method POST --hostname github.com repos/acme/shop/pulls --input' "$FAKE_GITHUB/gh.log"
+  grep -q "^api --method PUT --hostname github.com repos/acme/shop/pulls/7/merge -f merge_method=merge -f sha=$h" "$FAKE_GITHUB/gh.log"
+  [ "$(git rev-parse HEAD)" = "$(rsha beta)" ]; [ "$(git rev-parse HEAD^2)" = "$h" ]; no_graphql
+}
+@test "REST: 第二次交付沿用開著的 PR" {
+  rest; commit x; run dk-ship deliver "$WORDS"; is 0; commit y; run dk-ship deliver "$WORDS"; is 0; has 沿用
+  [ "$(grep -c '^api --method POST' "$FAKE_GITHUB/gh.log")" -eq 1 ]; no_graphql
+}
+@test "REST: 要求修改、行內留言、衝突、GitHub 擋著 → 待決項不合併；同一人後來核准就不算" {
+  rest; fast; green; commit x; local p='.data.repository.pullRequest'
+  blocked "$p.reviews.nodes = [{author: {login: \"b\"}, state: \"CHANGES_REQUESTED\"}]" 要求修改
+  blocked "$p.mergeable = \"CONFLICTING\"" 不能合併; blocked "$p.mergeable = \"BLOCKED\"" 等審查 0.02
+  echo '[{"id":1,"in_reply_to_id":null},{"id":2,"in_reply_to_id":1}]' > "$FAKE_GITHUB/rest-comments.json"; blocked . '1 則未解決留言'
+  rm "$FAKE_GITHUB/rest-comments.json"
+  echo "$p.reviews.nodes = [{author: {login: \"b\"}, state: \"CHANGES_REQUESTED\"}, {author: {login: \"b\"}, state: \"APPROVED\"}]" > "$FAKE_GITHUB/live.jq"; deliver; until_ok is_concl delivered; no_graphql
+}
+@test "REST: Claude Code 雲端沒寫 DK_GH 就是 api；本機檔寫了照本機檔" {
+  local g='. "$DK_ROOT/lib/common.sh"; dk_settings; echo "$DK_GH"'
+  [ "$(bash -c "$g")" = auto ]; [ "$(CLAUDE_CODE_REMOTE=true bash -c "$g")" = api ]
+  echo 'DK_GH="off"' > "$DK_ROOT/settings.local.env"; [ "$(CLAUDE_CODE_REMOTE=true bash -c "$g")" = off ]
 }

@@ -124,7 +124,7 @@ S
   CODEX_EPOCH=$((now + 7200))
 }
 detail() { dk-status --json "$1" | jq -c "${2:-.}"; }
-SUMMARY_KEYS='["branch","close_result","closed_at","counts","created_at","current_wave","date","dir","display","gate1_at","index_note","panes_open","repo_names","short","status","task_tab","updated_at","waves_closed","waves_planned","worktree"]'
+SUMMARY_KEYS='["branch","close_result","closed_at","counts","created_at","current_wave","date","dir","display","gate1_at","index_note","panes_open","repo_names","short","status","task_tab","updated_at","waves_closed","waves_planned","workers","worktree"]'
 
 @test "AC1 介面：list／detail 單行 JSON＋換行 exit 0；資料夾名或短名（短名取日期最晚）" {
   run dk-status --json; [ "$status" -eq 0 ]
@@ -357,7 +357,7 @@ SUMMARY_KEYS='["branch","close_result","closed_at","counts","created_at","curren
 }
 
 @test "AC10 文件：dk-status 在三份 README 都出現" {
-  for f in .dkbo/README.md README.md README.en.md; do grep -q 'dk-status' "$REPO_ROOT/$f"; done
+  for f in .dkbo/MANUAL.md README.md README.en.md; do grep -q 'dk-status' "$REPO_ROOT/$f"; done
 }
 
 @test "AC5 檔尾沒有換行：最後一行不會黏到下一個檔的第一行" {
@@ -376,4 +376,11 @@ SUMMARY_KEYS='["branch","close_result","closed_at","counts","created_at","curren
   printf 'status: done\n' > "$b/state/qa-b.md"
   [ "$(detail beta '[.task.members[].name]')" = '["backend","frontend-cart","qa-b","qa"]' ]
   [ "$(LC_ALL=C dk-status --json beta | jq -c '[.task.members[].name]')" = '["backend","frontend-cart","qa-b","qa"]' ]
+}
+
+@test "subworker AC8: 任務摘要的 workers：凍結值照印；舊任務沒有這個鍵、或不認得的值＝panes" {
+  sed -i '/^DK_TASK_WORKERS=/d' "$b/.task.env"; [ "$(detail beta '.task.workers')" = '"panes"' ]
+  echo 'DK_TASK_WORKERS="subagents"' >> "$b/.task.env"; [ "$(detail beta '.task.workers')" = '"subagents"' ]
+  [ "$(dk-status --json | jq -r '.tasks[] | select(.dir | endswith("-01-01-beta") | not) | select(.short == "beta") | .workers')" = subagents ]
+  sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="x"/' "$b/.task.env"; [ "$(detail beta '.task.workers')" = '"panes"' ]
 }

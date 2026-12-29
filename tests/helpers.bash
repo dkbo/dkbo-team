@@ -10,6 +10,8 @@ setup_project() {
   # 逐一列舉會隨新變數再度過時，所以整片清 —— 回歸測試在 tests/unit/30_isolation.bats。
   local v
   for v in ${!DK_@}; do unset "$v"; done
+  # 子代理模式看的是這幾個：測試結果不能取決於是不是在 Claude Code 裡跑
+  unset CLAUDECODE CLAUDE_CODE_REMOTE CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL CLAUDE_PROJECT_DIR
   PROJECT="$(mktemp -d)"
   fixture_copy_dkbo "$REPO_ROOT" "$PROJECT/.dkbo"
   chmod +x "$PROJECT"/.dkbo/bin/* 2>/dev/null || true
@@ -51,6 +53,7 @@ setup_project() {
 #   .task.env、brief.md）會被記憶 commit 進版控，所以「只丟未追蹤的」擋不住：本倉每個夾具都會帶著
 #   一個進行中任務，dk-brief-check 的並跑段就會對它 WARN。INDEX 列不動：夾具的 INDEX 可能有沒有
 #   資料夾的 planning／running 列（那一列沒有資料夾，並跑檢查本來就讀不到它）。done／abandoned 的任務照帶。
+# 雜務紀錄（tasks/_chores/，留 .gitkeep）不論有沒有進版控都不帶：收尾會把它們 commit，測試卻從零筆雜務算起。
 # git 只用不刷新 index 的 plumbing 加 --no-optional-locks：每條測試的 setup 都跑這裡、同波數人並跑，
 # 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做複製、清 .sessions/ 與最後一步、不報錯。
 fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
@@ -73,6 +76,7 @@ fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
       fi
     done < <("${g[@]}" diff-index -z --name-only --relative HEAD -- .dkbo/tasks 2>/dev/null)
   fi
+  if [ -d "$dest/tasks/_chores" ]; then find "$dest/tasks/_chores" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +; fi
   fixture_drop_active_tasks "$dest"
 }
 # fixture_copy_dkbo 的最後一步：DEST_DKBO/tasks/ 底下有 .task.env、且 DK_DISPLAY（`|` 換成 `／`）在
@@ -133,6 +137,37 @@ setup_multirepo() {
   export REPO_API REPO_SHARED MULTIREPO
 }
 stub_calls() { cat "$HERDR_STUB_LOG"; }
+# 演「沒裝 herdr」：HERDR_* 全 unset，PATH 裡含 herdr 的資料夾換成少了它的替身（開發機可能裝了真的 herdr）。
+# HERDR_STUB_* 留著，stub_calls 照樣讀得到（應該是空的）。
+no_herdr() {
+  local d f out="" i=0 shadow
+  local -a ds
+  unset HERDR_ENV HERDR_PANE_ID HERDR_WORKSPACE_ID HERDR_TAB_ID HERDR_BIN_PATH HERDR_SOCKET_PATH
+  IFS=: read -r -a ds <<< "$PATH"
+  for d in "${ds[@]}"; do
+    if [ -e "$d/herdr" ]; then
+      i=$((i + 1)); shadow="$PROJECT/.hostbin/$i"; mkdir -p "$shadow"
+      for f in "$d"/*; do [ "${f##*/}" = herdr ] || ln -sfn "$f" "$shadow/${f##*/}"; done
+      d="$shadow"
+    fi
+    out="$out${out:+:}$d"
+  done
+  export PATH="$out"; hash -r
+  if command -v herdr >/dev/null 2>&1; then echo "no_herdr: PATH 裡還有 herdr" >&2; return 1; fi
+}
+# 演「在 Claude Code 裡跑、子代理模式的前置都齊」：claude --version 回 FAKE_CLAUDE_VERSION，其他照舊假的 claude。
+claude_host() { # [SESSION_ID]
+  local b="$PROJECT/.hostbin/claude"
+  mkdir -p "$b" "$PROJECT/.claude/agents"
+  cat > "$b/claude" <<'S'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then echo "${FAKE_CLAUDE_VERSION-2.1.358 (Claude Code)}"; exit 0; fi
+case "${1:-} ${2:-}" in "mcp list") echo "${FAKE_MCP_LIST:-No MCP servers configured.}";; esac
+S
+  chmod +x "$b/claude"
+  export PATH="$b:$PATH" CLAUDECODE=1 CLAUDE_CODE_SESSION_ID="${1:-sess-a}"
+  [ -e "$PROJECT/.claude/agents/dkbo-worker.md" ] || cp "$DK_ROOT/agents/dkbo-worker.md" "$PROJECT/.claude/agents/dkbo-worker.md"
+}
 # 把一個 repo 弄成「已追蹤檔有未 commit 的改動」。dk_repos_check 的乾淨檢查只看已追蹤檔
 # （領導 2026-09-20T09:41 ruling：.dkbo/ 不進版控的專案不該每次 --run 都被自己擋下），
 # 所以要測「不乾淨」就不能只丟一個未追蹤檔進去。
@@ -147,6 +182,7 @@ repo_dirty_tracked() { # [REPO]（預設 $PROJECT）
 # || true：兩個 glob 通常只有一個命中，ls 對另一個回非零，而 bats 在 set -e 下跑。
 chore_files() { ls "$DK_ROOT/tasks/_chores/"*/*.md "$DK_ROOT/tasks/_chores/"*.md 2>/dev/null || true; }
 # Make a bound task quickly without dk-task-new (for tests of later scripts).
+# FIXTURE_WORKERS=subagents 開子代理模式的任務；綁定的檔名同 lib/common.sh 的 dk_session_key。
 fixture_task() { # $1=short $2=display —— setup_multirepo 跑過的話，照 DK_REPOS 逐 repo 切 worktree
   local d="$DK_ROOT/tasks/$(date +%Y-%m-%d)-$1"
   mkdir -p "$d/state"
@@ -164,7 +200,7 @@ fixture_task() { # $1=short $2=display —— setup_multirepo 跑過的話，照
   ( . "$DK_ROOT/lib/common.sh"
     dk_render "$DK_ROOT/templates/task.env" "SHORT=$1" "DISPLAY=$2" "BRANCH=dk/$1" \
       "WORKTREE=$WORKTREE_PATH" "WORKSPACE=wB" "TASK_TAB=" "ROOT_PANE=wB:p1" "LEADER_PANE=" \
-      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" ) > "$d/.task.env" || return 1
+      "BASE=$(git -C "$PROJECT" rev-parse HEAD)" "NO_WORKTREE=" "WORKERS=${FIXTURE_WORKERS:-panes}" ) > "$d/.task.env" || return 1
   fixture_env_check "$DK_ROOT/templates/task.env" "$d/.task.env" || return 1
   # .repos 在真實流程裡是 dk-leader --run 寫的；fixture 直接落一份，單 repo 模式也有（一列，
   # 名字固定 main），這樣每個讀 .repos 的呼叫端只有一條路。
@@ -177,7 +213,7 @@ fixture_task() { # $1=short $2=display —— setup_multirepo 跑過的話，照
     git -C "$p" worktree add -q -b "dk/$1" "$wt" main >/dev/null 2>&1
     printf '%s %s %s %s\n' "$n" "$p" "$wt" "$(git -C "$p" rev-parse HEAD)" >> "$d/.repos"
   done
-  echo "$(basename "$d")" > "$DK_ROOT/.sessions/$HERDR_PANE_ID"
+  echo "$(basename "$d")" > "$DK_ROOT/.sessions/${HERDR_PANE_ID:-cc-${CLAUDE_CODE_SESSION_ID:-}}"
   echo "$d"
 }
 # fixture_task 的自檢：套完仍含 {{（{{FOO}、{{FOO 這種半截的也算），或少了模板裡的任一 DK_* 鍵，

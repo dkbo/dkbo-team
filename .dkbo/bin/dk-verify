@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+# dk-verify setup                 在 DK_VERIFY_DIR（預設 ~/.dkbo-verify）建拋棄式專案並全新安裝 dkbo
+# dk-verify start "<人的原話>"    開一個專用 herdr workspace、確認 claude 起得來，排一個小任務進佇列開跑
+# dk-verify wait [<分鐘>]         等到佇列停下或時間到（預設 9 分鐘）
+# dk-verify check                 逐步印「過／壞」，同一份存進 <DK_VERIFY_DIR>/check.txt
+# dk-verify clean                 停掉自己起的背景行程、關 workspace、刪臨時專案（紀錄留在 evidence/）
+# 驗的是 dkbo 本身（用本專案裝的這一份 .dkbo/），不碰本專案的 repo、remote、任務與佇列。
+# 退出碼：0 成功（wait：已合併；check：沒有壞的步驟）／1 失敗／2 用法／3 claude 起不來、要人處理／4 wait 時間到、還在跑。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # 被驗的 dkbo：這支腳本所在的 .dkbo/
+V="${DK_VERIFY_DIR:-$HOME/.dkbo-verify}"
+
+usage() { echo '用法：dk-verify setup｜start "<人的原話>"｜wait [<分鐘>]｜check｜clean' >&2; exit 2; }
+[ -z "${DK_AGENT:-}" ] || dk_die "員工 pane（$DK_AGENT）不能跑 dk-verify"
+case "$V" in /*) ;; *) dk_die "DK_VERIFY_DIR 要是絕對路徑：$V";; esac
+# 正規化：多斜線會讓 ps 比對落空；symlink 與 . .. 會繞過「不能放在本專案裡」
+V=$(printf '%s' "$V" | tr -s /); V="${V%/}"
+case "$V/" in */./*|*/../*|/) dk_die "DK_VERIFY_DIR 不得含 . 或 ..：$V";; esac
+rest=""; while [ ! -d "$V" ]; do rest="/${V##*/}$rest"; V="${V%/*}"; V="${V:-/}"; done
+V="$(cd "$V" && pwd -P)$rest"
+case "$V/" in "$(cd "$(dirname "$SRC")" && pwd -P)"/*) dk_die "DK_VERIFY_DIR 不能放在本專案裡面：$V";; esac
+P="$V/project"; D="$P/.dkbo"
+MARK="$P/.git/dk-verify"   # 放在臨時專案裡：刪掉之後，同一路徑上別人的資料夾不會被當成自己的
+# 呼叫端若帶著這些（例如從 git hook 裡跑），git -C 會落到呼叫者的 repo
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+
+# 在臨時專案裡跑指令：繼承來的 DK_* 一律剝掉。common.sh 的變數多半是 ${DK_X:-預設}，
+# 留著就會打到呼叫者的真專案。
+isolated() {
+  local v clean=(env -u HERDR_TAB_ID -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID)
+  # shellcheck disable=SC2086  # ${!DK_@} 要斷詞，一個變數名一個元素
+  for v in ${!DK_@}; do clean+=(-u "$v"); done
+  (cd "$P" && "${clean[@]}" "$@")
+}
+ws_id() { cat "$V/ws" 2>/dev/null || true; }
+short() { cat "$V/short" 2>/dev/null || true; }
+need_setup() { [ -f "$MARK" ] && [ -d "$D" ] || dk_die "還沒有臨時專案：先 dk-verify setup"; }
+bg_pids() { # 臨時專案起的背景腳本（佇列執行器、守望）；只認命令列帶臨時專案 bin 路徑的
+  # 比對字串走環境變數：放進 awk 的命令列，ps 就會認到 awk 自己
+  # 只認「正在執行這支腳本」的行程：命令列只是提到這個路徑的（外層 shell、編輯器、tail）不算
+  ps -ww -eo pid=,args= | DK_VK="$D/bin/dk-" awk '{ pid = $1; sub(/^ *[0-9]+ +/, ""); sub(/^[^ ]*sh +/, "")
+    if (index($0, ENVIRON["DK_VK"]) == 1) print pid }'
+}
+
+cmd_setup() {
+  [ $# -eq 0 ] || usage
+  [ ! -e "$V/ws" ] && [ -z "$(bg_pids)" ] || dk_die "上一次還沒清掉：先 dk-verify clean"
+  if [ -e "$P" ]; then
+    [ -f "$MARK" ] || dk_die "$P 已經存在，而且不是 dk-verify 建的；換一個 DK_VERIFY_DIR"
+    rm -rf "${P:?}"
+  fi
+  mkdir -p "$V" "$D"; rm -f "$V/short" "$V/check.txt"
+  git -C "$P" init -q
+  : > "$MARK"
+  # 與 README「手動安裝」同一組排除：任務紀錄、記憶與設定是來源專案的，不是新專案的
+  tar -C "$SRC" --exclude=./tasks --exclude=./decisions.md --exclude=./PROJECT.md \
+    --exclude=./settings.env --exclude=./settings.local.env --exclude=./.sessions -cf - . | tar -C "$D" -xf -
+  git -C "$P" symbolic-ref HEAD refs/heads/main
+  git -C "$P" config user.name dkbo-verify
+  git -C "$P" config user.email dkbo-verify@localhost
+  git -C "$P" config commit.gpgsign false
+  echo '# dkbo verify 的拋棄式專案' > "$P/README.md"
+  cat > "$P/check.sh" <<'EOF'
+#!/usr/bin/env bash
+# 專案測試：greet.sh 還沒寫的時候放行，寫了就要對。
+cd "$(dirname "$0")" || exit 1
+[ -f greet.sh ] || exit 0
+[ "$(bash greet.sh)" = "hello, world" ] && [ "$(bash greet.sh dkbo)" = "hello, dkbo" ]
+EOF
+  if ! isolated bash .dkbo/install.sh > "$V/install.log" 2>&1; then
+    cat "$V/install.log" >&2; dk_die "安裝失敗（紀錄：$V/install.log）"
+  fi
+  # 後寫的值蓋掉前面的：自動過關卡①只開在這個拋棄式專案；RC 關掉，對話不上傳
+  cat >> "$D/settings.env" <<'EOF'
+# ── dk-verify ──
+DK_TEST_CMD="bash check.sh"
+DK_GATE1_AUTO="1"
+DK_RC="0"
+DK_PRODUCT="verify"
+DK_PR_BASE=""
+EOF
+  git -C "$P" add -A
+  git -C "$P" commit -qm "dkbo verify：全新安裝"
+  echo "臨時專案：$P（$(isolated .dkbo/bin/dk-version 2>/dev/null || echo 版本不明)）"
+}
+
+cmd_start() {
+  local words="${1:-}" ws pane out short kind probe
+  [ $# -eq 1 ] && [ -n "${words//[[:space:]]/}" ] || usage
+  case "$words" in *$'\n'*|*$'\r'*) dk_die "原話不得含換行";; --*) usage;; esac
+  need_setup; dk_require_herdr
+  [ -z "$(short)" ] || dk_die "這個臨時專案已經開跑過；要重來先 dk-verify clean 再 setup"
+  [ -z "$(ws_id)" ] || herdr workspace close "$(ws_id)" >/dev/null 2>&1 || true
+  out=$(herdr workspace create --cwd "$P" --label dkbo-verify --no-focus) || dk_die "herdr workspace create 失敗"
+  ws=$(dk_json '.result.workspace.workspace_id // empty' <<< "$out")
+  pane=$(dk_json '.result.root_pane.pane_id // empty' <<< "$out")
+  [ -n "$ws" ] && [ -n "$pane" ] || dk_die "herdr workspace create 沒回 workspace_id／pane_id：$out"
+  echo "$ws" > "$V/ws"
+  # 先起一個不給提示的 CLI（不花額度）：信任詢問、登入過期這類啟動畫面在這裡就會擋下來
+  # shellcheck disable=SC2016  # $DK_LEADER_KIND 由子行程展開
+  kind=$(isolated bash -c '. .dkbo/lib/common.sh; dk_settings; echo "$DK_LEADER_KIND"')
+  probe="vfy-probe-$$"
+  if ! herdr agent start "$probe" --kind "$kind" --pane "$pane" >/dev/null 2>&1; then
+    echo "dk-verify: $kind 在 $P 起不來，pane $pane 的畫面：" >&2
+    herdr pane read "$pane" --source visible >&2 || true
+    echo "dk-verify: 這類畫面要人決定，腳本不代按。處理完（或人同意後在那個 pane 按過）再跑一次 dk-verify start。" >&2
+    exit 3
+  fi
+  # 探測用的 pane 換掉，佇列要一個乾淨的起點
+  out=$(herdr tab create --workspace "$ws" --cwd "$P" --label verify --no-focus) || dk_die "herdr tab create 失敗"
+  local root; root=$(dk_json '.result.root_pane.pane_id // empty' <<< "$out")
+  herdr pane close "$pane" >/dev/null 2>&1 || true
+  [ -n "$root" ] || dk_die "herdr tab create 沒回 pane_id：$out"
+  short="vfy$((RANDOM % 9000 + 1000))"   # herdr 的 agent 名是全域的，每次換一個免得撞名
+  cat > "$V/request.md" <<EOF
+人叫 dkbo verify 時的原話（逐字）：$words
+
+任務：新增 greet.sh。\`bash greet.sh\` 印 \`hello, world\`；\`bash greet.sh dkbo\` 印 \`hello, dkbo\`。只新增這一個檔。
+
+這是 dkbo 流程驗收用的拋棄式專案。流程級別：中（人指定），不要改派雜務；1 波、1 位員工，審查照跑。
+EOF
+  isolated .dkbo/bin/dk-queue add "$short" "打招呼腳本" --from "$V/request.md"
+  if ! isolated env HERDR_ENV=1 HERDR_PANE_ID="$root" HERDR_WORKSPACE_ID="$ws" .dkbo/bin/dk-queue start "$words" --interval 15 --max-hours 2; then
+    isolated .dkbo/bin/dk-queue remove "$short" >/dev/null 2>&1 || true   # 不留著，重跑才不會一次跑兩題
+    dk_die "dk-queue start 失敗"
+  fi
+  echo "$short" > "$V/short"
+  echo "已開跑：任務 $short，workspace $ws。用 dk-verify wait 等結果。"
+}
+
+agents() { # 本次 workspace 裡的代理與狀態
+  herdr agent list 2>/dev/null | jq -r --arg w "$(ws_id)" \
+    '.result.agents[]? | select(.workspace_id == $w) | "  \(.name // "-")  \(.agent_status)  pane \(.pane_id)"' || true
+}
+
+cmd_wait() {
+  local min="${1:-9}" end st s
+  [[ "$min" =~ ^[0-9]+$ ]] || usage
+  need_setup; s=$(short); [ -n "$s" ] || dk_die "還沒開跑：先 dk-verify start"
+  end=$(($(date +%s) + min * 60))
+  while :; do
+    isolated .dkbo/bin/dk-queue list > "$V/queue.txt" 2>&1 || true   # list 會對帳，狀態才是新的
+    st=$(cat "$D/.sessions/queue/$s/state" 2>/dev/null || true)
+    case "$st" in merged|stopped|held) break;; esac
+    grep -q '^執行器：在跑' "$V/queue.txt" || break
+    [ "$(date +%s)" -lt "$end" ] || break
+    sleep "${DK_VERIFY_POLL:-15}"
+  done
+  cat "$V/queue.txt"
+  echo "最近的進度："; tail -n 5 "$D"/tasks/*-"$s"/process.md 2>/dev/null || echo "  （任務還沒建）"
+  echo "代理："; agents
+  case "$st" in
+    merged) return 0;;
+    stopped|held) return 1;;
+  esac
+  grep -q '^執行器：在跑' "$V/queue.txt" || return 1
+  return 4
+}
+
+FAILS=0
+row() { # 過｜壞｜注意 步驟 [說明]
+  [ "$1" != 壞 ] || FAILS=$((FAILS + 1))
+  printf '%s\t%s%s\n' "$1" "$2" "${3:+ — $3}"
+}
+has_line() { [ -f "$1" ] && grep -Eq -- "$2" "$1"; }
+# 有沒有審查員以外的成員符合：審查員的 spawn 與 [DONE] 長得一樣，不能拿來當員工的
+has_member() {
+  [ -f "$1" ] || return 1
+  local hit; hit=$(grep -E -- "$2" "$1" | grep -Ev -- "$3" || true)
+  [ -n "$hit" ]
+}
+step() { # 步驟 檔 樣式
+  if has_line "$2" "$3"; then row 過 "$1"; else row 壞 "$1" "紀錄裡沒有"; fi
+}
+report() {
+  local s d="" p m n bad k
+  s=$(short)
+  [ -z "$s" ] || isolated .dkbo/bin/dk-queue list >/dev/null 2>&1 || true   # 先對帳，佇列狀態才是新的
+  # 安裝
+  bad=""
+  for k in "$D"/skills/*/; do
+    k=${k%/}; k=${k##*/}
+    for n in .claude .agents; do [ -f "$P/$n/skills/dkbo-$k/SKILL.md" ] || bad="$bad $n/skills/dkbo-$k"; done
+  done
+  grep -qs '^讀 .dkbo/ENTRY.md' "$P/AGENTS.md" || bad="$bad AGENTS.md"
+  grep -qs '^@AGENTS.md$' "$P/CLAUDE.md" || bad="$bad CLAUDE.md"
+  if [ -z "$bad" ]; then row 過 "全新安裝（技能與入口行）"; else row 壞 "全新安裝（技能與入口行）" "缺：$bad"; fi
+  if [ "$(isolated .dkbo/bin/dk-whoami 2>/dev/null || true)" = leader ]; then row 過 "dk-whoami 認出身分"; else row 壞 "dk-whoami 認出身分"; fi
+  if [ -z "$s" ]; then row 壞 "開跑" "dk-verify start 沒成功"; return 0; fi
+  d=$(compgen -G "$D/tasks/*-$s" | head -1 || true)
+  if [ -z "$d" ]; then row 壞 "規劃領導開任務" "沒有任務資料夾"; d="$V/none"; else row 過 "規劃領導開任務"; fi
+  p="$d/process.md"; m="$d/messages.log"
+  step "寫 brief 並派審查" "$p" ' brief-review round 1 '
+  step "計畫審查有結論" "$p" ' brief-review verdict '
+  step "自動過關卡①" "$p" ' gate1 approved$'
+  step "切 worktree 並交棒執行領導" "$p" ' handoff run-leader '
+  step "開波" "$p" ' wave-open 1( |$)'
+  if has_member "$p" " spawn $s-[^ ]+ \\(" " spawn $s-reviewer"; then row 過 "派員工"; else row 壞 "派員工" "紀錄裡沒有"; fi
+  if has_member "$m" "^[^ ]+ $s-[^ ]+ -> .*\[DONE\]" "^[^ ]+ $s-reviewer"; then row 過 "員工回報完成"
+  else row 壞 "員工回報完成" "紀錄裡沒有"; fi
+  step "波審查有結論" "$p" ' review 1 verdict'
+  step "結波（含測試）" "$p" ' wave-close 1 tests ok'
+  step "結案合併" "$p" ' task-close merged [0-9a-f]+'
+  # 成果用自己的斷言驗，不信任務自己說的
+  if [ "$(cd "$P" && bash greet.sh 2>/dev/null || true)" = "hello, world" ] \
+     && [ "$(cd "$P" && bash greet.sh dkbo 2>/dev/null || true)" = "hello, dkbo" ]; then
+    row 過 "主分支上的成果正確"
+  else row 壞 "主分支上的成果正確" "greet.sh 不存在或輸出不對"; fi
+  n=$(git -C "$P" worktree list 2>/dev/null | grep -c . || true)
+  if [ "$n" = 1 ]; then row 過 "worktree 收掉了"; else row 壞 "worktree 收掉了" "還有 $((n - 1)) 個"; fi
+  if [ "$(cat "$D/.sessions/queue/$s/state" 2>/dev/null || true)" = merged ]; then row 過 "佇列記為 merged"
+  else row 壞 "佇列記為 merged" "$(cat "$D/.sessions/queue/$s/state" "$D/.sessions/queue/$s/reason" 2>/dev/null | tr '\n' ' ')"; fi
+  # 任務做完了但過程裡出過狀況
+  bad=$(grep -hE '^[^ ]+ (blocked |limit |timeout |idle |watch died:|herdr-degraded:|mcp-missing |auto-declined:)|prompt-failed' "$p" 2>/dev/null || true)
+  [ -z "$bad" ] || while IFS= read -r k; do row 注意 "process" "$k"; done <<< "$bad"
+  n=$(grep -c '\[UNDELIVERED\]' "$m" 2>/dev/null || true); [ "${n:-0}" = 0 ] || row 注意 "訊息沒送到" "$n 則（$m）"
+  n=$(grep -c . "$d/guard.log" 2>/dev/null || true); [ "${n:-0}" = 0 ] || row 注意 "員工指令被 guard 擋下" "$n 次"
+  if compgen -G "$D/.sessions/pending/*" >/dev/null 2>&1; then
+    row 注意 "有待決項" "$(isolated .dkbo/bin/dk-pending list 2>/dev/null | tr '\n' ' ')"
+  fi
+}
+cmd_check() {
+  local rc=0
+  [ $# -eq 0 ] || usage
+  need_setup
+  report > "$V/check.txt"
+  cat "$V/check.txt"
+  rc=$(grep -c '^壞' "$V/check.txt" || true)
+  echo "壞掉的步驟：$rc（同一份在 $V/check.txt）"
+  [ "$rc" = 0 ]
+}
+
+# 關掉自己開的 workspace。herdr 重啟後 id 可能換人用，標籤不是 dkbo-verify 的不關
+ws_label() { herdr workspace list 2>/dev/null | jq -r --arg w "$1" '.result.workspaces[]? | select(.workspace_id == $w) | .label' 2>/dev/null || true; }
+close_ws() {
+  local ws label
+  ws=$(ws_id); [ -n "$ws" ] || return 0
+  label=$(ws_label "$ws")
+  if [ -z "$label" ] || [ "$label" = dkbo-verify ]; then
+    if ! herdr workspace close "$ws" >/dev/null 2>&1; then
+      # 確定它不在了才忘掉 id：裡面的 AI 可能還在花額度
+      herdr workspace list >/dev/null 2>&1 && [ -z "$(ws_label "$ws")" ] \
+        || dk_die "workspace $ws 關不掉；處理後重跑 dk-verify clean（臨時專案還在）"
+    fi
+  fi
+  rm -f "$V/ws"
+}
+cmd_clean() {
+  local pid i=0
+  [ $# -eq 0 ] || usage
+  if [ ! -f "$MARK" ] && [ ! -f "$V/ws" ]; then echo "沒有要清的（$P 不是 dk-verify 建的或還沒建）"; return 0; fi
+  [ ! -f "$MARK" ] || isolated .dkbo/bin/dk-queue stop >/dev/null 2>&1 || true
+  close_ws
+  for pid in $(bg_pids); do kill "$pid" 2>/dev/null || true; done
+  while [ -n "$(bg_pids)" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+  if [ -f "$MARK" ]; then
+    rm -rf "${V:?}/evidence"; mkdir -p "$V/evidence"
+    cp -R "$D/tasks" "$V/evidence/tasks" 2>/dev/null || true
+    cp "$D/.sessions/queue.log" "$V/evidence/" 2>/dev/null || true
+    rm -rf "${P:?}"
+  fi
+  rm -f "$V/short" "$V/queue.txt"
+  echo "清掉了臨時專案與 workspace；紀錄留在 $V/evidence 與 $V/check.txt"
+}
+
+cmd="${1:-}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  setup|start|wait|check|clean) "cmd_$cmd" "$@";;
+  *) usage;;
+esac

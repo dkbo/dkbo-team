@@ -262,3 +262,11 @@ boss_on() {
   setkey DK_CTX_WARN 0; transcript 163456; echo 'DK_CTX_WARN="150000"   # 這台' > "$DK_ROOT/settings.local.env"
   run stop; [ "$status" -eq 0 ]; [[ "$output" == *163k* ]]
 }
+@test "subworker fix2: 子代理任務交棒後也是執行領導、讀 run 篇；自由文字提到不算" {
+  echo "2026-09-10T11:00 ruling: handoff run-leader subagents" >> "$d/process.md"
+  echo "2026-09-10T11:00 handoff run-leader subagents 之後再說" >> "$d/process.md"
+  run start compact; [[ "${lines[0]}" == *"規劃領導"* ]]
+  echo "2026-09-10T11:01 handoff run-leader subagents" >> "$d/process.md"
+  run start compact sid-2; [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"執行領導"* ]]; [[ "$output" == *"skills/run/SKILL.md"* ]]; [[ "$output" != *"skills/plan/SKILL.md"* ]]
+}

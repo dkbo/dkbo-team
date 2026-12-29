@@ -34,3 +34,7 @@
 - 2026-12-24 `dk-ws upgrade` 的「改過就不換」只限角色檔，其餘發佈檔改過也照換並列出（舊版在 git）；內容與新版不同而沒被 git 追蹤的檔讓該產品跳過（wsrepo AC7，brief 已同步）
 - 2026-12-25 BOSS 派的題停住後：領導確定不見就不占「全機同時一個」的名額，領導還活著（逾時）照占並寫明；herdr 查不清楚當作還在（boss 波 1 審查 Important 1，brief 名詞段與 AC6 已同步）
 - 2026-12-26 計畫審查收尾時佇列任務認 `.task.env` 的持久記號（移出佇列仍算）；審後把大改成「中」要 2 個有效輪，「中（人指定）」除外 — 波 1 審查實測可繞過（lanes AC5、AC6，brief 已同步）
+- 2026-12-26 多 repo 產品（`DK_REPOS` 非空）的產品資料夾只用 `AGENTS.md`：`install.sh`、`dk-ws` 不建 `CLAUDE.md`，只移除內容僅 `@AGENTS.md` 且沒有未 commit 改動的那一個；單 repo 照舊用 `CLAUDE.md` 引入。`dk-ws check` 只看產品資料夾與 `$DK_WS`，不往上層查（hubagents AC1–AC7）
+- 2026-12-26 派工方式 `DK_WORKERS`（`panes`｜`subagents`）開任務時凍結進 `.task.env`；佇列、BOSS 派的題與雜務固定多窗格，子代理模式只支援 claude（subworker，細節在 `.dkbo/SUBAGENTS.md`）
+- 2026-12-26 子代理與領導共用 session 與環境，不能靠 `DK_AGENT` 認身分：`dk-guard` 以輸入的 `agent_id` 認，`.dkbo/bin/` 每支腳本都要在 `SUB_RULES` 分類，新增腳本沒分類測試會紅（subworker AC10，brief 已同步）
+- 2026-12-29 `DK_WORKERS` 多 `auto`（新安裝預設）：在 herdr 裡 `panes`、不在就 `subagents`。佇列不在 herdr 裡時由目前的對話用子代理一題接一題做（`dk-queue next`／`watch`），不另開背景 Claude：免放寬權限、雲端本機都能用；在 herdr 裡的佇列與 BOSS 照舊多窗格

@@ -1,6 +1,5 @@
 load ../helpers
-setup() { setup_project; }
-teardown() { teardown_project; }
+load 05_task_new
 
 @test "task-new 只建任務資料夾：不切 worktree、不開 workspace，env、binding、index、rename 照舊" {
   # 0.10.0：worktree、分支、workspace 全延到 dk-leader --run（計畫完可能不做，不先付成本）。
@@ -241,14 +240,6 @@ teardown() { teardown_project; }
   [ "$ok" = 1 ] || { cat "$wl" >&2; false; }
   pkill -f "$PROJECT/.dkbo/bin/dk-watch" 2>/dev/null || true
 }
-
-# --- 結案方式：關卡①凍結成 DK_FINISH ----------------------------------------
-gate1_with() { # 結案方式那一行的內容（空字串＝刪掉那一行）；建任務、改 brief、跑 --gate1，留下 $d 與 $status
-  dk-task-new login "使用者登入" >/dev/null; d="$DK_ROOT/tasks/$(date +%F)-login"
-  dk-process "brief-review skipped: 單元測試"
-  if [ -n "$1" ]; then sed -i "s/^結案方式：.*/結案方式：$1/" "$d/brief.md"; else sed -i '/^結案方式：/d' "$d/brief.md"; fi
-  run dk-task-new login --gate1
-}
 @test "gate1 結案方式：三個合法值各自凍結成 DK_FINISH 並記 finish 行，gate1 approved 行仍整行相等" {
   for pair in "等人:wait" "自動合併:merge" "自動合併並關 tab:merge-close"; do
     teardown_project; setup_project
@@ -276,18 +267,6 @@ gate1_with() { # 結案方式那一行的內容（空字串＝刪掉那一行）
   gate1_with "等人"; [ "$status" -eq 0 ]
   sed -i "s/^結案方式：.*/結案方式：自動合併並關 tab/" "$d/brief.md"
   grep -q '^DK_FINISH="wait"$' "$d/.task.env"
-}
-
-# --- brloop：關卡①擋未收斂（AC2）與到上限照現狀開工（AC3）------------------------
-bl() { dk-process "brief-review $*"; }
-rep() { # ALIAS ROUND 結論行
-  local f="$d/state/reviewer-$1.report.md"; [ "$2" = 1 ] || f="$d/state/reviewer-$1.r$2.report.md"
-  mkdir -p "$d/state"; printf '## 結論\n%s\n' "$3" > "$f"
-}
-newtask() { dk-task-new login "使用者登入" >/dev/null; d="$DK_ROOT/tasks/$(date +%F)-login"; }
-rounds_of() { # 「n1 n2 …」：p1 逐輪的必改數（每輪報告＋verdict），全都記在同一位 p1 身上
-  local i=0 n
-  for n in "$@"; do i=$((i+1)); bl "round $i p1"; rep p1 "$i" "要改 $n 處"; bl "verdict p1: 要改 $n 處"; done
 }
 
 @test "brloop AC2: 第 1 輪報告可以開工 → 過" {
@@ -377,142 +356,4 @@ rounds_of() { # 「n1 n2 …」：p1 逐輪的必改數（每輪報告＋verdict
   [ "$(grep -B1 'gate1 approved' "$d/process.md" | head -1 | cut -d' ' -f2-)" = "brief-review over-cap: 照現狀做，剩下的執行時再修" ]
   grep -Eq '^[^ ]+ gate1 approved$' "$d/process.md"
   [ "$(grep -A1 'gate1 approved' "$d/process.md" | tail -1 | cut -d' ' -f2-)" = "finish wait" ]
-}
-@test "brloop AC3: 4 輪未收斂帶 --over-cap 但結案方式不合法 → 擋，兩行都沒有" {
-  newtask; rounds_of 4 4 3 2; sed -i "s/^結案方式：.*/結案方式：全自動/" "$d/brief.md"
-  run dk-task-new login --gate1 --over-cap "照現狀做"; [ "$status" -eq 1 ]
-  refute_grep 'over-cap' "$d/process.md"; refute_grep 'gate1 approved' "$d/process.md"
-}
-@test "brloop AC3: 已收斂帶 --over-cap → 擋" {
-  newtask; bl "round 1 p1"; rep p1 1 '可以開工'; bl "verdict p1: 可以開工"
-  run dk-task-new login --gate1 --over-cap "照現狀做"; [ "$status" -eq 1 ]
-  refute_grep 'over-cap' "$d/process.md"; refute_grep 'gate1 approved' "$d/process.md"
-}
-@test "brloop AC3: 原話為空、含換行或特殊字元、不帶 --gate1 → 擋且 process 行數不變" {
-  newtask; rounds_of 4 4 3 2; n=$(wc -l < "$d/process.md")
-  for t in "" $'照現狀\n做' 'a"b' 'a$b' 'a`b' 'a\b'; do
-    run dk-task-new login --gate1 --over-cap "$t"; [ "$status" -eq 1 ]
-    [ "$(wc -l < "$d/process.md")" -eq "$n" ]
-  done
-  run dk-task-new login --over-cap "照現狀做"; [ "$status" -eq 1 ]
-  [ "$(wc -l < "$d/process.md")" -eq "$n" ]
-}
-
-# --- lanes：收尾（AC6）、級別凍結（AC7）、端到端（AC9）------------------------------------
-lvtask() { # 級別值（空字串＝沒有這一行）— 一份 dk-brief-check 會過的 brief
-  newtask; fixture_brief "$d"
-  sed -i "s/^- \[ \] .*/&（檢查：跑測試）/; /^| 2 | 實作/d" "$d/brief.md"
-  [ -z "$1" ] || sed -i "s/^分支：.*/&\n級別：$1   （說明）/" "$d/brief.md"
-  mkdir -p "$d/briefs"; cp "$d/brief.md" "$d/briefs/brief.r1.md"   # 第 1 輪的快照（真的跑時由 dk-brief-review 存）
-}
-g1() { run dk-task-new login --gate1 "$@"; }
-blocked() { # 訊息片段… — exit 1、沒放行、沒記 level
-  [ "$status" -eq 1 ] || { echo "status=$status $output"; return 1; }
-  local s; for s in "$@"; do [[ "$output" == *"$s"* ]] || { echo "缺「$s」：$output"; return 1; }; done
-  refute_grep -E '^[^ ]+ (gate1 approved|level .*)$' "$d/process.md"
-}
-@test "lanes AC6: 中第 1 輪必改 2、逐條交代（分兩行）→ 過，settled 各條印到 stdout" {
-  lvtask 中; rounds_of 2; bl "settled 1: p1#1: 補了 AC3"; bl "settled 1: p1#2: 不採納，見 ruling"
-  out=$(dk-task-new login --gate1 2>/dev/null)
-  [[ "$out" == *"p1#1: 補了 AC3"* ]]; [[ "$out" == *"p1#2: 不採納，見 ruling"* ]]
-  grep -Eq '^[^ ]+ gate1 approved$' "$d/process.md"
-}
-@test "lanes AC6: 兩位 reviewer 寫在同一行，每位的必改都交代 → 過；中（人指定）同 中" {
-  lvtask '中（人指定）'; bl "round 1 p1 p2"; rep p1 1 '要改 1 處'; rep p2 1 '要改 2 處'; bl "verdict p1: 要改 1 處 / p2: 要改 2 處"
-  bl "settled 1: p1#1: 改了 / p2#1: /login 改回 400 / p2#2: 補檢查方法"
-  g1; [ "$status" -eq 0 ]; [[ "$output" == *"p2#1: /login 改回 400"* ]]
-}
-@test "lanes AC6: 大第 1 輪逐條交代 → 仍擋，說明大要 2 個有效輪" {
-  lvtask 大; rounds_of 1; bl "settled 1: p1#1: 改了"; g1; blocked "至少 2 個有效輪" "--recheck" "必改數走勢：第1輪 1"
-}
-@test "lanes AC6: 大第 2 輪必改 1、逐條交代 → 過" {
-  lvtask 大; rounds_of 3 1; bl "settled 2: p1#1: 改了"; g1; [ "$status" -eq 0 ]
-}
-@test "lanes AC6: 大第 1 輪 skipped、第 2 輪有必改 → 擋（skipped 不算有效輪）" {
-  lvtask 大; bl "round 1 p1"; bl "verdict p1: skipped (逾時)"; bl "round 2 p1"; rep p1 2 '要改 1 處'; bl "verdict p1: 要改 1 處"
-  bl "settled 2: p1#1: 改了"; g1; blocked "至少 2 個有效輪"
-}
-@test "lanes AC6: 少交代一條 → 擋並點名是哪一條；空白的交代不算" {
-  lvtask 中; rounds_of 3; bl "settled 1: p1#1: 改了 / p1#2:  / p1#4: 多的"; g1; blocked "p1#2" "p1#3" "brief-review settled 1:"
-  refute_grep -F 'p1#1、' <<< "$output"
-}
-@test "lanes AC6: 自由文字裡提到的 p1#2: 不算交代；輪號寫錯也不算" {
-  lvtask 中; rounds_of 2; bl "settled 1: p1#1: 改了，同 p1#2: 的做法"; bl "settled 2: p1#2: 改了"; g1; blocked "p1#2"
-}
-@test "review b-I2: 審的時候是大、沒有級別行或快照不在，審完改標中 → 要 2 個有效輪" {
-  for was in 大 '大（人指定）' '' none; do
-    teardown_project; setup_project
-    lvtask "${was%none}"; rounds_of 1; bl "settled 1: p1#1: 改了"
-    sed -i '/^級別：/d; s/^分支：.*/&\n級別：中/' "$d/brief.md"; [ "$was" != none ] || rm "$d/briefs/brief.r1.md"
-    g1; blocked "至少 2 個有效輪" "brief.r1.md"
-  done
-}
-@test "review b-I2: 審的時候是大，人改成中（人指定）→ 1 輪可收尾；標中而已審 2 輪 → 可收尾" {
-  lvtask 大; rounds_of 1; bl "settled 1: p1#1: 改了"; sed -i 's/^級別：.*/級別：中（人指定）/' "$d/brief.md"
-  g1; [ "$status" -eq 0 ]
-  teardown_project; setup_project
-  lvtask 大; rounds_of 2 1; bl "settled 2: p1#1: 改了"; sed -i 's/^級別：.*/級別：中/' "$d/brief.md"
-  g1; [ "$status" -eq 0 ]
-}
-@test "review b-Minor: 照抄範例的 <怎麼處理> 不算交代" {
-  lvtask 中; rounds_of 2; bl "settled 1: p1#1: <怎麼處理> / …"; bl "settled 1: p1#2: 改了"; g1; blocked "逐條交代：p1#1（"
-}
-@test "lanes AC6: 沒有級別行 → settled 齊全也擋，訊息與 process 照舊" {
-  lvtask ""; rounds_of 1; g1; [ "$status" -eq 1 ]; before="$output"
-  bl "settled 1: p1#1: 改了"; g1; blocked; [ "$output" = "$before" ]
-}
-@test "lanes AC6: verdict 之前寫的 settled 不算 → 擋" {
-  lvtask 中; bl "round 1 p1"; rep p1 1 '要改 1 處'; bl "settled 1: p1#1: 改了"; bl "verdict p1: 要改 1 處"; g1; blocked "p1#1"
-}
-@test "lanes AC6: dk-brief-check 有 FAIL → 擋並印出 FAIL" {
-  lvtask 中; rounds_of 1; bl "settled 1: p1#1: 改了"; sed -i '/^- \[ \] /d' "$d/brief.md"; g1; blocked "dk-brief-check" "FAIL 驗收標準"
-}
-@test "lanes AC6: 多條不成立一次全部列出" {
-  lvtask 大; rounds_of 1; sed -i '/^- \[ \] /d' "$d/brief.md"; g1; blocked "至少 2 個有效輪" "p1#1" "FAIL 驗收標準"
-}
-@test "lanes AC6: 到上限而三條都成立 → 不帶 --over-cap 也能收尾；沒交代就照舊停下來交人" {
-  lvtask 大; rounds_of 4 3 2 1; g1; blocked "已到上限 4 輪" "p1#1"
-  bl "settled 4: p1#1: 改了"; g1; [ "$status" -eq 0 ]; refute_grep over-cap "$d/process.md"
-}
-@test "lanes AC6: 帶 --over-cap 照舊判，不看收尾" {
-  lvtask 中; rounds_of 1; bl "settled 1: p1#1: 改了"; g1 --over-cap 照現狀; blocked "未到上限"
-}
-@test "lanes AC6: 帶 --auto 的非佇列任務不收尾" {
-  lvtask 中; rounds_of 1; bl "settled 1: p1#1: 改了"; g1 --auto; blocked "沒收斂"
-}
-@test "lanes AC6: settled 行不算一輪、不改必改數" {
-  newtask; rounds_of 2; bl "settled 1: p1#1: 要改 9 處 / p1#2: 可以開工"
-  out=$( . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/review.sh"; dk_brief_rounds "$d"; dk_brief_events "$d" | tail -1 | cut -d' ' -f2 )
-  [ "$out" = $'1 2 p1\nsettled' ]
-}
-@test "lanes AC7: 四個級別值各記一行 level，在 gate1 approved 的前一行；之後改 brief 不影響" {
-  for v in 中 大 '中（人指定）' '大（人指定）'; do
-    teardown_project; setup_project
-    lvtask "$v"; bl "skipped: 測試"; g1; [ "$status" -eq 0 ]
-    [ "$(tail -3 "$d/process.md" | cut -d' ' -f2-)" = "level $v"$'\ngate1 approved\nfinish wait' ]
-    sed -i 's/^級別：.*/級別：大/' "$d/brief.md"; [ "$(grep -c "^[^ ]* level $v\$" "$d/process.md")" -eq 1 ]
-  done
-}
-@test "lanes AC7: level 行在 over-cap 行之前，over-cap 仍緊接 gate1 approved" {
-  lvtask 大; rounds_of 4 4 3 2; g1 --over-cap 照現狀; [ "$status" -eq 0 ]
-  [ "$(tail -4 "$d/process.md" | cut -d' ' -f2-)" = $'level 大\nbrief-review over-cap: 照現狀\ngate1 approved\nfinish wait' ]
-}
-@test "lanes AC7: 級別值不合法（含空值）→ exit 1，process 行數不變" {
-  for v in 小 '' '大(人指定)'; do
-    teardown_project; setup_project
-    lvtask 大; sed -i "s/^級別：.*/級別：$v/" "$d/brief.md"; bl "skipped: 測試"; n=$(wc -l < "$d/process.md")
-    g1; blocked "級別" "中（人指定）"; [ "$(wc -l < "$d/process.md")" -eq "$n" ]
-  done
-}
-@test "lanes AC7: 沒有級別行 → 不記 level" {
-  lvtask ""; bl "skipped: 測試"; g1; [ "$status" -eq 0 ]; refute_grep ' level ' "$d/process.md"
-}
-@test "lanes AC9: 級別：中 端到端：第 1 輪必改 2 → verdict → 擋 → 改 brief、記 settled → 過" {
-  lvtask 中; printf '人要一個登入功能，空密碼要擋掉。\n' > "$d/request.md"
-  dk-brief-review --kinds claude >/dev/null; rep p1 1 '要改 2 處'; bl "verdict p1: 要改 2 處（全部採納）"; : > "$d/.panes"
-  g1; blocked "p1#1" "p1#2"
-  sed -i 's/空密碼回 400/空密碼與空帳號都回 400/' "$d/brief.md"; dk-brief-check
-  bl "settled 1: p1#1: 空帳號也擋 / p1#2: 補了檢查方法"
-  g1; [ "$status" -eq 0 ]; [[ "$output" == *"p1#2: 補了檢查方法"* ]]
-  grep -Eq '^[^ ]+ level 中$' "$d/process.md"; grep -Eq '^[^ ]+ gate1 approved$' "$d/process.md"
 }

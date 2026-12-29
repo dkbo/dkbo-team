@@ -2,7 +2,13 @@
 # dk-msg <target|leader> "[TYPE] body"   |   dk-msg --ack
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-dk_require_herdr
+# 子代理任務不需要 herdr；雜務固定用多窗格，照舊要
+# 例外是輕量雜務的子代理模式（執行記錄寫 workers=subagents）：訊息只記進 log
+lrec="$DK_ROOT/.sessions/chores/${DK_AGENT:-}"; lrec="${lrec%-rv}"; clight=0; csub=0
+if [ -n "${DK_CHORE_FILE:-}" ] && grep -qx 'light=1' "$lrec" 2>/dev/null; then
+  clight=1; ! grep -qx 'workers=subagents' "$lrec" || csub=1
+fi
+if [ "$csub" = 1 ]; then :; elif [ -n "${DK_CHORE_FILE:-}" ]; then dk_require_herdr; else dk_require_host; fi
 
 # AC10：dev 的 [DONE] 必須 status: done（既有檢查）之外，再驗 state 的形狀。只驗 dev，
 # 不驗 reviewer、qa 與雜務。回一行錯誤描述（不含 "dk-msg: state 格式錯：" 前綴）；合法就不印任何東西。
@@ -66,10 +72,14 @@ dk_msg_unacked() { # LOG LEADER → "N|TS|SENDER"（最新一則），沒有未�
 }
 if [ -n "${DK_CHORE_FILE:-}" ]; then   # chore worker: no task binding; the leader is whoever ran dk-chore
   chore=1; leader="${DK_LEADER:?dk-msg: DK_LEADER unset}"; sender="${DK_AGENT:?dk-msg: DK_AGENT unset}"
-  log="$DK_ROOT/tasks/_chores/messages.log"; mkdir -p "$(dirname "$log")"
+  sub=0; log="$DK_ROOT/tasks/_chores/messages.log"; mkdir -p "$(dirname "$log")"
 else
   chore=0; dir=$(dk_task_dir); DK_TASK_DIR="$dir"; export DK_TASK_DIR; dk_task_env
   leader=$(dk_leader_name); sender="${DK_AGENT:-$leader}"; log="$dir/messages.log"
+  sub=0
+  if dk_subagents; then
+    sub=1; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/workers.sh"
+  fi
 fi
 
 # 守望曾經無聲死掉整波沒人發現：事故那一波唯一還在跑的是員工的 dk-msg。所以綁著任務時，每一個
@@ -78,7 +88,7 @@ fi
 # .panes 不在＝任務已結案（dk-task-close 刪它）：還在背景送的那一份不能對已 commit 的任務目錄
 # 記 watch died、改 .task.env、起一對第一輪就自己退出的守望（rest 波 1 審查 M1）。
 wake_watch() {
-  [ "$chore" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
+  [ "$chore" = 0 ] && [ "$sub" = 0 ] && [ -z "${DK_NO_WATCH:-}" ] && [ -f "$dir/.panes" ] || return 0
   "$DK_ROOT/bin/dk-watch" --ensure </dev/null >/dev/null 2>&1 || true
 }
 
@@ -95,6 +105,25 @@ if [ "$chore" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: chore workers may only message leader" >&2; exit 2; fi
 if [ "${DK_ISOLATED:-0}" = 1 ] && [ "$target" != "$leader" ]; then
   echo "dk-msg: you are isolated; only leader may be messaged" >&2; exit 2; fi
+
+if [ "$clight" = 1 ]; then
+  case "$body" in *$'\n'*|*$'\r'*) echo "dk-msg: 內文只能一行，細節寫進你的筆記或報告" >&2; exit 2;; esac
+  # 審查報告是收尾時腳本要讀的，格式不對當場退回，不要等領導收尾才發現
+  case "$sender:$type" in *-rv:DONE)
+    . "$DK_ROOT/lib/light.sh"; la="${sender%-rv}"
+    err=$(dk_light_must "$(dk_light_dir "$la")/r$(dk_light_get "$la" round).report.md") || { echo "dk-msg: 審查報告不能用：$err。改好再送 [DONE]" >&2; exit 2; };;
+  esac
+fi
+if [ "$csub" = 1 ]; then echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; exit 0; fi   # 他結束那一刻領導自然會醒
+
+# 子代理模式：腳本送不進子代理，只有領導的 SendMessage 送得到。員工之間因此一律經領導轉；
+# 子代理與領導共用環境，忘了帶派工檔那段環境變數就會被當成領導，訊息會記在領導名下，所以擋。
+if [ "$sub" = 1 ]; then
+  if [ "$sender" != "$leader" ] && [ "$target" != "$leader" ]; then
+    echo "dk-msg: 子代理之間不能直接傳訊；寫給 leader，請他轉給 $target：dk-msg leader \"[$type] 給 $target：…\"" >&2; exit 2; fi
+  if [ -z "${DK_AGENT:-}" ] && [ "$target" = "$leader" ] && [ "$type" != DECISION ]; then
+    echo "dk-msg: 沒帶身分（DK_AGENT 是空的）：先在同一次 Bash 裡貼上派工檔那一段 export DK_ROOT=… DK_AGENT=…，再送一次" >&2; exit 2; fi
+fi
 
 # AC8：切片過期提示。寄件者是領導、對象是員工、類型是指派型訊息時，brief.md 比對方讀的那份
 # 切片新就代表他手上的是舊切片——不擋（訊息照送），只是先提醒領導自己去想清楚要不要重產。
@@ -137,6 +166,20 @@ round_answered() {
   fi
 }
 
+# 子代理模式沒有守望：每次有人交件就自己看一次本波 dev 交齊了沒（判準與 dk-watch 同一支）。
+# 上鎖，兩位同時交件也只記一次。有 qa 在等上游就提醒領導叫它——它前置做完就結束了，不會自己醒。
+sub_dev_done() {
+  [ "$sub" = 1 ] && [ -n "${DK_WAVE:-}" ] && [ -f "$dir/.panes" ] || return 0
+  mkdir -p "$dir/.blocked"
+  ( flock -w 10 9 || true
+    if ! dk_dev_done_note "$(date +%s)" || [ "$DD_NEW" != 1 ]; then exit 0; fi
+    qa=$(dk_waiting_qa); next="dk-review-pack $DK_WAVE"
+    [ -z "$qa" ] || next="續傳訊叫 $qa 開始（領導跑 dk-msg ${qa%% *} \"[TASK] …\"，再照印出的 to 用 SendMessage 送）；$next"
+    said="wave $DK_WAVE dev 全員完成（$DD_CNT 位：$DD_DEVS${DD_WAITING:+；待命 $DD_WAITING 不等}）→ $next"
+    echo "$(dk_now) dk-msg -> $leader [DONE] $said" >> "$log"
+    echo "dk-msg: $said" ) 9>"$dir/.blocked/devdone.lock"
+}
+
 # dev 的 [DONE] 只落盤，不吵領導：領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息。
 # 四人波原本是四次全量喚醒（每次都要把領導整個 context 重跑一輪），聚合後剩一次。
 # 送出前 state 必須已是 done —— 否則這則 DONE 沉進 log，而 dk-watch 也因為 state 沒 done
@@ -150,11 +193,16 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
   [ -z "$err" ] || { echo "dk-msg: state 格式錯：$err" >&2; exit 2; }
   round_answered
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
-  wake_watch; exit 0
+  sub_dev_done; wake_watch; exit 0
 fi
 
 if [ "$chore" = 0 ] && [ "$sender" != "$leader" ] && [ "$target" = "$leader" ] \
    && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then round_answered; fi
+if [ "$sub" = 1 ] && [ "$target" = "$leader" ]; then   # 寫進 log 就算送到：他結束那一刻領導自然會醒
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  case "$type" in DONE|FIXED) sub_dev_done;; esac
+  exit 0
+fi
 
 line="[$type] from $sender: $body"
 
@@ -249,6 +297,31 @@ redispatch() { # AGENT — 只動 .panes 裡真的有的列；雜務與已收工
     printf '%s' "${cur:+$cur$'\n'}" > "$dir/.blocked/$a.spawn"
   fi
 }
+
+# 子代理模式的領導→員工：記 log、重新指派，把要貼進 SendMessage 的東西印出來。
+if [ "$sub" = 1 ]; then
+  if ! in_panes "$target"; then
+    echo "$(dk_now) $sender -> $target [UNDELIVERED] [$type] $body" >> "$log"; dk_process "undelivered $target [$type]"
+    echo "dk-msg: $target 不在名單上，沒有送（已記 UNDELIVERED）；要派新的人用 dk-spawn" >&2; exit 1
+  fi
+  text="$line$(delivered_note)"   # 重新指派之前算
+  if [ "$type" = TASK ] || [ "$type" = BUG ]; then redispatch "$target"; fi
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  id=$(dk_agent_id "$target"); hint=""
+  if [ -z "$id" ]; then
+    echo "dk-msg: 已記進 messages.log，但沒有 $target 的 agent-id，續不了。"
+    echo "剛派出還沒記：dk-process \"agent-id $target <agentId>\" 後用 SendMessage 送下面的內文；找不到那個 id：$(dk_respawn_cmd "$target")，把內文接在 Agent 工具的 prompt 後面。"
+  elif dk_agent_id_stale "$target"; then
+    echo "dk-msg: 已記進 messages.log，但 $target 重派之後還沒記新的 agent-id（記錄裡的 $id 是上一位）。"
+    echo "先記 dk-process \"agent-id $target <新的 agentId>\"，再用 SendMessage 送下面的內文。"
+  else
+    echo "dk-msg: 已記進 messages.log，還要你用 SendMessage 送（沒載入就先用 ToolSearch 載）："
+    echo "to: $id"
+    hint="回 No transcript found（換過 session）就重派：$(dk_respawn_cmd "$target")，把內文接在 Agent 工具的 prompt 後面。"
+  fi
+  printf '內文：\n%s\n' "$text"; [ -z "$hint" ] || echo "$hint"
+  exit 0
+fi
 
 # dev → qa 的 [DONE] 改背景送：qa 多半正在寫探測腳本，前景等它閒下來會把 dev 的 pane 卡住
 # 12–30 分（下游專案 A 的 autofold 22／13 分、下游專案 B 30 分），而 qa 本來就會自己看 dev 的 state 開工。
