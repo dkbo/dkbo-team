@@ -4,7 +4,7 @@ description: 人說「開始自動修 issue」「自動修 issue」「把 BACKLO
 ---
 # dkbo 自動佇列
 
-先讀 `.dkbo/LEADER.md`，再照本篇。你只做收題、篩選、排佇列、轉達答覆、彙報；寫 brief 與跑波是佇列替每一項另開的領導的事。指令都在 `.dkbo/bin/`。BOSS 派來的題與佇列任務相同。
+先讀 `.dkbo/LEADER.md`，再照本篇。你只做收題、篩選、排佇列、轉達答覆、彙報；寫 brief 與跑波是佇列替每一項另開的領導的事（不在 herdr 裡時沒有另一位領導，由你自己做，見 ④ 最後一條）。指令都在 `.dkbo/bin/`。BOSS 派來的題與佇列任務相同。
 
 ## ① 收題目
 - 來源：`.dkbo/tasks/BACKLOG.md`、GitHub issue（`gh issue list`、`gh issue view <N>`）、人給的清單。
@@ -23,7 +23,7 @@ description: 人說「開始自動修 issue」「自動修 issue」「把 BACKLO
 人的原話已經是「開始」（例如「開始自動修 issue」）就直接 `dk-queue start "<原話>"`，原話逐字；只是問有什麼可修，就列出清單後停。
 - `start` 只涵蓋當下已在佇列裡的項目，之後 `add` 的要人再說一次。
 - 有 `stopped` 項時 `start` 會拒絕：先照 ⑤ 處理。
-- 關卡① 自動過要 `settings.env` 的 `DK_GATE1_AUTO="1"`（預設 `"0"`：每一項都停下進待決清單）；不得自己改這個值或 `DK_GATE1_HOLD`。
+- 關卡① 自動過要 `settings.env` 的 `DK_GATE1_AUTO="1"`（預設 `"0"`：每一項都停下進待決清單）；不得自己改這個值或 `DK_GATE1_HOLD`。**不在 herdr 裡**：沒有背景執行器，`start` 之後你就是領導，跑 `dk-queue next`，照它印的把那一題做到結案（先讀它指的 plan、run 篇，子代理派工見 `.dkbo/SUBAGENTS.md`），並在背景跑它給的 `dk-queue watch <短名>`；那一題合併、停下或進待決清單就再跑 `dk-queue next`，直到它說做完或停住才彙報，中間不停下來問人。上一題的對話記憶不算數，一律以任務紀錄為準。換了對話用 `dk-queue resume` 接手。
 
 ## ⑤ 待決清單
 - 給人看：把 `dk-pending` 的輸出原樣貼給人，不改編號、不併題。
@@ -35,6 +35,6 @@ description: 人說「開始自動修 issue」「自動修 issue」「把 BACKLO
 - 交付停下的待決項（題目以 `交付停下（` 開頭，PR 交付建的）由你執行：A → 題目寫的原因處理掉後跑 `dk-ship deliver`（沒有長期同意要人親口一句原話，代號不算授權）；B → 不動。在別處處理掉的要 `dk-pending drop <N> "<原因>"`，同類沒收掉下次停下不會再通知。
 
 ## ⑥ 彙報
-`start` 之後告訴人排了哪幾項、跳過哪幾項與原因、待決幾項，然後結束這個 turn，不輪詢（佇列跑完有桌面通知）。人回來問就看 `dk-queue`、`dk-pending` 與 `.dkbo/.sessions/queue.log`：合併幾項、等人幾項、停了幾項、各自原因。執行器死了用 `dk-queue resume`（要改輪詢間隔或單項時限加 `--interval <秒>`、`--max-hours <N>`，省略沿用上次 `start` 的值），要它不再取下一項用 `dk-queue stop`。
+`start` 之後告訴人排了哪幾項、跳過哪幾項與原因、待決幾項，在 herdr 裡就結束這個 turn，不輪詢（佇列跑完有桌面通知）。人回來問就看 `dk-queue`、`dk-pending` 與 `.dkbo/.sessions/queue.log`：合併幾項、等人幾項、停了幾項、各自原因。執行器死了用 `dk-queue resume`（要改輪詢間隔或單項時限加 `--interval <秒>`、`--max-hours <N>`，省略沿用上次 `start` 的值），要它不再取下一項用 `dk-queue stop`。
 
 佇列跑完、有合併好還沒推的 commit：問人一句要不要推送，拿到原話才 `dk-ship push "<原話>"`（逐字照抄）；沒拿到就不推。推上去之後背景自己等 CI（零 token），紅了進待決清單，照 ⑤ 處理。設了 `DK_PR_BASE` 的專案改用 `dk-ship deliver "<原話>"`：有長期同意的每項結案已自動交付、不用問（只限交付到收件分支）。
