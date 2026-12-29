@@ -3,7 +3,7 @@
 以 herdr 為底的多模型 AI 團隊：一位領導（Claude Code）在主 pane 審查需求、拆波、派工、決策；員工（claude / codex / agy）各佔一個 pane 實作、測試、互相傳訊；所有記憶是小型 markdown，領導失憶可一鍵恢復。設計文件見原始 repo 的 docs/。
 
 ## 前置需求
-- herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。只用子代理模式可以不裝 herdr（見「派工方式」）：子代理任務的 dk-* 不檢查它，`install.sh` 沒看到只警告；版本太舊照舊擋。
+- 要用多窗格才需要：herdr ≥ 0.9.0（`herdr --version`），且你在 herdr 的 pane 裡（`echo $HERDR_ENV` 印 `1`）。版本不是只寫在文件上：`install.sh` 與每支 dk-* 都會驗。只用子代理模式可以不裝 herdr（見「派工方式」）：子代理任務的 dk-* 不檢查它，`install.sh` 沒看到只警告；版本太舊照舊擋。
 - git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的就夠）。`flock` 是軟依賴：缺了 `dk_env_set` 退化成無鎖寫入，不會崩。
 - 至少一個 AI CLI：`claude` / `codex` / `agy`。領導這一側用哪個由 `settings.env` 的 `DK_LEADER_KIND` 決定（預設 `claude`，`/dkbo-init` 會問）；其餘當員工與第二、第三意見。
 - 目標專案是 git repo，且工作樹乾淨。
@@ -106,16 +106,15 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 - BOSS 的對話太長會提醒你：先叫它把重點記進 notes，再打 `/clear`，身分、`notes.md` 尾端與看板會自動補回（看板 1.5 秒內取不到就叫它自己跑 `dk-boss status`，產品的舊任務多時常常來不及）；它不會自己接著做，排程器照跑。提醒的門檻固定 150000 token。herdr 重啟後還原的 pane 沒有 `DK_BOSS` 等環境變數，清對話不會補回：關掉那個 tab 再 `dk-boss start`。
 
 ## 給 AI 的一鍵安裝
-把下面整段貼給在 herdr 內、目標專案根目錄開啟的 Claude Code（或任何能跑 bash 的 agent）：
+把下面整段貼給在目標專案根目錄開啟的 Claude Code（或任何能跑 bash 的 agent）。它裝最新的正式版；要指定版本就改 `VER`：
 
 > 請在目前專案安裝 dkbo。依序執行以下指令，任何一步失敗就停下回報，不要自行變通：
 >
 > ```bash
-> test "$HERDR_ENV" = 1 || { echo "不在 herdr 內，請先用 herdr 開啟終端"; exit 1; }
-> herdr --version && command -v jq git claude >/dev/null || { echo "缺少 herdr/jq/git/claude"; exit 1; }
+> for c in jq git claude; do command -v "$c" >/dev/null || { echo "缺少 $c"; exit 1; }; done
 > git status --porcelain | grep -q . && { echo "工作樹不乾淨，請先 commit 或 stash"; exit 1; }
 > REPO=https://github.com/dkbo/dkbo-team.git   # fork 的話改這裡
-> VER=v0.23.0   # 要裝的版本；看 https://github.com/dkbo/dkbo-team/tags
+> VER=master   # master＝最新正式版；要指定版本就填 tag，看 https://github.com/dkbo/dkbo-team/tags
 > tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" "$REPO" "$tmp" && (cd "$tmp/.dkbo" && rm -rf tasks decisions.md PROJECT.md settings.env .sessions) && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 > .dkbo/install.sh
 > git add -A && git commit -m "chore: add dkbo"
@@ -134,7 +133,7 @@ leader
 1. 複製 `.dkbo/` 到專案根目錄，但先拿掉 `tasks/`、`decisions.md`、`PROJECT.md`、`settings.env`、`.sessions/`：那是源碼倉 dkbo 自己的開發紀錄與設定，不是你專案的（與「更新 dkbo」的 rsync 排除同一組）。
 2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss`、`dkbo-verify` 八個 symlink；把 `agents/dkbo-worker.md` 連到 `.claude/agents/dkbo-worker.md`（子代理模式用，新 clone 要重跑 install.sh），並把這條路徑加進 `.gitignore`；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；單 repo 專案在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過），多 repo（`DK_REPOS` 非空）不建也不追加，只有 `@AGENTS.md` 的舊 `CLAUDE.md` 會移除（見「產品資料夾與多倉」的「入口檔」）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
 3. `git add -A && git commit`。員工在 worktree 工作，只看得到已 commit 的檔案，這步不能省。
-4. 在 herdr 內的 Claude Code 執行 `/dkbo-init`：偵測已裝的 AI CLI、選主模型與第二三意見、改寫角色檔的 model/effort、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
+4. 在 Claude Code 執行 `/dkbo-init`：用 `dk-detect` 偵測 AI CLI、測試指令與依賴鉤子，最多問三題，寫好 `settings.env` 的「基本」段、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
 
 ## 驗證
 ```bash
@@ -313,7 +312,7 @@ dk-chore-close <agent>                    # 核對全過才合併
 - `dk-title set [<短名>] "<新名>"`：改任務名並立刻更新 tab。不收空字串、換行、`"`、`$`、反引號、反斜線（exit 2）。只改給人看的標題，不改 `.task.env`、INDEX、brief。
 - `dk-title auto [<短名>]`：清掉自訂名、恢復自動。退出碼：0 成功、2 用法或名字不合法、1 其他。
 - session 與 RC 標題啟動後不會隨進度變，`dk-title set` 也改不到已在跑的 lead；指令會印出要在那個 session 打的 `/rename <產品>・<新名>`（啟動時帶的名字優先，手機上的 RC 標題不一定跟著換）。
-- RC 開給誰：只有執行領導（`dk-leader <short> --run` 起的 claude），`settings.env` 的 `DK_RC="1"` 才帶 `--remote-control`。規劃領導、員工、雜務、reviewer 一律不開；codex、agy 沒有對應旗標。`DK_RC` 讀不到視為 `"0"`，所以升級的既有專案不會突然開始上傳；新安裝的 seed 是 `"1"`。需要用 claude.ai 帳號登入，沒有可用的登入時 RC 不會開、也不報錯。
+- RC 開給誰：只有執行領導（`dk-leader <short> --run` 起的 claude），`settings.env` 的 `DK_RC="1"` 才帶 `--remote-control`。規劃領導、員工、雜務、reviewer 一律不開；codex、agy 沒有對應旗標。`DK_RC` 讀不到視為 `"0"`，所以升級的既有專案不會突然開始上傳；新安裝的 seed 也是 `"0"`，要用就自己打開。需要用 claude.ai 帳號登入，沒有可用的登入時 RC 不會開、也不報錯。
 - **上傳**：RC 開著的期間，對話內容會存在 Anthropic 伺服器。怎麼關：單一產品在 `settings.env` 設 `DK_RC="0"`；整台機器用 Claude Code 的 `disableRemoteControl` 設定。
 - 每台機器第一次用之前，先在任一個 claude session 手動打一次 `/rc` 並按過確認；否則 lead 啟動會停在確認對話框。帶了 RC 的 `--run` 失敗時分兩種：
   - `agent start` 失敗：先看那個 pane。停在 RC 確認就在那裡按過，再離開 claude（`/exit`）回到 shell 提示字元，然後重跑 `dk-leader <short> --run`（claude 還開著時不要重跑）；CLI 已經退出、或不支援 `--remote-control`，才把 `DK_RC` 改成 `"0"` 再重跑。
@@ -407,9 +406,9 @@ claude 員工的 Bash 指令先過一支 PreToolUse hook（`hooks/dk-guard`）�
 
 ## 更新 dkbo
 只更新核心，保留你的 `tasks/`、`PROJECT.md`、`decisions.md` 與自訂角色：
-先用 .dkbo/bin/dk-version 看目前版本，再到 tags 頁挑要升的版本。
+用 .dkbo/bin/dk-version 看目前版本。`master` 是最新正式版，要指定版本就換成 tag。
 ```bash
-VER=v0.23.0 && tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp"
+VER=master && tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp"
 rsync -a --exclude=tasks --exclude=PROJECT.md --exclude=decisions.md --exclude='roles/*' --exclude=.sessions --exclude=settings.env "$tmp/.dkbo/" ./.dkbo/
 rsync -a --ignore-existing "$tmp/.dkbo/roles/" ./.dkbo/roles/   # 只補新角色，不覆蓋既有
 rm -rf "$tmp" && .dkbo/install.sh && git add -A && git commit -m "chore: update dkbo"

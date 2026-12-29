@@ -22,9 +22,13 @@ dk_kind_args() { # KIND model/effort — validate against the kind's per-model t
   [[ ",$allowed," == *",$effort,"* ]] || dk_die "kind $kind: unknown effort '$effort' for model '$model' (allowed: ${allowed//,/ })"
   kind_args "$model" "$effort"
 }
-dk_kinds_available() {
+dk_kinds_available() { # 裝了的 kind；沒有 herdr 時子代理模式照樣要知道有哪些，直接看 kinds/ 有哪幾種
   local supported k
-  supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
+  if command -v herdr >/dev/null 2>&1; then
+    supported=$(herdr agent start --help 2>&1 | sed -n 's/.*possible values: \(.*\)\].*/\1/p' | tr -d ',')
+  else
+    supported=$(for k in "$DK_ROOT"/kinds/*.sh; do basename "$k" .sh; done)
+  fi
   for k in $supported; do
     [ -f "$DK_ROOT/kinds/$k.sh" ] || continue
     command -v "$k" >/dev/null 2>&1 || continue

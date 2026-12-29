@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# dk-detect [資料夾]
+# /dkbo-init 用的偵測：只看、不寫任何檔、不連網裝東西。印出可以直接抄進 settings.env 的 KEY="值"，
+# 猜不到的留空；# 開頭的是給人看的說明。給資料夾就只印那個 repo 的測試指令與依賴鉤子。
+set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/kinds.sh"
+[ $# -le 1 ] || { echo "usage: dk-detect [資料夾]" >&2; exit 2; }
+
+script_of() { # package.json 腳本名 → 內容（沒有 jq 或沒有這個腳本就是空）
+  jq -r --arg s "$1" '.scripts[$s] // empty | strings' package.json 2>/dev/null || true
+}
+detect_repo() { # 在目前資料夾印兩行：測試指令、依賴鉤子
+  local t="" s="" pm="" body
+  if [ -f package.json ]; then
+    if [ -f pnpm-lock.yaml ]; then pm=pnpm; s="pnpm install --frozen-lockfile --prefer-offline"
+    elif [ -f yarn.lock ]; then
+      # Berry（.yarnrc.yml）的參數跟 1.x 不同
+      pm=yarn; if [ -f .yarnrc.yml ]; then s="yarn install --immutable"; else s="yarn install --frozen-lockfile"; fi
+    elif [ -f bun.lock ] || [ -f bun.lockb ]; then pm=bun; s="bun install --frozen-lockfile"
+    elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then pm=npm; s="npm ci"
+    else pm=npm; fi
+    body=$(script_of test)
+    case "$body" in ''|*'no test specified'*) ;; *) if [ "$pm" = bun ]; then t="bun run test"; else t="$pm test"; fi;; esac
+  elif [ -f pyproject.toml ] || [ -f pytest.ini ] || [ -f requirements.txt ]; then
+    if [ -f uv.lock ]; then s="uv sync --frozen"; pm="uv run "; elif [ -f poetry.lock ]; then s="poetry install"; pm="poetry run "; fi
+    if [ -f pytest.ini ] || grep -qs 'pytest' pyproject.toml requirements*.txt; then t="${pm}pytest -q"; fi
+  elif [ -f go.mod ]; then t="go test ./..."
+  elif [ -f Cargo.toml ]; then t="cargo test"
+  elif [ -f composer.json ]; then
+    [ ! -f composer.lock ] || s="composer install --no-interaction"
+    [ "$(jq -r '.scripts.test // empty | type' composer.json 2>/dev/null)" = "" ] || t="composer test"
+  elif [ -f Gemfile ]; then
+    [ ! -f Gemfile.lock ] || s="bundle install"
+    [ ! -d spec ] || t="bundle exec rspec"
+  fi
+  if [ -z "$t" ] && [ -f Makefile ] && grep -qE '^test[[:space:]]*:([^=]|$)' Makefile; then t="make test"; fi
+  printf '%s\n%s\n' "$t" "$s"
+}
+print_repo() { # 資料夾 鍵尾
+  local out
+  out=$(cd "$1" 2>/dev/null && detect_repo) || { echo "# 進不去 $1，測試指令與依賴鉤子要自己填"; return 0; }
+  printf 'DK_TEST_CMD%s="%s"\n' "$2" "$(sed -n 1p <<< "$out")"
+  printf 'DK_SETUP_CMD%s="%s"\n' "$2" "$(sed -n 2p <<< "$out")"
+}
+if [ $# -eq 1 ]; then
+  [ -d "$1" ] || { echo "dk-detect: 沒有這個資料夾：$1" >&2; exit 2; }
+  print_repo "$1" ""; exit 0
+fi
+
+# 登入狀態只有 codex 查得到（不花額度、不連網）；其他的裝了就算可用，第一次派工才會知道
+ready=""
+for k in $(dk_kinds_available); do
+  if [ "$k" = codex ] && ! codex login status >/dev/null 2>&1; then echo "# codex：裝了但沒登入（codex login），先不列"; continue; fi
+  echo "# $k：可用"; ready="$ready $k"
+done
+ready=${ready# }
+case " $ready " in
+  *" claude "*) lead=claude; ready=$(printf '%s\n' "claude $(tr ' ' '\n' <<< "$ready" | grep -vx claude | tr '\n' ' ')" | sed 's/ *$//');;
+  "  ") lead=claude; echo "# 沒有找到可用的 AI CLI（claude／codex／agy 至少要一種）";;
+  *) lead=${ready%% *};;
+esac
+if [ "${HERDR_ENV:-}" = 1 ]; then echo "# herdr：在裡面，員工用多窗格"; else echo "# herdr：不在裡面，員工用子代理"; fi
+echo "DK_LEADER_KIND=\"$lead\""
+echo "DK_REVIEW_KINDS=\"${ready:-claude}\""
+print_repo "$DK_PROJECT_ROOT" ""
+
+repos=$(dk_settings >/dev/null 2>&1; echo "${DK_REPOS:-}")
+if [ -n "$repos" ]; then
+  echo "# 這個專案有多個 repo：DK_REPOS=\"$repos\""
+  for r in $repos; do
+    [ "${r#*=}" != . ] || continue
+    ( cd "$DK_PROJECT_ROOT"; print_repo "${r#*=}" "_${r%%=*}" )
+  done
+else
+  near=""
+  for d in "$(dirname "$DK_PROJECT_ROOT")"/*/; do
+    d=${d%/}
+    if [ -e "$d/.git" ] && [ "$d" != "$DK_PROJECT_ROOT" ]; then near="$near ../${d##*/}"; fi
+  done
+  [ -z "$near" ] || echo "# 隔壁的 git repo（要跨 repo 才用得到）：$near"
+fi
+branch=$(git -C "$DK_PROJECT_ROOT" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
+echo "# 目前分支：${branch:-（沒有）}"
+if url=$(git -C "$DK_PROJECT_ROOT" remote get-url origin 2>/dev/null); then
+  case "$url" in *github.com*) echo "# 遠端：GitHub，可以選用 PR 交付（DK_PR_BASE）";; *) echo "# 遠端：不是 GitHub，DK_PR_BASE 留空";; esac
+else echo "# 遠端：沒有，DK_PR_BASE 留空"; fi

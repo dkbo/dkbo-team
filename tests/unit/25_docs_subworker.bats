@@ -91,7 +91,7 @@ table_rows() { grep -c '^|' "$1"; }
 @test "subworker AC11: plan、brain、init 篇補子代理該做的事，行數上限不變" {
   has "$DK_ROOT/skills/plan/SKILL.md" '--workers' 'SUBAGENTS.md'
   has "$DK_ROOT/skills/brain/SKILL.md" '子代理' '雜務固定用多窗格' 'SUBAGENTS.md'
-  has "$DK_ROOT/skills/init/SKILL.md" 'DK_WORKERS' '十五鍵' 'SUBAGENTS.md'
+  has "$DK_ROOT/skills/init/SKILL.md" 'DK_WORKERS' '最多問三題' 'dk-detect' 'SUBAGENTS.md'
   [ "$(wc -l < "$DK_ROOT/skills/plan/SKILL.md")" -le 25 ]
   [ "$(wc -l < "$DK_ROOT/skills/brain/SKILL.md")" -le 40 ]
   [ "$(wc -l < "$DK_ROOT/skills/init/SKILL.md")" -le 22 ]

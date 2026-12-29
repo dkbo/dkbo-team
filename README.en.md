@@ -47,21 +47,20 @@ you ──chat──▶ leader (Claude Code, left column of tab 1)
 
 ## Quick start
 
-Prerequisites: herdr ≥ 0.9.0 and a shell inside one of its panes (`echo $HERDR_ENV` prints `1`; the version is enforced by every dk-* command and by `install.sh` — older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test), git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo. If you only use subagent mode, herdr is not required: drop the first line of the snippet below (see "Dispatch mode").
+Prerequisites: git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo. If you want one window per worker, also install herdr ≥ 0.9.0 and open Claude Code in one of its panes (the version is enforced by every dk-* command and by `install.sh`: older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test). Without it dkbo uses subagents and needs no extra setup (see "Dispatch mode").
 
-Paste this into a Claude Code session running inside herdr at the project root:
+Paste this into a Claude Code session opened at the project root. It installs the latest official release:
 
 ```bash
-test "$HERDR_ENV" = 1 || { echo "not inside herdr"; exit 1; }
 git status --porcelain | grep -q . && { echo "working tree dirty, commit first"; exit 1; }
-VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp" \
+tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dkbo/dkbo-team.git "$tmp" \
   && (cd "$tmp/.dkbo" && rm -rf tasks decisions.md PROJECT.md settings.env .sessions) \
   && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 .dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
 .dkbo/bin/dk-whoami   # expected: leader
 ```
 
-Then run `/dkbo-init`. It detects installed AI CLIs, lets you pick the leader kind (`DK_LEADER_KIND`) and the workers' primary model plus second/third-opinion kinds, writes `settings.env`, wires the entry files, pre-fills `PROJECT.md`, and scans your existing CLAUDE.md / AGENTS.md for rules that conflict with dkbo's. Manual install and upgrade steps are in [.dkbo/README.md](.dkbo/README.md).
+Then run `/dkbo-init`. It detects the AI CLIs, test command and dependency install on its own and asks at most three questions (test command, whether low-risk items may start and merge automatically, which branch finished work goes to). Everything else uses defaults and is listed at the end so you can change it. To install a specific version, replace `master` with a [tag](https://github.com/dkbo/dkbo-team/tags). Manual install and upgrade steps are in [.dkbo/README.md](.dkbo/README.md).
 
 ## Dispatch mode: panes or subagents
 

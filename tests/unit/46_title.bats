@@ -300,8 +300,8 @@ S
   grep -q 'handoff run-leader pane wB:p10' "$d/process.md"; grep -q '^agent prompt leader-pay ' "$HERDR_STUB_LOG"
   [ "$(grep -c '^tab create' "$HERDR_STUB_LOG")" -eq 1 ]
 }
-@test "AC5: seed 與本倉 settings 都是 DK_PRODUCT 空、DK_RC 1" {
-  for f in "$REPO_ROOT/.dkbo/settings.env" "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"; do
-    grep -q '^DK_PRODUCT=""' "$f"; grep -q '^DK_RC="1"' "$f"
-  done
+@test "AC5: seed 與本倉 settings 的 DK_PRODUCT 都是空；DK_RC 本倉開、新安裝關（會上傳對話，要人自己開）" {
+  s="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
+  for f in "$REPO_ROOT/.dkbo/settings.env" "$s"; do grep -q '^DK_PRODUCT=""' "$f"; done
+  grep -q '^DK_RC="1"' "$REPO_ROOT/.dkbo/settings.env"; grep -q '^DK_RC="0"' "$s"
 }
