@@ -152,7 +152,7 @@ dk_ts_from_minutes() { # 分鐘數（同 dk_ts_minutes 的算術）→ "YYYY-MM-
 
 dk_epoch_to_local() { # EPOCH → 本地時間字串。拿「現在」的 epoch 與牆鐘分鐘數落差當偏移量，不呼叫 date -d/-r
   local epoch="$1" now_epoch now_min off
-  now_epoch=$(date +%s); now_min=$(dk_ts_minutes "$(dk_now)")
+  read -r now_epoch now_min <<< "$(dk_now_both)"; now_min=$(dk_ts_minutes "$now_min")
   off=$(( now_min - now_epoch / 60 ))
   dk_ts_from_minutes $(( epoch / 60 + off ))
 }

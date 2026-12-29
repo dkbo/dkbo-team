@@ -66,4 +66,10 @@ says() { local s; for s in "$@"; do [[ "$output" == *"$s"* ]] || { echo "沒有�
   echo 'DK_WORKERS="panes"' >> "$DK_ROOT/settings.env"; no dk-queue start 開始; says 'DK_WORKERS="auto"'
   [ ! -e "$S/queue.session" ]; [ ! -e "$Q/pay/words" ]
 }
+@test "待決項答覆後：不記送不到，告訴這個對話怎麼接著做" {
+  add pay; dk-queue start 開始 >/dev/null; dk-queue next >/dev/null; open_task pay
+  dk-pending add --auth --task "$(basename "$(tdir pay)")" "關卡①停下：同意開工的話請講明" >/dev/null
+  ok dk-pending grant 1 "同意開工"; says 'dk-queue resume' 'dk-queue next'
+  grep -q 'pending-grant 1' "$(tdir pay)/process.md"; refute_grep 'undelivered' "$(tdir pay)/process.md"
+}
 @test "員工不能跑 next、watch" { add pay; export DK_AGENT=x-dev; no dk-queue next; no dk-queue watch pay; }

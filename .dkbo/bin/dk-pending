@@ -109,6 +109,9 @@ record() { # OP N CODE TEXT — 呼叫端持鎖且驗證過；TEXT 是選項文�
 # `undelivered leader-<短名> [DECISION]`。
 notify_leader() { # 資料夾名 編號串 結果
   local td="$DK_ROOT/tasks/$1"
+  if DK_TASK_DIR="$td" dk_subagents; then   # 沒有領導 pane 可送：做這個任務的就是某個對話，多半是現在這個
+    echo "待決 $2 的答覆已寫進 ${1} 的 process.md。這個任務用子代理做，沒有人會自動接手：在這個對話跑 dk-queue resume、dk-queue next（不是佇列任務就 dk-resume ${1#????-??-??-}）接著做"; return 0
+  fi
   if [ "${HERDR_ENV:-}" != 1 ] || [ ! -f "$td/.task.env" ]; then
     printf '%s undelivered leader-%s [DECISION]\n' "$(dk_now)" "${1#????-??-??-}" >> "$td/process.md"; return 0
   fi

@@ -7,6 +7,8 @@ export DK_ROOT DK_PROJECT_ROOT
 
 dk_die() { echo "dk: $*" >&2; exit 1; }
 dk_now() { date +%Y-%m-%dT%H:%M; }
+# 同一瞬間的「epoch 與本地時間」。分兩次叫 date 會剛好跨過整分，換算就差一分鐘。
+dk_now_both() { date '+%s %Y-%m-%dT%H:%M'; }
 dk_today() { date +%Y-%m-%d; }
 # "YYYY-MM-DDTHH:MM" → 自 epoch 起的分鐘數。純算術是刻意的：`date -d` 只有 GNU 有、
 # `date -j` 只有 BSD 有、`mktime` 只有 gawk 有 —— 三條路各自會在另外兩種機器上斷掉。
