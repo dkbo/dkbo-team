@@ -332,9 +332,9 @@ hold_panes_lock() {
 }
 
 @test "--model 只換模型、effort 照檔位，並記進 process.md" {
-  run dk-spawn frontend cart --tier M --model sonnet; [ "$status" -eq 0 ]
-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model sonnet --effort low ' "$HERDR_STUB_LOG"
-  grep -q 'spawn login-frontend-cart (claude M) override-model sonnet' "$d/process.md"
+  run dk-spawn frontend cart --tier M --model opus; [ "$status" -eq 0 ]
+  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium ' "$HERDR_STUB_LOG"
+  grep -q 'spawn login-frontend-cart (claude M) override-model opus' "$d/process.md"
 }
 
 @test "--model 遇到該 kind 沒有的模型就死，不碰 herdr；不帶值也死" {
@@ -433,13 +433,13 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 }
 
 @test "tierstats AC1: --model 單獨覆寫記實際值" {
-  dk-spawn backend --model sonnet >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/low" ]
+  dk-spawn backend --model opus >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M opus/medium" ]
 }
 
 @test "tierstats AC1: --effort 單獨覆寫記實際值" {
   dk-spawn backend --effort high >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M opus/high" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/high" ]
 }
 
 @test "tierstats AC1: --model 與 --effort 同時覆寫" {
