@@ -216,11 +216,12 @@ one_line() { [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ] |
 }
 
 # --- subworker AC9 ---------------------------------------------------------------------
-@test "subworker: 員工定義檔連到 .claude/agents/，補進 .gitignore，重跑冪等" {
+@test "subworker: 員工定義檔連到 .claude/agents/，不列進 .gitignore（雲端只看得到提交的檔），重跑冪等" {
   run .dkbo/install.sh; [ "$status" -eq 0 ]; run .dkbo/install.sh; [ "$status" -eq 0 ]
   [ "$(readlink .claude/agents/dkbo-worker.md)" = "../../.dkbo/agents/dkbo-worker.md" ]
   grep -qx 'name: dkbo-worker' .claude/agents/dkbo-worker.md
-  [ "$(grep -cxF '.claude/agents/dkbo-worker.md' .gitignore)" -eq 1 ]
+  refute_grep -xF '.claude/agents/dkbo-worker.md' .gitignore; [[ "$output" != *"在 .gitignore 裡"* ]]
+  echo '.claude/agents/dkbo-worker.md' >> .gitignore; run .dkbo/install.sh; [ "$status" -eq 0 ]; [[ "$output" == *"在 .gitignore 裡"* ]]
 }
 @test "subworker: .claude/agents/dkbo-worker.md 已經是一般檔 → 不動、提醒" {
   mkdir -p .claude/agents; echo mine > .claude/agents/dkbo-worker.md

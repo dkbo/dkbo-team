@@ -173,6 +173,7 @@ _tick_end() {
 # 擋＝全擋；只准＝第一個參數是列出的才放行（- 是沒帶參數）；不准＝第一個參數是列出的就擋；身分＝要給 DK_AGENT。
 SUB_RULES='
 擋 dk-ship
+擋 dk-cloud
 擋 dk-queue
 擋 dk-task-new
 擋 dk-task-close

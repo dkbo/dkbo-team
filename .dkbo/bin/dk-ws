@@ -212,7 +212,7 @@ cmd_init() {
   cp "$s/.dkbo/templates/seed/settings.seed.env" "$s/.dkbo/settings.env" || fail "複製 settings.env 失敗"
   if ! set_setting "$s/.dkbo/settings.env" DK_PRODUCT "$display" || ! set_setting "$s/.dkbo/settings.env" DK_REPOS "hub=."; then fail "寫不進 settings.env"; fi
   install_in "$s" > "$TMP/install" 2>&1 || { cat "$TMP/install" >&2; fail "install.sh 失敗，沒有建立產品"; }
-  printf '%s\n' '# install.sh 產生的連結，每台機器自己跑' '.claude/skills/' '.agents/' '# 底下的 repo 各自是獨立的 git 倉，不收進來' >> "$s/.gitignore"
+  printf '%s\n' '# install.sh 產生的連結，每台機器自己跑' '.claude/skills/' '.claude/agents/dkbo-worker.md' '.agents/' '# 底下的 repo 各自是獨立的 git 倉，不收進來' >> "$s/.gitignore"
   cat > "$s/README.md" <<E
 # $display
 

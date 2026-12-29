@@ -11,7 +11,7 @@ setup_project() {
   local v
   for v in ${!DK_@}; do unset "$v"; done
   # 子代理模式看的是這幾個：測試結果不能取決於是不是在 Claude Code 裡跑
-  unset CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL CLAUDE_PROJECT_DIR
+  unset CLAUDECODE CLAUDE_CODE_REMOTE CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL CLAUDE_PROJECT_DIR
   PROJECT="$(mktemp -d)"
   fixture_copy_dkbo "$REPO_ROOT" "$PROJECT/.dkbo"
   chmod +x "$PROJECT"/.dkbo/bin/* 2>/dev/null || true

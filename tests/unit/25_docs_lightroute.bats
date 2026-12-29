@@ -59,15 +59,11 @@ T
   refute_grep -rF '交件前在 worktree 跑這一條' "$DK_ROOT/lib" "$DK_ROOT/templates"
 }
 
-@test "lightroute AC15: CLOUD.md 雲端預設子代理、兩個原因、本機預設不變、範本多一行" {
-  local f="$DK_ROOT/CLOUD.md" tpl
-  line_has "$f" '雲端任務預設用子代理模式' '--workers subagents' '不用裝 herdr' '完成通知送不到領導'
-  line_has "$f" '本機預設不變' '多窗格' '`DK_WORKERS`'
-  tpl=$(awk '/^## 交代範本/{s=1} s' "$f" | awk '/^```/{n++; next} n == 1')
-  grep -E '^做法：' <<< "$tpl" | grep -qF -- '--workers subagents'
-  # 驗證到哪裡要照實寫：驗過的與還沒驗的都要在
-  line_has "$f" '子代理模式在雲端驗證到哪裡' '2026-12-27' '已驗證' '未驗證' 'Agent 工具'
-  refute_grep -F '（雲端未驗證）' "$f"
+@test "lightroute AC15: CLOUD.md 講雲端用子代理、不裝 herdr，多窗格為什麼不建議；交代範本寫用子代理" {
+  local f="$DK_ROOT/CLOUD.md"
+  line_has "$f" '不用裝 herdr' '員工用子代理' '`DK_WORKERS="auto"`'
+  line_has "$f" '雲端多窗格時' '完成通知送不到'
+  grep -qF '員工一律用子代理' "$DK_ROOT/templates/cloud.md"
   grep -qE '^DK_WORKERS="panes"' "$REPO_ROOT/.dkbo/settings.env"
 }
 

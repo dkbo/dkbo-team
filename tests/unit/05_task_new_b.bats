@@ -195,5 +195,5 @@ load 05_task_new
   FAKE_CLAUDE_VERSION="" run dk-task-new login x --workers subagents; no "claude --version"
   FAKE_CLAUDE_VERSION="2.1.292 (Claude Code)" run dk-task-new ok x --workers subagents; [ "$status" -eq 0 ]
   rm "$DK_ROOT/.sessions/cc-sess-a" "$PROJECT/.claude/agents/dkbo-worker.md"
-  run dk-task-new login x --workers subagents; no ".dkbo/install.sh"; [[ "$output" == *"新 clone"* ]]
+  run dk-task-new login x --workers subagents; no ".dkbo/install.sh"; [[ "$output" == *"提交它"* ]]
 }

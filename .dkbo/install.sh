@@ -33,7 +33,10 @@ if [ -e "$wd" ] && [ ! -L "$wd" ]; then
 else
   ln -sfn ../../.dkbo/agents/dkbo-worker.md "$wd"
 fi
-grep -qsxF "$wd" .gitignore || append_line .gitignore "$wd"
+# 要進版控：雲端 session 只看得到已提交的檔。舊版會把它寫進 .gitignore，那一行是不是人自己要的分不出來，只提醒
+if grep -qsxF "$wd" .gitignore; then
+  echo "install.sh: $wd 在 .gitignore 裡：只在本機用就不用管；要在 Claude Code 雲端用，拿掉那一行再提交它"
+fi
 if ! grep -qs '.dkbo/.sessions' .gitignore; then
   append_line .gitignore '.dkbo/.sessions/*'
   append_line .gitignore '!.dkbo/.sessions/.gitkeep'

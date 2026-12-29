@@ -46,7 +46,7 @@ leader
 
 ## 手動安裝（同一件事拆開）
 1. 複製 `.dkbo/` 到專案根目錄，但先拿掉 `tasks/`、`decisions.md`、`PROJECT.md`、`settings.env`、`.sessions/`：那是源碼倉 dkbo 自己的開發紀錄與設定，不是你專案的（與「更新 dkbo」的 rsync 排除同一組）。
-2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss`、`dkbo-verify` 八個 symlink；把 `agents/dkbo-worker.md` 連到 `.claude/agents/dkbo-worker.md`（子代理模式用，新 clone 要重跑 install.sh），並把這條路徑加進 `.gitignore`；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；單 repo 專案在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過），多 repo（`DK_REPOS` 非空）不建也不追加，只有 `@AGENTS.md` 的舊 `CLAUDE.md` 會移除（見「產品資料夾與多倉」的「入口檔」）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
+2. `.dkbo/install.sh`：在 `.claude/skills/` 與 `.agents/skills/` 建 `dkbo-init`、`dkbo-add-role`、`dkbo-brain`、`dkbo-plan`、`dkbo-run`、`dkbo-auto`、`dkbo-boss`、`dkbo-verify` 八個 symlink；把 `agents/dkbo-worker.md` 連到 `.claude/agents/dkbo-worker.md`（子代理模式用，要一起提交）；在 `AGENTS.md` 尾端追加一行指向 `.dkbo/ENTRY.md`；單 repo 專案在 `CLAUDE.md` 尾端追加 `@AGENTS.md`（CLAUDE.md 若是 AGENTS.md 的 symlink 則略過），多 repo（`DK_REPOS` 非空）不建也不追加，只有 `@AGENTS.md` 的舊 `CLAUDE.md` 會移除（見「產品資料夾與多倉」的「入口檔」）；`.gitignore` 加 `.dkbo/.sessions/`；`tasks/INDEX.md`、`tasks/BACKLOG.md`、`decisions.md`、`PROJECT.md`、`settings.env` 缺的才從 `templates/seed/` 補空白版。既有內容一律不動。
 3. `git add -A && git commit`。員工在 worktree 工作，只看得到已 commit 的檔案，這步不能省。
 4. 在 Claude Code 執行 `/dkbo-init`：用 `dk-detect` 偵測 AI CLI、測試指令與依賴鉤子，最多問三題，寫好 `settings.env` 的「基本」段、預填 `.dkbo/PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突、檢查 MCP 需求。
 

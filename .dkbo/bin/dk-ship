@@ -66,7 +66,7 @@ names=(); paths=(); mainrepo=""   # 多 repo：子 repo 依 DK_REPOS 的順序�
 load_repos() { # [quiet] — quiet：沒有 settings.env 不提醒（唯讀查詢與監看）
   local n p err mp=""
   names=(); paths=(); mainrepo=""
-  if [ "${1:-}" != quiet ] || [ -f "$DK_ROOT/settings.env" ]; then dk_settings; else export DK_REPOS=""; DK_PR_BASE=""; DK_PRIVATE_WORDS=""; DK_GH=auto; DK_PUSH_MAIN=1; dk__settings_local; fi
+  if [ "${1:-}" != quiet ] || [ -f "$DK_ROOT/settings.env" ]; then dk_settings; else export DK_REPOS=""; DK_PR_BASE=""; DK_PRIVATE_WORDS=""; DK_GH=$(dk_gh_default); DK_PUSH_MAIN=1; dk__settings_local; fi
   dk_repos_multi || return 0
   err=$( (dk_repos_check --no-clean) 2>&1 ) || bad "${err#dk: }"
   while read -r n p; do
@@ -563,11 +563,14 @@ watcher() { # REF SHA 間隔 分
 PR_URL_RE='^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/([0-9]+)$'
 need_gh() {
   local how="PR 交付要有 gh：安裝見 https://cli.github.com ，裝好跑 gh auth login"
-  case "${DK_GH:-auto}" in api|off) bad "這台主機不能用 PR 交付（settings.local.env 的 DK_GH=\"$DK_GH\"）；換一台可以的主機跑";; esac
+  [ "${DK_GH:-auto}" != off ] || bad "這台主機不能用 PR 交付（settings.local.env 的 DK_GH=\"off\"）；換一台可以的主機跑"
   command -v gh >/dev/null 2>&1 || bad "這台沒有 gh。$how"
-  GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null || bad "gh 沒有登入 github.com，先跑 gh auth login"
+  rest_only || GH_PROMPT_DISABLED=1 gh auth status --hostname github.com >/dev/null 2>&1 </dev/null || bad "gh 沒有登入 github.com，先跑 gh auth login"
   need_github || bad "$why"
 }
+# DK_GH=api 的主機（例如 Claude Code 雲端）只有 REST 能用：gh auth status 會誤報、gh pr 與 GraphQL 被代理擋下。
+# 下面四個 pr_* 各有兩條路，REST 那條把回應整理成跟 GraphQL 同一種形狀，後面的判斷共用。
+rest_only() { [ "${DK_GH:-auto}" = api ]; }
 ghp() { NO_COLOR=1 GH_FORCE_TTY='' GH_PROMPT_DISABLED=1 gh "$@" </dev/null 6>&- 7>&-; }
 # 一次查完 PR 的狀態、審查與留言串（留言多就翻頁），同一個時間點、欄位都來自同一份。
 # shellcheck disable=SC2016  # $owner 等是 GraphQL 的變數
@@ -577,11 +580,32 @@ PR_QUERY='query($owner: String!, $name: String!, $number: Int!, $endCursor: Stri
   reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { isResolved } } } } }'
 gh_err() { echo "gh：$(clean_lines < "$T/err" | tail -n 1 | jq -Rr '.[0:200]')"; }
 p_state=""; p_head=""; p_base=""; p_dec=""; p_merge=""; n_chg=0; n_open=0
+rest_query() { # → $T/pr.json。REST 看不到留言解決了沒，所以每個討論串都算未解決（寧可停下等人）
+  local n=1
+  ghp api --hostname github.com "repos/$slug/pulls/$pr" > "$T/r-pr" 2> "$T/err" || return 1
+  : > "$T/r-rev"; : > "$T/r-com"
+  for ((n = 1; n <= 20; n++)); do   # 自己翻頁：經過代理時 --paginate 可能只給第一頁而不報錯
+    ghp api --hostname github.com "repos/$slug/pulls/$pr/reviews?per_page=100&page=$n" > "$T/r-page" 2> "$T/err" || return 1
+    cat "$T/r-page" >> "$T/r-rev"; [ "$(jq length "$T/r-page")" = 100 ] || break
+  done
+  for ((n = 1; n <= 20; n++)); do
+    ghp api --hostname github.com "repos/$slug/pulls/$pr/comments?per_page=100&page=$n" > "$T/r-page" 2> "$T/err" || return 1
+    cat "$T/r-page" >> "$T/r-com"; [ "$(jq length "$T/r-page")" = 100 ] || break
+  done
+  jq -e --slurpfile rev "$T/r-rev" --slurpfile com "$T/r-com" '. as $p | select(.head.sha | strings | test("^[0-9a-f]{40}$")) | {
+    state: (if .merged then "MERGED" else (.state | ascii_upcase) end), baseRefName: .base.ref, headRefOid: .head.sha,
+    mergeable: (if .mergeable == null then "UNKNOWN" elif .mergeable then (if .mergeable_state == "blocked" then "BLOCKED" else "MERGEABLE" end) else "CONFLICTING" end),
+    mergeCommit: (if .merged then {oid: .merge_commit_sha} else null end), reviewDecision: null,
+    reviews: {nodes: [$rev[][] | {author: {login: .user.login}, state}]},
+    threads: [$com[][] | select(.in_reply_to_id == null) | {isResolved: false}]}' "$T/r-pr" > "$T/pr.json" 2>/dev/null
+}
 pr_query() { # $pr → $T/pr.json 與上面那些；查不到回非零
   # 每個人只算最後一次表態；DISMISSED 蓋掉先前的。
+  if rest_only; then rest_query || return 1; else
   ghp api graphql --hostname github.com --paginate -f query="$PR_QUERY" -f owner="${slug%%/*}" -f name="${slug#*/}" -F number="$pr" > "$T/raw" 2> "$T/err" || return 1
   jq -se 'map(.data.repository.pullRequest) | (.[0] | select(.headRefOid | strings | test("^[0-9a-f]{40}$")))
     + {threads: [.[].reviewThreads.nodes[]]}' "$T/raw" > "$T/pr.json" 2>/dev/null || return 1
+  fi
   read -r p_state p_head p_base p_dec p_merge n_chg n_open <<< "$(jq -r '.headRefOid as $h
     | ([.reviews.nodes[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))] | group_by(.author.login) | map(.[-1])) as $last
     | [.state, $h, .baseRefName, (.reviewDecision // "" | if . == "" then "NONE" else . end), (.mergeCommit.oid // "-"),
@@ -590,6 +614,24 @@ pr_query() { # $pr → $T/pr.json 與上面那些；查不到回非零
   [ -n "$n_open" ]
 }
 
+pr_find() { # → $url：這個分支開著的 PR，沒有就空；查不到回非零
+  local list
+  if rest_only; then list=$(ghp api --hostname github.com "repos/$slug/pulls?state=open&head=${slug%%/*}:$branch&base=$base") || return 1; url=$(jq -r '.[0].html_url // ""' <<< "$list")
+  else
+    list=$(ghp pr list -R "github.com/$slug" --head "$branch" --base "$base" --state open --json number,url,isCrossRepository) || return 1
+    url=$(jq -r 'map(select(.isCrossRepository | not)) | .[0].url // ""' <<< "$list")
+  fi
+}
+pr_create() { # → 印網址
+  if rest_only; then
+    jq -n --rawfile t "$T/pr-title" --rawfile b "$T/pr-body" --arg h "$branch" --arg base "$base" '{title: ($t | rtrimstr("\n")), body: $b, head: $h, base: $base}' > "$T/create.json"
+    ghp api --method POST --hostname github.com "repos/$slug/pulls" --input "$T/create.json" --jq .html_url
+  else ghp pr create -R "github.com/$slug" --head "$branch" --base "$base" --title "$(cat "$T/pr-title")" --body-file "$T/pr-body"; fi
+}
+pr_merge() { # 只合併檢查過的那個 sha，用 merge commit
+  if rest_only; then ghp api --method PUT --hostname github.com "repos/$slug/pulls/$pr/merge" -f merge_method=merge -f sha="$sha"
+  else ghp pr merge "$pr" -R "github.com/$slug" --merge --match-head-commit "$sha"; fi
+}
 watch_opts() { # 參數… → iv、max、rest（其餘的位置參數）
   rest=(); iv="${DK_SHIP_INTERVAL:-120}"
   while [ $# -gt 0 ]; do
@@ -995,8 +1037,7 @@ cmd_deliver() {
   [ -z "$dirty" ] || printf '警告：有未 commit 的已追蹤變更，不在這次交付裡：\n%s\n' "$dirty"
   scan_setup; pr_text; private_check; fragment_check; remote_ahead
   dcat="查不到 PR"
-  list=$(ghp pr list -R "github.com/$slug" --head "$branch" --base "$base" --state open --json number,url,isCrossRepository) || fail 1 "查不到現有的 PR（gh pr list 失敗），沒有推"
-  url=$(jq -r 'map(select(.isCrossRepository | not)) | .[0].url // ""' <<< "$list") || fail 1 "看不懂 gh pr list 的回應，沒有推"
+  pr_find || fail 1 "查不到現有的 PR，沒有推"
   dcat="推送失敗"
   list=$(g -c log.showSignature=false log --no-color --format='%h %s' "$up..$sha" -- | clean_lines)
   g push --no-follow-tags --recurse-submodules=check "$remote" "$sha:refs/heads/$branch" </dev/null || fail 1 "推送失敗，沒有開 PR、沒有起監看"
@@ -1010,8 +1051,7 @@ cmd_deliver() {
     jq -n --rawfile t "$T/pr-title" --rawfile b "$T/pr-body" '{title: ($t | rtrimstr("\n")), body: $b}' > "$T/patch.json"
     ghp api --method PATCH --hostname github.com "repos/$slug/pulls/${BASH_REMATCH[1]}" --input "$T/patch.json" > /dev/null || fail 1 "推上去了，但 PR 的標題與內文沒更新；重跑 dk-ship deliver 會接著做"
   else
-    url=$(ghp pr create -R "github.com/$slug" --head "$branch" --base "$base" --title "$(cat "$T/pr-title")" --body-file "$T/pr-body") \
-      || fail 1 "推上去了，但 PR 沒開成；修好後重跑 dk-ship deliver 會接著做"
+    url=$(pr_create) || fail 1 "推上去了，但 PR 沒開成；修好後重跑 dk-ship deliver 會接著做"
     url=$(tail -n 1 <<< "$url")
   fi
   [[ "$url" =~ $PR_URL_RE ]] || fail 1 "看不懂 gh 給的 PR 網址；到 GitHub 上看，重跑 dk-ship deliver 會沿用它"
@@ -1042,9 +1082,10 @@ gate() { # 查一次 PR → verdict：ready／merged／waiting（再等）／blo
   elif [ "$p_base" != "$base" ]; then dcat="PR #$pr 目標變了"; why="PR 的目標是 $p_base，不是 $base"
   elif [ "$p_head" != "$sha" ]; then dcat="PR #$pr 有別人的 commit"; why="PR 的 head 已變成 ${p_head:0:7}，不是檢查過的 ${sha:0:7}"
   elif [ "$n_chg" -gt 0 ] || [ "$p_dec" = CHANGES_REQUESTED ]; then dcat="PR #$pr 要求修改"; why="有人要求修改"
-  elif [ "$n_open" -gt 0 ]; then dcat="PR #$pr 有留言"; why="有 $n_open 則未解決留言"
+  elif [ "$n_open" -gt 0 ]; then dcat="PR #$pr 有留言"; why="有 $n_open 則未解決留言$(if rest_only; then echo "（這台只能用 REST，分不出解決了沒）"; fi)"
   elif [ "$p_dec" = REVIEW_REQUIRED ]; then dcat="PR #$pr 等審查"; why="要有人審查核准才能合併"
   elif [ "$able" = CONFLICTING ]; then dcat="PR #$pr 不能合併"; why="跟 $base 有衝突，不能合併"
+  elif [ "$able" = BLOCKED ]; then verdict=waiting; dcat="PR #$pr 等審查"; why="GitHub 擋著合併：要有人審查核准，或還有必要的檢查沒過"
   elif [ "$able" != MERGEABLE ]; then verdict=waiting; dcat="PR #$pr 還不能合併"; why="GitHub 還沒算出能不能合併（$able）"
   else verdict=ready; why=""; fi
 }
@@ -1056,8 +1097,8 @@ merge_and_sync() { # 持 deliver.lock：ready 就合併，合併了就拉回 →
     if [ "$DK_PUSH_MAIN" = 0 ]; then verdict=blocked; dcat="PR #$pr 這台不能合併"; why="這台主機的 DK_PUSH_MAIN 是 0，沒有合併"; return 0; fi
     if [ "$(rget auth)" = auto ] && ! consent; then verdict=blocked; dcat="PR #$pr 沒有長期同意"; why="監看期間長期同意被撤掉，沒有合併"; return 0; fi
     note "$watching 合併 PR #$pr → $base"
-    if ! ghp pr merge "$pr" -R "github.com/$slug" --merge --match-head-commit "$sha" > /dev/null 2> "$T/err"; then
-      why="gh pr merge 失敗（$(gh_err)）"
+    if ! pr_merge > /dev/null 2> "$T/err"; then
+      why="合併失敗（$(gh_err)）"
       if ! { pr_query && [ "$p_state" = MERGED ]; }; then verdict=blocked; dcat="PR #$pr 合併失敗"; return 0; fi
     fi
     # exit 0 不等於合併了：有 merge queue 的倉只是排進去

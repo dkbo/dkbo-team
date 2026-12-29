@@ -17,6 +17,24 @@ opt() { # 名字 參數… → 那個選項的值
 }
 D="${FAKE_GITHUB:-/nonexistent}"; PR_URL=https://github.com/acme/shop/pull/7
 if [ -n "${FAKE_GITHUB:-}" ]; then printf '%s\n' "$*" >> "$FAKE_GITHUB/gh.log"; fi
+# PR 的 REST 版（dk-ship 在 DK_GH=api 時用）：轉成上面同一套動作與資料。行內留言放 rest-comments.json。
+if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
+  self="${BASH_SOURCE[0]}"; path=""; for a in "$@"; do case "$a" in repos/*/pulls*) path="$a";; esac; done
+  case "$(opt --method "$@") $path" in
+    "POST "*/pulls)
+      f=$(opt --input "$@"); jq -r .body "$f" > "$D/rest-body"
+      "$self" pr create --head "$(jq -r .head "$f")" --base "$(jq -r .base "$f")" --title "$(jq -r .title "$f")" --body-file "$D/rest-body"; exit;;
+    "PUT "*/merge)
+      for a in "$@"; do case "$a" in sha=*) "$self" pr merge 7 --merge --match-head-commit "${a#sha=}"; exit;; esac; done; exit 1;;
+    " "*"/pulls?"*) if [ -f "$D/open.json" ]; then jq 'map({number, html_url: .url})' "$D/open.json"; else echo '[]'; fi; exit;;
+    " "*/pulls/7) "$self" api graphql > "$D/rest.tmp" || exit 1
+      jq '.data.repository.pullRequest | {state: (if .state == "OPEN" then "open" else "closed" end), merged: (.state == "MERGED"), merge_commit_sha: .mergeCommit.oid,
+        head: {sha: .headRefOid}, base: {ref: .baseRefName}, mergeable: ({MERGEABLE: true, BLOCKED: true, CONFLICTING: false}[.mergeable]),
+        mergeable_state: (if .mergeable == "BLOCKED" then "blocked" else "clean" end)}' "$D/rest.tmp"; exit;;
+    " "*"/reviews?"*) jq '[.data.repository.pullRequest.reviews.nodes[] | {user: {login: .author.login}, state}]' "$D/rest.tmp"; exit;;
+    " "*"/comments?"*) if [ -f "$D/rest-comments.json" ]; then cat "$D/rest-comments.json"; else echo '[]'; fi; exit;;
+  esac
+fi
 case "${1:-} ${2:-}" in
   "auth status") [ "${FAKE_GH_AUTH:-}" = 1 ] || { echo "You are not logged into any GitHub hosts." >&2; exit 1; };;
   "api graphql")

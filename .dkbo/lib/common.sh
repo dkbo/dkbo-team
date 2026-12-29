@@ -214,12 +214,14 @@ dk__settings_local() { # [--project-tests] — 測試指令跟專案那份不同
     echo "dk: $f 有不能在本機設定的鍵或看不懂的行，略過：${bad# }" >&2; DK_LOCAL_WARNED=1; export DK_LOCAL_WARNED
   fi
 }
+# Claude Code 雲端的 GitHub 經過代理：只有 gh api（REST）能用，gh auth status 會誤報沒登入。
+dk_gh_default() { if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then echo api; else echo auto; fi; }
 dk_settings() { # [--project-tests] load .dkbo/settings.env over the defaults, then settings.local.env (--project-tests: 測試指令只認專案那份); warn once per process tree when the file is missing
   DK_TEST_CMD=""; DK_REVIEW_KINDS="claude"; DK_REVIEW_MIN="1"; DK_REVIEW_TIMEOUT_MIN="20"; DK_TAB1_SLOTS="4"; DK_LEADER_KIND="claude"; DK_WAVE_TIMEOUT_MIN="60"; DK_REVIEW_TIER="L"
   DK_LAYOUT="grid"; DK_WORKERS="panes"
   DK_REPOS=""; DK_SETUP_CMD=""
   DK_PRODUCT=""; DK_RC="0"   # 讀不到 DK_RC＝不開：RC 會上傳對話，升級的既有專案不能沒講就開始
-  DK_GH="auto"; DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
+  DK_GH=$(dk_gh_default); DK_PUSH_MAIN="1"   # 這台主機的 GitHub 能力，見 dk-ship
   DK_PR_BASE=""; DK_PRIVATE_WORDS=""   # PR 交付的收件分支（空＝不走）與私有字，見 dk-ship deliver
   DK_GATE1_AUTO="0"; DK_GATE1_HOLD=""   # 沒有這兩個鍵（舊的 settings.env）＝不自動過關卡①
   export DK_RISK_PATHS=""   # 專案自己的危險路徑，見 dk-tier
