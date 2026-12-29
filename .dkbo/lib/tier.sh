@@ -93,6 +93,11 @@ END { if (k != n) exit 3 }   # 對不齊（例如檔案換成 symlink 會拆成�
 '
 dk__tier_norm() { LC_ALL=C sed -E 's/([a-z0-9])([A-Z])/\1-\2/g; s/([A-Z])([A-Z][a-z])/\1-\2/g' | LC_ALL=C tr '[:upper:]' '[:lower:]'; }
 
+dk_tier_path_risks() { # PATH 或 GLOB → 命中的內建危險類別，一行一個。只看名字，沒有 diff 可看時用（開工前）
+  local c; c=$(dk_tier_class "$1")
+  printf '%s %s\n' "${c:0:1}" "${1//$'\n'/ }" | dk__tier_norm | LC_ALL=C awk "$dk__tier_awk" - /dev/null | cut -f1 || true
+}
+
 # ── 專案自己的危險路徑（settings.env 的 DK_RISK_PATHS）────────────────────────
 dk_risk_path() { # REPO PATH → 0＝命中。glob 的 * 會跨 /；多 repo 可寫 <名>:<glob>，沒前綴就每個 repo 都比
   local g s name

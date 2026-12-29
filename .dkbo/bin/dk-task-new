@@ -4,7 +4,7 @@
 # dk-task-new <short> --gate1 [--over-cap "<人的原話>" | --auto]
 #   --auto（佇列任務）：低風險才由腳本放行。退出碼 0 放行／6 停下等人（記 gate1-held、建待決項）／1 既有的閘沒過
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/ownership.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/review.sh"; . "$DK_ROOT/lib/brief.sh"; . "$DK_ROOT/lib/ownership.sh"; . "$DK_ROOT/lib/tier.sh"; . "$DK_ROOT/lib/light.sh"
 # 要不要 herdr 看模式，而這裡還沒解析參數：先掃一眼。--gate1 看任務凍結的模式，開新任務看旗標與設定。
 task_of() { compgen -G "$DK_ROOT/tasks/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-$1" | tail -1 || true; }
 need_host() {
@@ -64,8 +64,14 @@ auto_glob_check() { # GLOB（已去掉 <名>: 前綴）— 判得了而且沒碰
     if dk_glob_overlap "$g" "$h"; then hold "可改範圍 $g 碰到要人看的 $h"; fi
   done
 }
+auto_risk_check() { # GLOB（可帶 <名>: 前綴）— 大任務才看：碰到 DK_RISK_PATHS 或內建危險類別就停下
+  local s hit k
+  s=$(dk_glob_split "$1")
+  if hit=$(dk_light_overlap "${s%%$'\t'*}" "${s#*$'\t'}"); then hold "可改範圍 $1 碰到 DK_RISK_PATHS 的 ${hit#*$'\t'}"; fi
+  while IFS= read -r k; do [ -z "$k" ] || hold "可改範圍 $1 看起來是危險類別「$k」"; done <<< "$(dk_tier_path_risks "${s#*$'\t'}")"
+}
 auto_check() { # BRIEF FIN_VAL NVALID LASTMUST — 六條，不成立的累積進 $holds
-  local b="$1" waves nw nm globs g h hs
+  local b="$1" waves nw nm globs g h hs big=0
   dk_settings
   [ "$DK_GATE1_AUTO" = 1 ] || hold "DK_GATE1_AUTO 沒開"
   if [ ! -d "$(dk_queue_dir "$short")" ]; then hold "不是佇列任務"
@@ -78,8 +84,14 @@ auto_check() { # BRIEF FIN_VAL NVALID LASTMUST — 六條，不成立的累積�
   waves=$(dk_brief_waves "$b")
   nw=$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[1]}' | sort -u | grep -c . || true)
   nm=$(printf '%s\n' "$waves" | awk "$DK__BRIEF_SPLIT"'NF {print c[3]}' | sort -u | grep -c . || true)
-  [ "$nw" = 1 ] || hold "波次表有 $nw 波（只放行 1 波）"
-  [ "$nm" -le 3 ] || hold "成員有 $nm 位（最多 3 位）"
+  if [ "$nw" -gt 1 ] || [ "$nm" -gt 3 ]; then   # 大任務：開始的原話說過「做到合併」才放行，而且多看一道危險路徑
+    if dk_says_merge "$(dk_queue_get "$short" words)"; then big=1
+    else
+      [ "$nw" -le 1 ] || hold "波次表有 $nw 波（開始的原話沒說「做到合併」，只放行 1 波）"
+      [ "$nm" -le 3 ] || hold "成員有 $nm 位（開始的原話沒說「做到合併」，最多 3 位）"
+    fi
+  fi
+  [ "$nw" -ge 1 ] || hold "波次表是空的"
   read -r -a hs <<< "$DK_GATE1_HOLD"
   for h in ${hs[@]+"${hs[@]}"}; do   # 判不了的保護樣式不能靜默當成「沒碰到」
     case "${h%/\*\*}" in *[*?[]*) hold "DK_GATE1_HOLD 的 $h 判不了（只認完整路徑與 目錄/**）";; esac
@@ -88,6 +100,7 @@ auto_check() { # BRIEF FIN_VAL NVALID LASTMUST — 六條，不成立的累積�
   [ -n "$globs" ] || hold "所有權表沒有可改範圍"
   while IFS= read -r g; do
     [ -n "$g" ] || continue
+    [ "$big" = 0 ] || auto_risk_check "$g"
     g=$(dk_glob_split "$g"); auto_glob_check "${g#*$'\t'}"
   done <<< "$globs"
 }

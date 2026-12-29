@@ -42,7 +42,7 @@ has() { # FILE WORD…
   f="$DK_ROOT/kinds/claude.sh"
   refute_grep -F 'trial:' "$f"
   [ "$(grep -cF 'dk-metrics --all' "$f")" -eq 3 ]
-  has "$f" 'KIND_DEFAULT_TIERS="S=sonnet/medium M=sonnet/high L=opus/medium"' \
+  has "$f" 'KIND_DEFAULT_TIERS="S=sonnet/medium M=sonnet/medium L=opus/low"' \
     'KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,max haiku:low,medium,high,xhigh,max"' \
     'KIND_BLOCK_GRACE_SEC=150'
 }
@@ -108,7 +108,7 @@ row() { grep -qxF -- "$1" <<< "$2" || { printf '缺列: %s\n實際:\n%s\n' "$1" 
   [ "$status" -eq 0 ]
   seats=$(sect 席次 <<< "$output")
   row '| 波 | 成員 | kind | 檔位 | 模型 | effort | Important | qa | 測試紅 | Minor | 結果 |' "$seats"
-  row '| 1 | backend | claude | M | opus | low | 1 | 0 | 0 | 0 | 沒通過 |' "$seats"
+  row '| 1 | backend | claude | M | sonnet | medium | 1 | 0 | 0 | 0 | 沒通過 |' "$seats"
   row '| 1 | frontend-cart | claude | M | sonnet | high | 0 | 1 | 0 | 0 | 沒通過 |' "$seats"
   refute_grep -F '| qa | claude |' <<< "$seats"
   refute_grep -F '對不上席次的返工行' <<< "$seats"
@@ -116,7 +116,7 @@ row() { grep -qxF -- "$1" <<< "$2" || { printf '缺列: %s\n實際:\n%s\n' "$1" 
   run dk-metrics --all
   [ "$status" -eq 0 ]
   rate=$(sect 首次通過率 <<< "$output")
-  row '| claude | M | opus | low | 1 | 0 | 0% | 0 | 0 | 樣本不足 |' "$rate"
+  row '| claude | M | sonnet | medium | 1 | 0 | 0% | 0 | 0 | 樣本不足 |' "$rate"
   row '| claude | M | sonnet | high | 1 | 0 | 0% | 0 | 0 | 樣本不足 |' "$rate"
   [ "$(grep -c '^| claude |' <<< "$rate")" -eq 2 ]
 }
@@ -131,12 +131,12 @@ row() { grep -qxF -- "$1" <<< "$2" || { printf '缺列: %s\n實際:\n%s\n' "$1" 
   run dk-metrics
   [ "$status" -eq 0 ]
   seats=$(sect 席次 <<< "$output")
-  row '| 1 | backend | claude | M | opus | low | 0 | 0 | 0 | 0 | 通過 |' "$seats"
+  row '| 1 | backend | claude | M | sonnet | medium | 0 | 0 | 0 | 0 | 通過 |' "$seats"
   [ "$(grep -c '| backend |' <<< "$seats")" -eq 1 ]
 
   run dk-metrics --all
   rate=$(sect 首次通過率 <<< "$output")
-  row '| claude | M | opus | low | 1 | 1 | 100% | 0 | 0 | 樣本不足 |' "$rate"
+  row '| claude | M | sonnet | medium | 1 | 1 | 100% | 0 | 0 | 樣本不足 |' "$rate"
 }
 
 @test "tierstats AC9: --handoff 原席沒通過、多一列接手，接手不進通過率" {
@@ -149,11 +149,11 @@ row() { grep -qxF -- "$1" <<< "$2" || { printf '缺列: %s\n實際:\n%s\n' "$1" 
   run dk-metrics
   [ "$status" -eq 0 ]
   seats=$(sect 席次 <<< "$output")
-  row '| 1 | backend | claude | M | opus | low | 1 | 0 | 0 | 0 | 沒通過 |' "$seats"
-  row '| 1 | backend | claude | L | opus | medium | 0 | 0 | 0 | 0 | 接手 |' "$seats"
+  row '| 1 | backend | claude | M | sonnet | medium | 1 | 0 | 0 | 0 | 沒通過 |' "$seats"
+  row '| 1 | backend | claude | L | opus | low | 0 | 0 | 0 | 0 | 接手 |' "$seats"
 
   run dk-metrics --all
   rate=$(sect 首次通過率 <<< "$output")
-  row '| claude | M | opus | low | 1 | 0 | 0% | 0 | 0 | 樣本不足 |' "$rate"
+  row '| claude | M | sonnet | medium | 1 | 0 | 0% | 0 | 0 | 樣本不足 |' "$rate"
   [ "$(grep -c '^| claude |' <<< "$rate")" -eq 1 ]
 }

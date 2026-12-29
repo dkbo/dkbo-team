@@ -15,7 +15,7 @@ line_has() { # FILE ANCHOR WORD…
   for w in "$@"; do [[ "$l" == *"$w"* ]] || { echo "$f 「$a」那一行缺 $w"; return 1; }; done
 }
 
-@test "lightroute AC12: backend、frontend 的 M 是 opus/low，其他檔與角色不動，表跟角色檔一致" {
+@test "lightroute AC12: M 是 sonnet/medium、L 是 opus/low，S 不動，表跟角色檔一致" {
   local r t want v row
   . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"
   while read -r r want; do
@@ -23,15 +23,15 @@ line_has() { # FILE ANCHOR WORD…
     row="| $r | claude | ${want// / | } |"
     grep -qF -- "$row" "$DK_ROOT/roles/README.md" || { echo "表缺 $row"; false; }
   done <<'T'
-backend haiku/medium opus/low opus/medium
-frontend haiku/medium opus/low opus/medium
-pm sonnet/medium sonnet/high opus/medium
-qa sonnet/medium sonnet/high opus/medium
-it haiku/high sonnet/medium opus/medium
-reviewer — sonnet/high opus/medium
+backend haiku/medium sonnet/medium opus/low
+frontend haiku/medium sonnet/medium opus/low
+pm sonnet/medium sonnet/medium opus/low
+qa sonnet/medium sonnet/medium opus/low
+it haiku/high sonnet/medium opus/low
+reviewer — sonnet/medium opus/low
 T
-  line_has "$DK_ROOT/skills/init/SKILL.md" '2b. ' 'backend、frontend' '`opus/low`' '`KIND_DEFAULT_TIERS`'
-  line_has "$DK_ROOT/skills/add-role/SKILL.md" '4. ' 'dev 角色' '`opus/low`' '`KIND_DEFAULT_TIERS`'
+  line_has "$DK_ROOT/skills/init/SKILL.md" '2b. ' '`sonnet/medium`' '`opus/low`' '`KIND_DEFAULT_TIERS`'
+  line_has "$DK_ROOT/skills/add-role/SKILL.md" '4. ' '`KIND_DEFAULT_TIERS`'
 }
 
 @test "lightroute AC13: 修必改、補漏續用原本那位，跟第二輪換腦袋的關係說清楚" {
