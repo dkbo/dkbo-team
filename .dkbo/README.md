@@ -40,7 +40,7 @@ dkbo 讓 Claude Code 帶一組 AI 員工做開發：你說需求，領導拆工�
 
 預期輸出的最後兩行：
 ```
-dkbo 0.23.0 installed into /path/to/project
+dkbo 0.24.0 installed into /path/to/project
 leader
 ```
 
@@ -53,7 +53,7 @@ leader
 ## 驗證
 ```bash
 .dkbo/bin/dk-whoami            # leader
-.dkbo/bin/dk-version           # dkbo 0.23.0
+.dkbo/bin/dk-version           # dkbo 0.24.0
 ls -l .claude/skills .agents/skills | grep dkbo   # 十六個 symlink
 ls -l .claude/agents/dkbo-worker.md              # 子代理模式用的定義檔（symlink）
 tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo 產品沒有 `CLAUDE.md`，只看 AGENTS.md）

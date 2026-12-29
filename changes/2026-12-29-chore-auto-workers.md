@@ -1,4 +1,0 @@
-- feat(workers): `DK_WORKERS` 與 `--workers` 多一個值 `auto`：在 herdr 裡用多窗格，不在就用子代理。任務與輕量雜務都認，選好就凍結。新安裝的預設改成 `auto`
-- feat(workers): 設定寫死 `panes` 又不在 herdr 裡時，錯誤訊息說出兩條出路（`--workers subagents`，或改成 `auto`）
-- 升級（既有專案）：`settings.env` 不會被改，照舊用原本的值；要自動選就自己把 `DK_WORKERS` 改成 `"auto"`
-- 測試：+4（05_task_new_b 3、61_light 1）

@@ -1,4 +1,0 @@
-- fix(task-close): 填時間表時 `dk-timeline` 的警告不再混進 `report.md`；失敗時照舊印出原因、不動「## 時間」。
-- fix(install): `.gitignore` 補上任務的執行期檔 `.blocked/`、`.panes`、`.panes.tmp`；舊專案重跑 `.dkbo/install.sh` 就會補。
-- fix(spawn): `--report`、`--tier`、`--kind`、`--split` 放最後忘了帶值時，講清楚缺什麼並 exit 1，不再靜默離開。
-- 測試：+4（07_spawn 1、12_task_close 2、14_install 1）
