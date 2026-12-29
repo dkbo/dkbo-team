@@ -53,6 +53,7 @@ setup_project() {
 #   .task.env、brief.md）會被記憶 commit 進版控，所以「只丟未追蹤的」擋不住：本倉每個夾具都會帶著
 #   一個進行中任務，dk-brief-check 的並跑段就會對它 WARN。INDEX 列不動：夾具的 INDEX 可能有沒有
 #   資料夾的 planning／running 列（那一列沒有資料夾，並跑檢查本來就讀不到它）。done／abandoned 的任務照帶。
+# 雜務紀錄（tasks/_chores/，留 .gitkeep）不論有沒有進版控都不帶：收尾會把它們 commit，測試卻從零筆雜務算起。
 # git 只用不刷新 index 的 plumbing 加 --no-optional-locks：每條測試的 setup 都跑這裡、同波數人並跑，
 # 會刷新 index 的 git status／git diff 會搶 .git/index.lock。不是 git 倉就只做複製、清 .sessions/ 與最後一步、不報錯。
 fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
@@ -75,6 +76,7 @@ fixture_copy_dkbo() { # SRC_REPO DEST_DKBO
       fi
     done < <("${g[@]}" diff-index -z --name-only --relative HEAD -- .dkbo/tasks 2>/dev/null)
   fi
+  if [ -d "$dest/tasks/_chores" ]; then find "$dest/tasks/_chores" -mindepth 1 -maxdepth 1 -not -name .gitkeep -exec rm -rf {} +; fi
   fixture_drop_active_tasks "$dest"
 }
 # fixture_copy_dkbo 的最後一步：DEST_DKBO/tasks/ 底下有 .task.env、且 DK_DISPLAY（`|` 換成 `／`）在

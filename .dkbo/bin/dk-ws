@@ -98,10 +98,11 @@ git_busy() { # DIR → 做到一半的事；沒有就回非零
   return 1
 }
 repo_ignored() { # 主 repo 相對路徑 — 有沒有被進版控的 .gitignore 忽略。全域 excludes 與 .git/info/exclude 只在這台機器有效，不算
+  # 認來源是不是 .gitignore，不認 .git/info/exclude 的路徑：有的環境（例如雲端 session）包過 git，印出來的路徑不同
   local out
   ro "$1" -c core.excludesFile=/dev/null check-ignore -q "$2/" 2>/dev/null || return 1
   out=$(ro "$1" -c core.excludesFile=/dev/null check-ignore -v "$2/") || return 1
-  case "$out" in *.git/info/exclude:*) return 1;; esac
+  case "${out%%:*}" in .gitignore|*/.gitignore) ;; *) return 1;; esac
 }
 git_noninteractive() { # 使用者自己設過 ssh 指令就不覆蓋
   export GIT_TERMINAL_PROMPT=0

@@ -50,6 +50,11 @@ load 48_ws
   sed -i '/^\/web\/$/d; /^\/api\/$/d' "$P/.gitignore"; git -C "$P" commit -qam i
   code 3 check shop; has 'web 沒有寫進主 repo 的 .gitignore'; has 'api 沒有寫進主 repo 的 .gitignore'
 }
+@test "M2: git 被包過、check-ignore -v 印別的 info/exclude 路徑 → 一樣不算寫進 .gitignore" {
+  mkrepo api; git clone -q --bare "$SRC/api" "$SRC/api.git"; ok init shop; echo api/ >> "$P/.git/info/exclude"
+  mkdir "$T/wrap"; printf '#!/usr/bin/env bash\nset -o pipefail\n"%s" "$@" | sed "s#^\.git/info/exclude:#/tmp/git-view.x/info/exclude:#"\n' "$(type -P git)" > "$T/wrap/git"
+  chmod +x "$T/wrap/git"; PATH="$T/wrap:$PATH" ok add shop "$SRC/api.git"; grep -qx '/api/' "$P/.gitignore"
+}
 @test "審查 M3: herdr 沒回報 cwd 的 agent → 印提醒並點名，照樣搬" {
   ok init shop; mkrepo web
   echo '{"result":{"agents":[{"name":"ghost","pane_id":"wB:p8"},{"name":"seen","cwd":"/"}]}}' > "$HERDR_STUB_RESPONSES/agent_list.json"

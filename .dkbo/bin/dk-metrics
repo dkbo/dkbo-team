@@ -461,8 +461,9 @@ all() {
       plan_scan "$d"; wave_sum; seat_scan "$d"
       t_task="—"; t_plan="—"
       if out=$(timeline "$root" "$name"); then
-        t_task=$(printf '%s\n' "$out" | awk -F' [|] ' '$1 == "| 任務" { print $4; exit }')
-        t_plan=$(printf '%s\n' "$out" | awk -F' [|] ' '$1 == "| 計畫" { print $4; exit }')
+        # 讀到底，不用 exit：提早離開會讓 printf 吃 SIGPIPE，pipefail 下整支死（rc 141）
+        t_task=$(printf '%s\n' "$out" | awk -F' [|] ' '$1 == "| 任務" && !n++ { print $4 }')
+        t_plan=$(printf '%s\n' "$out" | awk -F' [|] ' '$1 == "| 計畫" && !n++ { print $4 }')
       fi
       local am="—"; if is_auto_choice; then g_choice=$((g_choice + 1)); if auto_merged; then am="是"; g_merged=$((g_merged + 1)); else am="否"; fi; fi
       printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \

@@ -712,6 +712,11 @@ P
   local i; for i in $(seq 10 29); do printf '2026-09-01T10:02 tier 1 small lines 5 files 1: a\n2026-09-01T10:10 task-close merged abc\n' | mk "2026-09-$i-t$i"; done
   metrics --all; section 審查等級 | grep -qxF '| small | 20 | 0 | 0 |  |'
 }
+@test "dk-timeline 輸出很長時不會中途死掉（awk 提早離開 → SIGPIPE）" {
+  printf '2026-09-01T10:02 tier 1 small lines 5 files 1: a\n2026-09-01T10:10 task-close merged abc\n' | mk 2026-09-01-long
+  printf '#!/usr/bin/env bash\necho "| 任務 | a | b | 7m | — | — |"\necho "| 計畫 | a | b | 3m | — | — |"\nseq 60000\n' > "$DK_ROOT/bin/dk-timeline"
+  metrics --all; [ "$status" -eq 0 ]; grep -qF '| merged | — | 7m | 3m |' <<< "$output"
+}
 
 # ── 流程級別（lanes AC3）────────────────────────────────────────────────────────
 planned() { # 任務資料夾名 級別值（空字串＝不記 level 行） 必改數… — 每個必改數一輪；skip＝該輪全員略過
