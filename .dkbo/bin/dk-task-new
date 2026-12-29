@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree] [--workers panes|subagents]
+# dk-task-new <short> "<display>" [--from <plan>] [--no-worktree] [--workers panes|subagents|auto]
 #   --workers：員工用多窗格（herdr）或子代理（Claude Code 的 Agent 工具）。不給就照 settings.env 的 DK_WORKERS；開了就凍結
 # dk-task-new <short> --gate1 [--over-cap "<人的原話>" | --auto]
 #   --auto（佇列任務）：低風險才由腳本放行。退出碼 0 放行／6 停下等人（記 gate1-held、建待決項）／1 既有的閘沒過
@@ -19,7 +19,10 @@ need_host() {
     if [ -n "$t" ] && DK_TASK_DIR="$t" dk_subagents; then return 0; fi
   else
     if [ -z "$want" ] && [ ! -d "$(dk_queue_dir "${1:-}")" ]; then want=$(dk_settings >/dev/null 2>&1; echo "$DK_WORKERS"); fi
-    case "$want" in panes|"") ;; *) return 0;; esac   # subagents 不用；打錯的值下面會擋，不要先怪 herdr
+    case "$(dk_workers_pick "$want")" in
+      panes) dk_require_herdr_for_panes; return 0;; "") ;;
+      *) return 0;;   # subagents 不用；打錯的值下面會擋，不要先怪 herdr
+    esac
   fi
   dk_require_herdr
 }
@@ -252,10 +255,11 @@ fi
 # 的那一刻為準，不是現在。
 dk_settings
 # ── 員工模式：旗標蓋過設定，結果凍結進 .task.env ──────────────────────────────────
-case "$DK_WORKERS" in panes|subagents) ;; *) dk_die "$DK_ROOT/settings.env 的 DK_WORKERS 只能是 panes 或 subagents，得到 '$DK_WORKERS'";; esac
+case "$DK_WORKERS" in auto|panes|subagents) ;; *) dk_die "$DK_ROOT/settings.env 的 DK_WORKERS 只能是 auto、panes 或 subagents，得到 '$DK_WORKERS'";; esac
 if [ "$workers_set" = 1 ]; then
-  case "$workers" in panes|subagents) ;; *) dk_die "--workers 只能是 panes 或 subagents，得到 '$workers'";; esac
+  case "$workers" in auto|panes|subagents) ;; *) dk_die "--workers 只能是 auto、panes 或 subagents，得到 '$workers'";; esac
 else workers="$DK_WORKERS"; fi
+workers=$(dk_workers_pick "$workers")
 if [ "$workers" = subagents ] && [ -d "$(dk_queue_dir "$short")" ]; then
   [ "$workers_set" = 0 ] || dk_die "佇列任務（含 BOSS 派的）固定用多窗格，不能 --workers subagents；要用子代理就先把 $short 移出佇列"
   echo "dk-task-new: 專案預設是子代理，但佇列任務固定用多窗格，這個任務照 panes 開" >&2
