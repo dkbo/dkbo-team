@@ -1,2 +1,0 @@
-- fix(settings): 本倉的 `DK_RISK_PATHS` 補上 `.dkbo/bin/dk-chore` 與 `.dkbo/lib/light.sh`：輕量路線自己的把關程式不能再用輕量路線改，審查等級一律 heavy。
-- fix(settings): 本倉的 `DK_TEST_CMD` 加 `--jobs 4`，本機結波的測試同時跑 4 個檔。

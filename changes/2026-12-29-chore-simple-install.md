@@ -1,5 +1,0 @@
-- feat(init): `/dkbo-init` 最多問三題（測試指令、低風險題目要不要自動開工與合併、做完合到哪個分支），其餘自動偵測或用預設；新增 `dk-detect`，只看不寫，印出可直接抄進 `settings.env` 的值
-- feat(init): 安裝與更新指令改抓 master（最新正式版），不用手改版號，也不再要求在 herdr 裡
-- fix(kinds): 沒有 herdr 時偵測不到任何 AI CLI
-- 升級（新安裝的預設）：`settings.env` 範本分成「基本」與「進階」兩段；`DK_RC` 預設改成關，要手機遠端再自己開。已有的專案不變
-- 測試：+6（63_detect 6）

@@ -1,8 +1,0 @@
-- feat(workers): 派員工可二選一：多窗格（`panes`，預設，行為不變）或子代理（`subagents`，領導用 Claude Code 的 Agent 工具派員工與審查員，全程不需要 herdr）。`settings.env` 的 `DK_WORKERS` 是專案預設，`dk-task-new --workers panes|subagents` 改單一任務，開了就凍結。
-  - 只支援 Claude，要 Claude Code 2.1.292 以上；佇列、BOSS、雜務固定多窗格；沒有守望。限制見 `.dkbo/SUBAGENTS.md`。
-  - 子代理任務的交棒（`dk-leader --run`）不開 tab、不換領導；員工訊息一律經領導轉；`dk-status --json` 任務摘要多 `workers`。
-  - 子代理的 Bash 另擋只准人或領導做的指令（授權、推送、開任務、派工、結波、結案等）；資料夾沒信任時 guard 不跑。
-  - `install.sh` 沒看到 herdr 改成警告後照裝；版本太舊照舊擋。
-  - 整套流程的端到端實跑：2026-12-26 用 Claude Code 2.1.358 跑成（單波、一位 dev、沒有 qa 員工）。
-- 升級（子代理模式）：更新後重跑 `.dkbo/install.sh`，才有 `.claude/agents/dkbo-worker.md`；沒有 `DK_WORKERS` 這個鍵就是多窗格。
-- 測試：+117（01_common 4、05_task_new 8、06_msg 11、07_spawn 9、08_wave_close 6、09_watch 1、10_resume 7、12_task_close 6、13_leader 17、14_install 4、16_brief_check 2、18_wave_open 3、20_review 2、25_docs_subworker 20、28_brief_review 3、38_status 1、40_guard 11、47_session_hook 1、59_workers_e2e 1）
