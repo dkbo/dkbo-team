@@ -75,41 +75,6 @@ ended() { [ -n "$(concl "$1")" ] && gone "$(wpid "$1")"; }
 watch_ref() { "$DK_ROOT/bin/dk-ship" --watch-ref "$@"; }   # 內部入口：<分支> <sha> <間隔> <分>
 fast() { unset DK_NO_WATCH; export DK_SHIP_INTERVAL=0.2; }
 
-# --- AC5：開 PR 與監看 --------------------------------------------------------------
-# 任務 login（分支 dk/login，worktree 在 $WORKTREE_PATH）已結一波、report 寫好；PR 固定是 #7。
-prtask() {
-  export FAKE_GH_AUTH=1 FAKE_REMOTE="$BARE" DK_MSG_TRIES=1 DK_MSG_RETRY_SEC=0
-  printf '#!/bin/sh\nexit 0\n' > "$DK_ROOT/bin/dk-watch"   # dk-msg 會叫醒守望；這裡不測它，免得多一隻常駐行程
-  TD=$(fixture_task login 使用者登入)
-  printf '%s\n' '2026-01-01T00:00 wave-open 1 repo main base abc' '2026-01-01T00:00 wave-open 1 base abc members backend(M)' \
-    '2026-01-01T00:09 wave-close 1 tests ok (true) 1 agents closed' > "$TD/process.md"
-  printf '%s\n' '# 使用者登入 結案' '結果：merged' '## 完成' '- 登入 API' '## 未完成 / 遺留' '- 別貼出去的遺留' '## 驗證' '- 測試全綠' '## 重要決策' '- 別貼出去的決策' > "$TD/report.md"
-  tcommit 登入
-}
-tcommit() { echo "$1" >> "$WORKTREE_PATH/login.txt"; git -C "$WORKTREE_PATH" add login.txt; git -C "$WORKTREE_PATH" commit -q -m "$1"; H=$(git -C "$WORKTREE_PATH" rev-parse HEAD); }
-OLD=1111111111111111111111111111111111111111
-# prj N HEAD 決定(- 是 null)；REV='作者:狀態:sha' 與 THR='open|done:sha:內文' 都是一行一項、照時間序
-prj() {
-  jq -n --arg h "$2" --arg d "$3" --arg rev "${REV:-}" --arg thr "${THR:-}" '
-    def rows: split("\n") | map(select(. != "") | split(":"));
-    {data: {repository: {pullRequest: {number: 7, url: "https://github.com/acme/shop/pull/7", state: "OPEN", baseRefName: "main",
-      headRefOid: $h, reviewDecision: (if $d == "-" then null else $d end), mergeCommit: null,
-      reviews: {nodes: [$rev | rows[] | {author: {login: .[0]}, state: .[1], body: "", commit: {oid: .[2]}}]},
-      reviewThreads: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: [$thr | rows[] | {isResolved: (.[0] == "done"), path: "src/a.sh", line: 12, originalLine: 12,
-        comments: {nodes: [{author: {login: "bob"}, body: .[2], originalCommit: {oid: .[1]}, pullRequestReview: {commit: {oid: .[1]}}}]}}]}}}}}' > "$FAKE_GITHUB/pr.$1.json"
-}
-nauth() { dk-pending list | grep -c '合併 PR #7' || true; }
-told() { grep -c -- '-> leader-login \[DECISION\] PR #7' "$TD/messages.log" || true; }
-told_once() { [ "$(told)" -eq 1 ]; }
-no_pr() { refute git --git-dir="$BARE" rev-parse -q --verify refs/heads/dk/login; refute_grep '^pr create' "$FAKE_GITHUB/gh.log"; refute_grep ' ship pr' "$TD/process.md"; no_watcher; }
-prwatch() { dk-ship pr login "$WORDS" --interval 0.2 --max-min "${1:-1}"; }
-leak() { # 字樣 要指出的位置
-  run dk-ship pr login "$WORDS"; [ "$status" -eq 2 ] || { echo "$status $output"; false; }
-  [[ "$output" == *"$1"* ]] || { echo "$output"; false; }; no_pr
-}
-opened() { prtask; dk-ship pr login "$WORDS" >/dev/null; green; prj 1 "$H" "${1:--}"; }
-not_merged() { refute_grep '^pr merge' "$FAKE_GITHUB/gh.log"; refute_grep 'pr-merged' "$TD/process.md"; }
-
 # --- 多 repo（wsrepo AC9）-------------------------------------------------------------
 # 主 repo 是 main（remote 同上），子 repo 依序是 api、shared，各有自己的本機 bare repo。
 multi() {

@@ -25,7 +25,7 @@ common=(DK_WORKERS '--workers subagents' '--workers panes' 'dk-task-new' '2.1.29
 table_rows() { grep -c '^|' "$1"; }
 
 @test "subworker AC11: 兩份中文 README 有怎麼選、對照表與限制" {
-  for f in "$REPO_ROOT/README.md" "$DK_ROOT/README.md"; do
+  for f in "$REPO_ROOT/README.md" "$DK_ROOT/MANUAL.md"; do
     section "$f" "$zh_head" > s.txt
     [ -s s.txt ] || { echo "$f 沒有「$zh_head」一節"; false; }
     has s.txt "${common[@]}" '```bash' '| 多窗格 | 子代理 |' \
@@ -120,11 +120,11 @@ table_rows() { grep -c '^|' "$1"; }
   section "$DOC" '權限與 guard' > g.txt
   has g.txt 'agent_id' 'dk-pending' 'answer' 'grant' 'drop' 'dk-ship' 'dk-queue' 'dk-task-new' 'dk-task-close' \
     'dk-wave-open' 'dk-wave-close' 'dk-spawn' 'dk-review' 'dk-brief-review' 'dk-leader' 'DK_AGENT' '殘留風險' '不是安全邊界'
-  for f in "$REPO_ROOT/README.md" "$DK_ROOT/README.md"; do
+  for f in "$REPO_ROOT/README.md" "$DK_ROOT/MANUAL.md"; do
     section "$f" "$zh_head" | grep -F '沒信任' | grep -qF '只准人或領導' || { echo "$f 限制缺殘留風險"; false; }
   done
   section "$REPO_ROOT/README.en.md" "$en_head" | grep -F 'trusted' | grep -qF 'only you or the leader'
-  section "$DK_ROOT/README.md" '員工 guard' | grep -F '子代理' | grep -qF 'agent_id'
+  section "$DK_ROOT/MANUAL.md" '員工 guard' | grep -F '子代理' | grep -qF 'agent_id'
 }
 
 @test "subworker AC11 返工: 重派前先停掉舊的子代理" {

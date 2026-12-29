@@ -129,7 +129,7 @@ load 48_ws
   ln -sfn AGENTS.md "$DK_WS/blog/CLAUDE.md"; git -C "$DK_WS/blog" add CLAUDE.md; git -C "$DK_WS/blog" commit -q -m link
   sum=$(cksum "$P/CLAUDE.md"); newer; ok upgrade "$UP"
   [ "$(cksum "$P/CLAUDE.md")" = "$sum" ]; [ "$(readlink "$DK_WS/blog/CLAUDE.md")" = AGENTS.md ]
-  [ "$(claude_lines)" -eq 2 ]; has '併進 AGENTS.md'; has '.dkbo/README.md'; clean "$P"; clean "$DK_WS/blog"
+  [ "$(claude_lines)" -eq 2 ]; has '併進 AGENTS.md'; has '.dkbo/MANUAL.md'; clean "$P"; clean "$DK_WS/blog"
 }
 @test "hubagents AC6: init／add／upgrade／check 不動底下 repo 的 AGENTS.md、CLAUDE.md，沒有的不生出來" {
   local sums; ok init shop; mkrepo web; mkrepo api

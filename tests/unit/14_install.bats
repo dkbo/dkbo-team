@@ -38,10 +38,10 @@ teardown() { teardown_project; }
   refute_grep -q '^@AGENTS.md$' AGENTS.md; grep -q '^讀 .dkbo/ENTRY.md' AGENTS.md
 }
 @test "README carries the one-shot install and update commands" {
-  for needle in '.dkbo/install.sh' 'git add -A' '/dkbo-init' 'HERDR_ENV' 'herdr --version' 'dk-whoami' 'rsync' '--exclude=tasks' '--branch' 'dk-version'; do
+  for needle in '.dkbo/install.sh' 'git add -A' '/dkbo-init' 'herdr --version' 'dk-whoami' 'rsync' '--exclude=tasks' '--branch' 'dk-version'; do
     grep -qF -- "$needle" .dkbo/README.md || { echo "missing: $needle"; return 1; }
   done
-  [ -f "$REPO_ROOT/README.md" ]; grep -q '.dkbo/README.md' "$REPO_ROOT/README.md"
+  [ -f "$REPO_ROOT/README.md" ]; grep -q '.dkbo/MANUAL.md' "$REPO_ROOT/README.md"
 }
 @test "skills have agent-skills frontmatter" {
   for s in init add-role brain plan run auto boss verify; do
@@ -151,7 +151,7 @@ multi_repo() { sed -i 's/^DK_REPOS="[^"]*"/DK_REPOS="hub=."/' "${1:-.dkbo}/setti
     printf "$body" > CLAUDE.md; sum=$(cksum CLAUDE.md)
     run .dkbo/install.sh; [ "$status" -eq 0 ]; [ "$(cksum CLAUDE.md)" = "$sum" ]
     [ "$(grep -c '^install\.sh: .*CLAUDE\.md' <<< "$output")" -eq 1 ]
-    [[ "$output" == *"併進 AGENTS.md"* ]]; [[ "$output" == *".dkbo/README.md"* ]]
+    [[ "$output" == *"併進 AGENTS.md"* ]]; [[ "$output" == *".dkbo/MANUAL.md"* ]]
   done
 }
 @test "hubagents AC4: 多 repo 的 CLAUDE.md 是 symlink → 不動，印一行提醒" {

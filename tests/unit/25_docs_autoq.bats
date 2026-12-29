@@ -53,7 +53,7 @@ has() { # FILE WORD…
 }
 
 @test "autoq AC8: 三份 README 有兩個指令、兩個鍵與 /dkbo-auto" {
-  for f in "$DK_ROOT/README.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
+  for f in "$DK_ROOT/MANUAL.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
     has "$f" 'dk-pending' 'dk-queue' 'DK_GATE1_AUTO' 'DK_GATE1_HOLD' 'dkbo-auto'
   done
   for f in "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do

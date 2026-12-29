@@ -50,7 +50,7 @@ teardown() { teardown_project; }
 }
 
 @test "並跑 AC2: DK_HOTSPOTS —— 本倉 settings.env 設熱點清單，seed 是空字串加一句註解" {
-  grep -q '^DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/README.md tests/unit/25_docs_policy.bats"' "$REPO_ROOT/.dkbo/settings.env"
+  grep -q '^DK_HOTSPOTS="CHANGELOG.md README.md README.en.md .dkbo/MANUAL.md tests/unit/25_docs_policy.bats"' "$REPO_ROOT/.dkbo/settings.env"
   seed="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
   grep -q '^DK_HOTSPOTS=""' "$seed"
   line=$(grep '^DK_HOTSPOTS=' "$seed")

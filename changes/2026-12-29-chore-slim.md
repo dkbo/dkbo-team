@@ -1,0 +1,5 @@
+- refactor(ship): 移除一個任務一條 PR 的流程（`dk-ship pr`、`pr-watch`、`pr-findings`、`pr-merge`）；走 PR 一律用收件分支（`DK_PR_BASE`＋`dk-ship deliver`）
+- docs: 使用手冊拆成兩份：`.dkbo/README.md` 是快速開始，`.dkbo/MANUAL.md` 是查詢手冊
+- docs(boss): BOSS 層標成實驗、暫停擴充；功能不變
+- 升級（一任務一 PR 移除）：原本用 `dk-ship pr` 的專案，在 `settings.env` 設 `DK_PR_BASE="<收件分支>"` 改用 `dk-ship deliver`；沒設就照舊本機合併再 `dk-ship push`
+- 測試：-40（45_ship -15、45_ship_b -23、25_docs_shipci -3、25_docs 改寫 +1）

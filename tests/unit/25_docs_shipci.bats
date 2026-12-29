@@ -24,37 +24,18 @@ has() { # FILE WORD…
   [[ "$line" == *'推送'* && "$line" == *'dk-ship push'* ]] || { echo "授權段沒列推送: $line"; false; }
 }
 
-@test "shipci AC7: run 篇的結案段寫 PR 流程" {
-  f="$DK_ROOT/skills/run/SKILL.md"
-  has "$f" 'dk-ship pr' 'dk-ship pr-merge' 'dk-ship pr-watch' 'dk-ship pr-findings' '不跑 ' '合併 PR'
-  s=$(awk '/^## /{s = ($0 == "## 結案")} s' "$f")
-  for w in 'dk-ship pr-merge' '不跑 `dk-task-close`' 'pending-drop' 'BACKLOG' 'dk-pending add --auth' '開 issue'; do
-    [[ "$s" == *"$w"* ]] || { echo "結案段缺 $w"; false; }
+@test "移除一任務一 PR 之後，文件不再教它；不會推的兩種情況照寫" {
+  for f in "$DK_ROOT/MANUAL.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md" "$DK_ROOT/LEADER.md" "$DK_ROOT/skills/run/SKILL.md"; do
+    refute_grep -E 'dk-ship pr( |-|`)|pr-(watch|findings|merge)' "$f"
   done
-}
-
-@test "shipci AC7: run 篇的 pending-grant 依題目區分，走 PR 的任務不直接在本機合併" {
-  line=$(grep -F '佇列任務的自動合併被退回' "$DK_ROOT/skills/run/SKILL.md")
-  [[ "$line" == *'合併 PR'* && "$line" == *'dk-ship pr-merge'* ]] || { echo "pending-grant 沒依題目區分: $line"; false; }
-}
-
-@test "shipci AC7: LEADER.md 的授權段把合併 PR 列進去" {
-  line=$(grep -F '授權只認人親口' "$DK_ROOT/LEADER.md")
-  [[ "$line" == *'合併 PR'* && "$line" == *'dk-ship pr-merge'* ]] || { echo "授權段沒列合併 PR: $line"; false; }
-}
-
-@test "shipci AC7: 三份 README 寫 PR 子指令與不會推的兩種情況" {
-  for f in "$DK_ROOT/README.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
-    has "$f" 'dk-ship pr ' 'dk-ship pr-merge'
-  done
-  has "$DK_ROOT/README.md" 'dk-ship pr-watch' 'dk-ship pr-findings' 'ssh.github.com:443' '主機別名' '沒有任何 workflow'
+  has "$DK_ROOT/MANUAL.md" 'ssh.github.com:443' '主機別名' '沒有任何 workflow'
 }
 
 @test "shipci AC7: 三份 README 有 dk-ship、gh、限流與退出碼" {
-  for f in "$DK_ROOT/README.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
+  for f in "$DK_ROOT/MANUAL.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
     has "$f" 'dk-ship push' 'dk-ship ci' '`gh`' '`curl`' 'exit 4'
   done
-  has "$DK_ROOT/README.md" '60 次'
+  has "$DK_ROOT/MANUAL.md" '60 次'
   has "$REPO_ROOT/README.md" '60 次'
   has "$REPO_ROOT/README.en.md" '60 requests'
   refute_grep -F '60 次' "$REPO_ROOT/README.en.md"

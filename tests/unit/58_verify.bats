@@ -154,7 +154,7 @@ fake_run() { # SHORT
   done
   [ "$(wc -l < "$f")" -le 45 ]
   grep -qF '/dkbo-verify' "$DK_ROOT/ENTRY.md"; grep -qF '.dkbo/skills/verify/SKILL.md' "$DK_ROOT/ENTRY.md"
-  for r in "$DK_ROOT/README.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
+  for r in "$DK_ROOT/MANUAL.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
     grep -qF '/dkbo-verify' "$r" || { echo "$r 缺 /dkbo-verify"; false; }
   done
 }

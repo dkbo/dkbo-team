@@ -20,14 +20,14 @@ in_text() { # TEXT WORD…
 
 @test "prflow AC10: 三份 README 寫交付的設定、指令與登入" {
   local f
-  for f in "$DK_ROOT/README.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
+  for f in "$DK_ROOT/MANUAL.md" "$REPO_ROOT/README.md" "$REPO_ROOT/README.en.md"; do
     has "$f" 'DK_PR_BASE' 'dk-ship deliver' 'dk-ship sync' 'auto-deliver' 'DK_PRIVATE_WORDS' '--allow' 'gh auth login'
   done
 }
 
-@test "prflow AC10: .dkbo/README.md 一節講清楚工作分支、交付、長期同意、私有字與停下的處理" {
+@test "prflow AC10: .dkbo/MANUAL.md 一節講清楚工作分支、交付、長期同意、私有字與停下的處理" {
   local sec s
-  sec=$(awk '/^## /{s = (index($0, "## PR 交付") == 1)} s' "$DK_ROOT/README.md")
+  sec=$(awk '/^## /{s = (index($0, "## PR 交付") == 1)} s' "$DK_ROOT/MANUAL.md")
   [ -n "$sec" ] || { echo "沒有「PR 交付」一節"; false; }
   in_text "$sec" '工作分支' '長期同意' '私有字' 'settings.local.env' 'git merge --squash' '家目錄' '尚未在真的 GitHub 上實跑'
   for s in '**未登入**' '**私有字**' '**衝突**' '**CI 紅**' '**逾時**'; do
@@ -67,7 +67,7 @@ in_text() { # TEXT WORD…
 
 @test "prflow AC10: 交付停下的待決項寫法、處理方式與結案清路徑照實作寫" {
   local sec line
-  sec=$(awk '/^## /{s = (index($0, "## PR 交付") == 1)} s' "$DK_ROOT/README.md")
+  sec=$(awk '/^## /{s = (index($0, "## PR 交付") == 1)} s' "$DK_ROOT/MANUAL.md")
   in_text "$sec" '交付停下（' '<專案根>' 'dk-pending drop' '完全沒有 workflow' '拉回'
   line=$(grep -F '交付停下（' "$DK_ROOT/skills/auto/SKILL.md")
   in_text "$line" 'dk-ship deliver' '代號不算授權' 'dk-pending drop'

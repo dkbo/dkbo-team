@@ -9,7 +9,7 @@
   - `/dkbo-plan`（計畫）開任務、寫 brief、關卡①
   - `/dkbo-run`（執行）派工、跑波、審查、結案
   - `/dkbo-auto`（自動佇列）收題目、排佇列、待決清單
-  - `/dkbo-boss`（BOSS）管 `ws` 底下所有產品：看進度、跨產品派工、一次回待決
+  - `/dkbo-boss`（BOSS，實驗）管 `ws` 底下所有產品：看進度、跨產品派工、一次回待決
   - `/dkbo-verify`（實跑驗收 dkbo，花額度）在臨時專案全新安裝、用真的 AI 員工跑一個小任務
 
   使用者說「開始自動修 issue」「自動修 issue」「把 BACKLOG 修一修」這類話，就是在叫 `/dkbo-auto`：直接用它（沒有斜線指令就讀 `.dkbo/skills/auto/SKILL.md`）。

@@ -392,7 +392,7 @@ at_base() { git add tests; git commit -q -m base; W merge -q main; sed -i "s/^DK
   grep -F 'dk-known-red add' "$DK_ROOT/skills/run/SKILL.md" | grep -qF 'wave-close 測試失敗'; grep -qF 'dk-known-red report' "$DK_ROOT/skills/run/SKILL.md"
   grep -F 'dk-known-red add' "$DK_ROOT/skills/run/SKILL.md" | grep -F '不算員工返工' | grep -qF '乾淨 worktree 少了'
   grep -F 'dk-known-red add' "$DK_ROOT/SUBAGENTS.md" | grep -qF 'status: done'
-  awk '/^## /{s = ($0 == "## 已知的紅測試")} s' "$DK_ROOT/README.md" > s.txt; local w f
+  awk '/^## /{s = ($0 == "## 已知的紅測試")} s' "$DK_ROOT/MANUAL.md" > s.txt; local w f
   for w in 'dk-known-red add' 'dk-known-red list' 'dk-known-red report' 'bats' '多 repo' 'npm test' '--auto' '換了紅的原因' 'dk-chore-close' 'DK_SETUP_CMD' 'bats:focus' '--timing' 'cherry-pick'; do grep -qF -- "$w" s.txt || { echo "缺 $w"; false; }; done
   for f in README.md README.en.md; do grep -q '^| `dk-known-red add`' "$REPO_ROOT/$f"; done
   changes_text 2026-12-27-knownred 'dk-known-red' > c.txt; grep -q 'feat(known-red)' c.txt; [ ! -f "$REPO_ROOT/changes/2026-12-27-knownred.md" ] || refute_grep -vnE '^(- |  |$)' c.txt

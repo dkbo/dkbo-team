@@ -34,8 +34,8 @@ top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.
       n=$((n+1))
     done <<< "$found"
   done
-  # 0.9.1 的 docs 那條把六處 herdr 版號誤標成 dkbo 的版號。數字寫死在這裡，少一處或多一處都要有人回來看。
-  [ "$n" -eq 6 ] || { echo "expected 6 herdr version strings across the three READMEs, found $n"; false; }
+  # 0.9.1 的 docs 那條把六處 herdr 版號（手冊拆出去後這三份剩五處）誤標成 dkbo 的版號。數字寫死在這裡，少一處或多一處都要有人回來看。
+  [ "$n" -eq 5 ] || { echo "expected 5 herdr version strings across the three READMEs, found $n"; false; }
 }
 @test "dk-version tolerates a missing VERSION file" {
   rm "$DK_ROOT/VERSION"; run dk-version; [ "$status" -eq 0 ]; [ "$output" = "dkbo unknown" ]
