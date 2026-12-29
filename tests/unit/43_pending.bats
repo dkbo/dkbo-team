@@ -137,6 +137,18 @@ pending-answer 2C: 乙 → 小" ]
   wait_grep 'leader-login \[DECISION\] 待決 3 已授權，見 process.md' "$d/messages.log"
 }
 
+@test "grant 不收開工時就說過的話：需求原文、佇列的開始原話；看過之後新說的才收" {
+  three; local q="$DK_ROOT/.sessions/queue/login"; mkdir -p "$q"
+  echo "開始，照 /dkbo-auto 一路做到合併，中間不用問我。" > "$q/words"
+  printf '人的原話：照需求做到底，不用等我。\n\n一、登入\n' > "$d/request.md"
+  local bad; for bad in "一路做到合併，中間不用問我" "開始， 照 /dkbo-auto 一路做到合併，中間不用問我。" "照需求做到底，不用等我"; do
+    run dk-pending grant 3 "$bad"; [ "$status" -eq 2 ] || { echo "收了: $bad"; false; }
+    [[ "$output" == *"開工時就說過"* ]]
+  done
+  [ -z "$(proc_lines)" ]
+  run dk-pending grant 3 "同意用兩波開工"; [ "$status" -eq 0 ]
+}
+
 @test "AC2: drop 兩類都能用，原因不得為空" {
   three
   run dk-pending drop 1 ""; [ "$status" -eq 2 ]

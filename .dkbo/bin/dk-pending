@@ -175,6 +175,17 @@ check_open() { # N — 呼叫端持鎖
   kind="$st"
 }
 
+# 開工前的話（需求原文、佇列的「開始」）說的時候這個待決項還不存在。領導最容易做的錯事就是把其中一段
+# 抄來放行自己（2026-12-29 評測實際發生過），所以只要是那些檔裡的一段就不收；比對前去掉空白。
+said_before() { # 資料夾名 原話
+  local f have short="${1#????-??-??-}" want="${2//[[:space:]]/}"
+  for f in "$DK_ROOT/tasks/$1/request.md" "$DK_ROOT/.sessions/queue/$short/request.md" "$DK_ROOT/.sessions/queue/$short/words"; do
+    [ -f "$f" ] || continue
+    have=$(< "$f"); have="${have//[[:space:]]/}"
+    case "$have" in *"$want"*) return 0;; esac
+  done
+  return 1
+}
 cmd_grant() {
   local n text len bare kind
   person_only grant
@@ -189,6 +200,8 @@ cmd_grant() {
   take_lock
   check_open "$n"
   [ "$kind" = auth ] || bad "$n 不是授權項，用 dk-pending answer"
+  said_before "$(item "$n" .task)" "$text" \
+    && bad "這句是開工時就說過的，早於這個待決項，不能拿來當授權。把停下的原因給人看，拿到人看過之後說的一句再來"
   record grant "$n" "" "$text"
   finish 已授權
 }

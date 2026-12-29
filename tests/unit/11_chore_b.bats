@@ -547,3 +547,9 @@ X
   printf '#!/usr/bin/env bash\ncase "$*" in *--numstat*) exit 128;; esac\nexec %s "$@"\n' "$(command -v git)" > "$PROJECT/.bin/git"; chmod +x "$PROJECT/.bin/git"
   PATH="$PROJECT/.bin:$PATH" run dk-chore-close chore-frontend-1; [ "$status" -eq 1 ]; [[ "$output" == *"判不出來"* ]]; assert_untouched
 }
+
+@test "同一台 herdr 上別的專案占用的編號會跳過（含審查員名）；別的名字不影響" {
+  echo '{"result":{"agents":[{"name":"chore-backend-1"},{"name":"chore-it-2-rv"},{"name":"leader-x-3"},{"agent":"claude"}]}}' > "$HERDR_STUB_RESPONSES/agent_list.json"
+  run dk-chore it "hello"; [ "$status" -eq 0 ]
+  [ -e "$DK_ROOT/.sessions/chores/chore-it-3" ]
+}
