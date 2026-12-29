@@ -20,7 +20,7 @@
 ## 需求
 - 只支援 Claude：角色的 kind 要是 `claude`。
 - 在 Claude Code 裡跑（`CLAUDECODE` 是 1），版本 2.1.292 以上（Agent 工具要到這版才有 `effort`）。
-- 有 `.claude/agents/dkbo-worker.md`：跑 `.dkbo/install.sh` 產生。它是 symlink，已列進 `.gitignore`，新 clone 要重跑一次。
+- 有 `.claude/agents/dkbo-worker.md`：跑 `.dkbo/install.sh` 產生。它是 symlink，跟 skills 的連結一起提交，別的 clone 與雲端才有（舊版裝的專案會列在 `.gitignore`，要拿掉那一行）。
 - 資料夾要先信任。guard 掛在定義檔的 hook 上，沒信任時 hook 靜靜不跑。
 - 前三項有缺，`dk-task-new` 就 exit 1 並說怎麼補。資料夾信任它不查。
 - herdr 不用裝。`install.sh` 沒看到 herdr 只警告（多窗格、BOSS、一般雜務用不了）。
@@ -143,7 +143,7 @@ dev 的最後一句結果也會帶這個提醒。
 - 擋下的指令記進任務的 `guard.log`，帶員工名；查不到名字記 `agent_id`。
 - 多窗格員工擋的那些（推送、`reset --hard` 等）子代理一樣擋。
 - 子代理另外擋只准人或領導做的事。看 hook 輸入有沒有 `agent_id`，帶不帶環境變數都擋：
-  - 全擋：`dk-ship`、`dk-queue`、`dk-task-new`、`dk-task-close`、`dk-wave-open`、`dk-wave-close`、`dk-known-red`、`dk-spawn`、`dk-leader`、`dk-review`、`dk-brief-review`、`dk-verify`、`dk-chore`、`dk-chore-close`、`dk-chore-tidy`。
+  - 全擋：`dk-ship`、`dk-cloud`、`dk-queue`、`dk-task-new`、`dk-task-close`、`dk-wave-open`、`dk-wave-close`、`dk-known-red`、`dk-spawn`、`dk-leader`、`dk-review`、`dk-brief-review`、`dk-verify`、`dk-chore`、`dk-chore-close`、`dk-chore-tidy`。
   - `dk-pending` 擋 `answer`／`grant`／`drop`；`dk-kind up`／`down`、`dk-title set`／`auto` 擋，查詢照常。
   - `dk-boss` 只准 `status`、`pending`；`dk-ws` 只准不帶參數、`list`、`check`。
   - `dk-msg` 沒在同一條指令給 `DK_AGENT` 也擋。

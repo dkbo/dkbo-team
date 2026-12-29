@@ -275,7 +275,7 @@ subagent_ready() { # 缺的一次全部列出來，不要讓人補一項再撞�
   elif ! dk_ver_ge "$v" "$DK_CLAUDE_MIN"; then miss="$miss
   - Claude Code $v 太舊，要 $DK_CLAUDE_MIN 以上：跑 claude update，再重開 session"; fi
   [ -f "$DK_PROJECT_ROOT/.claude/agents/dkbo-worker.md" ] || miss="$miss
-  - 沒有員工定義檔 .claude/agents/dkbo-worker.md：在專案根跑 .dkbo/install.sh（它不進版控，新 clone 要重跑一次）"
+  - 沒有員工定義檔 .claude/agents/dkbo-worker.md：在專案根跑 .dkbo/install.sh（跑完提交它，別的 clone 與雲端才有）"
   [ -z "$miss" ] || dk_die "子代理模式還不能用：$miss
 要改用多窗格就加 --workers panes（需要 herdr）"
 }

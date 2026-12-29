@@ -172,9 +172,9 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 `DK_RC="1"` 時，執行領導的 claude 會開 Remote Control，手機上看得到 `<產品>・<任務>`（需要 claude.ai 登入）。**開著的期間對話內容會存在 Anthropic 伺服器**；單一產品設 `DK_RC="0"` 就關掉，整台機器用 Claude Code 的 `disableRemoteControl`。既有專案升級後沒有這個鍵就是不開。每台機器第一次要先手動打一次 `/rc` 按過確認，否則 lead 啟動會卡在對話框。細節見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「取名與遠端控制」。
 
-## Claude 雲端總管
+## 在雲端做（選用）
 
-選用功能，目前只支援 Claude Code 雲端 session：一個雲端 session 當總管，把任務分給其他雲端 session。本地 herdr 用法不受影響。說明見 [.dkbo/CLOUD.md](.dkbo/CLOUD.md)。
+關掉電腦也能繼續：`.dkbo/bin/dk-cloud "<需求>"` 送一件事到 Claude Code 雲端；用 Claude Projects 一個地方管很多件事；用排程任務每晚或有新 issue 就自動做。本機用法不受影響。說明見 [.dkbo/CLOUD.md](.dkbo/CLOUD.md)。
 
 ## 指令一覽
 
@@ -200,6 +200,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | `dk-chore` / `dk-chore-close` | 派與收一件雜務；`--code` 的先測試綠了才合併，`--skip-tests "<原因>"` 可略過；碰到危險類別不合併，你明講放行才用 `--allow-risk`；多 repo 專案用 `--repo <名>` 指定 repo；`--light` 是輕量路線（多一位審查），接著用 `--review`、`--fix` |
 | `dk-queue` | 自動佇列：`add` 排入需求檔、`start "<人的原話>"` 起背景執行器（零 token），依序開任務、合併了才開下一項，退回或失敗就停；`remove`、`resume`、`stop` |
 | `dk-pending` | 待決清單：要人決定的事集中編號；`answer "1A 3B"` 回選擇題，授權只收人的一句原話（`grant`），`drop` 不同意或撤回 |
+| `dk-cloud "<需求>"` | 把一件事送到 Claude Code 雲端做，預設做到開好 PR；`--auto "<人的原話>"` 才會在 CI 全綠後合併；`--dry-run` 只看不送（見 「在雲端做」） |
 | `dk-ship` | 合併之後：`push "<人的原話>"` 推主分支並在背景等 CI（多 repo 專案一次推整個產品，`ci`、`fix-request` 用 `<名>:<sha>`）；`ci [<sha>] [--watch]` 查 CI（退出碼 0 綠、3 紅、4 不知道）；`fix-request [<sha>]` 產 CI 修復的需求檔；不帶參數看最近的推送與交付。設了 `DK_PR_BASE` 的專案：`push` 改用 `dk-ship deliver ["<人的原話>"] [--allow <短 sha>]`，另有 `dk-ship sync`、`auto-deliver [on "<人的原話>"｜off]` |
 | `dk-ws` | 產品資料夾 `~/ws/<產品>/<repo>`：`init` 建產品、`add <產品> <來源>` 放 repo、不帶參數列出全部、`check` 查問題、`upgrade "<人的原話>"` 更新 dkbo、`remote <產品> "<人的原話>"` 建私有紀錄倉（要 `gh`） |
 | `dk-boss` | BOSS 層：`start`／`stop`／`resume`、`status`、`pending`、`answer`、`grant`、`drop`、`order`＋`add`＋`go`、`next`、`remove`、`enroll`／`unenroll`、`run`、`upgrade`（見「BOSS 層」） |
@@ -256,6 +257,6 @@ shellcheck 與單元測試由 [`.github/workflows/ci.yml`](.github/workflows/ci.
 
 - [.dkbo/MANUAL.md](.dkbo/MANUAL.md)：安裝、驗證、日常使用、更新、疑難排解
 - [.dkbo/SUBAGENTS.md](.dkbo/SUBAGENTS.md)：子代理模式
-- [.dkbo/CLOUD.md](.dkbo/CLOUD.md)：Claude 雲端總管（選用）
+- [.dkbo/CLOUD.md](.dkbo/CLOUD.md)：在雲端用 dkbo（選用）
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) 與 [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills)、[.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md)：領導與員工實際照著做的規範
 - 設計文件不進版控（`docs/` 已 gitignore）：定案的結論寫進 `.dkbo/decisions.md`，待實作的寫成任務的 `plan.md`。

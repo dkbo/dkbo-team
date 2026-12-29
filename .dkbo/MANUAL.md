@@ -128,7 +128,7 @@
   - **CI 紅**：`dk-ship ci <sha>` 看紅在哪，開修復任務；修好結案後的交付會更新同一個 PR。
   - **逾時**（以及要求修改、未解決留言、不能合併、查不到）：到 PR 上看原因、處理掉，再重跑 `deliver`。PR 在 GitHub 上已合併的，重跑只補拉回。
 - 不做的事：不 force push、不繞過 hook、不推收件分支與 `master`、不刪遠端分支、不 squash 或 rebase。員工 pane 不能拉回（`sync`）、推送、交付或給長期同意。
-- 用不了的情況：多 repo 專案（請把 `DK_PR_BASE` 清空）；`DK_GH` 是 `api`／`off` 或 `DK_PUSH_MAIN="0"` 的主機不能 `deliver`（`sync` 照用）。
+- 用不了的情況：多 repo 專案（請把 `DK_PR_BASE` 清空）；`DK_GH` 是 `off` 或 `DK_PUSH_MAIN="0"` 的主機不能 `deliver`（`sync` 照用）。
 
 ## 疑難排解
 | 症狀 | 原因 / 處理 |
@@ -224,13 +224,13 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 
 - 能設的鍵：`DK_RC`、`DK_LAYOUT`、`DK_TAB1_SLOTS`、`DK_LEADER_KIND`、`DK_REVIEW_KINDS`、`DK_REVIEW_TIMEOUT_MIN`、`DK_WAVE_TIMEOUT_MIN`、`DK_CTX_WARN`、`DK_TEST_CMD`、`DK_SETUP_CMD`（含 `_<名>`），兩個描述這台 GitHub 能力的鍵，以及 `DK_PRIVATE_WORDS`。
 - 不能設的：審查人數與檔位、員工 guard、關卡①、`DK_REPOS` 等其餘的鍵。那是專案的規矩，寫了會被略過並警告一次。
-- `DK_GH`：`"auto"`（預設）照 `gh auth status` 判斷；`"api"` 是這台只有 `gh api` 能用（例如經過代理的雲端主機，`gh auth status` 會誤報沒登入），查 CI 照用、`deliver` 直接拒絕；`"off"` 完全不用 `gh`，查 CI 改走 `curl`。
+- `DK_GH`：`"auto"`（預設）照 `gh auth status` 判斷；`"api"` 是這台只有 `gh api` 能用（例如經過代理的雲端主機，`gh auth status` 會誤報沒登入），查 CI 與 `deliver` 都改走 REST（分不出留言解決了沒，有行內留言就停下來等人）；Claude Code 雲端沒寫時預設就是它；`"off"` 完全不用 `gh`，查 CI 改走 `curl`。
 - `DK_PUSH_MAIN="0"`：這台不能動遠端主分支，`dk-ship push` 與 `dk-ship deliver` 一開始就 exit 2。
 - `DK_PRIVATE_WORDS`：交付前要擋下的私有字，只能寫在這個檔（見「PR 交付」）。
 - 換掉測試指令：綠燈只代表這台跑的那幾條。結波時 process 記 `tests-local:`，那個任務的 `dk-task-close --auto` 一律退回等人，之後刪掉本機檔也一樣。程式雜務（`dk-chore-close`）測完就合併，所以只認專案那份測試指令。
 - 檔案只當資料讀：一行一條 `KEY="值"`，不執行、不展開 `$`，值不得含雙引號。`dk-ws` 不會把它帶到別的產品。
 
-Claude 雲端總管（選用）的做法與環境設定見 [CLOUD.md](CLOUD.md)。
+在 Claude Code 雲端用 dkbo（送一件事、Projects、自動觸發）見 [CLOUD.md](CLOUD.md)。
 
 ## 清對話自動恢復
 只對 `dk-leader` 起的 claude 領導有效（規劃與執行都算；BOSS 也掛同一份，行為見「BOSS 層」）：`dk-leader` 起它時帶 `--settings <DK_ROOT>/hooks/claude-leader.settings.json`，裡面把 `hooks/dk-session` 掛在 `SessionStart` 與 `Stop`，不改你的 `.claude/settings.json` 與使用者層設定。你自己開的 session、codex、agy 領導沒有這個機制：清掉之後重新叫原本的 skill，想看進度跑 `dk-resume`。升級前就在跑的領導要重新起過才有。

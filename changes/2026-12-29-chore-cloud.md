@@ -1,0 +1,7 @@
+- feat(cloud): 新增 `dk-cloud "<需求>"`，把一件事送到 Claude Code 雲端；預設做到開好 PR，`--auto "<人的原話>"` 才會在 CI 全綠後合併
+- feat(ship): `dk-ship deliver` 在只有 `gh api` 能用的主機（Claude Code 雲端）也能開 PR、合併；雲端沒寫 `DK_GH` 時自動用 `api`
+- feat(install): `.claude/agents/dkbo-worker.md` 改成跟 skills 一樣提交進版控，雲端不用再寫 setup script
+- docs(cloud): `CLOUD.md` 改寫：總管改用 Claude Projects，加上每晚與 issue 標籤自動觸發的設定與提示
+- fix(auto): 收 GitHub issue 改用 `gh api`，雲端也能用
+- 升級（雲端）：`.gitignore` 有 `.claude/agents/dkbo-worker.md` 的專案要在雲端用的話，拿掉那一行並提交該檔；只在本機用不用改
+- 測試：+5（64_cloud 5、56_deliver 4、25_docs_cloudchief -4）

@@ -173,9 +173,9 @@ The task tab shows `<product>・<task>・<status>` and follows the task as it pr
 
 With `DK_RC="1"` the execution leader's claude starts Remote Control, so `<product>・<task>` shows up on your phone (requires a claude.ai login). **While it is on, the conversation is stored on Anthropic's servers.** Set `DK_RC="0"` to turn it off for one product, or use Claude Code's `disableRemoteControl` setting for the whole machine. An existing project without the key stays off after upgrading. The first time on each machine, run `/rc` by hand and accept the confirmation, otherwise the leader hangs on that dialog at start. Details are in the 「取名與遠端控制」 section of [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
 
-## Claude cloud coordinator
+## Running in the cloud (optional)
 
-Optional, Claude Code cloud sessions only for now: one cloud session coordinates and hands tasks to other cloud sessions. Local herdr use is unaffected. See [.dkbo/CLOUD.md](.dkbo/CLOUD.md) (in Chinese).
+Work continues with your computer off: `.dkbo/bin/dk-cloud "<request>"` sends one job to a Claude Code cloud session, Claude Projects manages many from one place, and scheduled tasks run every night or when an issue is labelled. Local use is unaffected. See [.dkbo/CLOUD.md](.dkbo/CLOUD.md) (in Chinese).
 
 ## Commands
 
@@ -201,6 +201,7 @@ All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls
 | `dk-chore` / `dk-chore-close` | Dispatch and finish a chore; a `--code` one merges only after tests pass, `--skip-tests "<reason>"` skips them; one that touches a risk category is not merged unless you say so (`--allow-risk`); in a multi-repo project pick the repo with `--repo <name>`; `--light` is the light route (adds one reviewer), followed by `--review` and `--fix` |
 | `dk-queue` | Auto queue: `add` a request file, `start "<your own words>"` launches a background runner (zero tokens) that opens tasks one at a time, starts the next only after the previous one merged, and stops on a declined or failed one; outside herdr there is no runner and the current conversation asks `next` for each item; `remove`, `resume`, `stop` |
 | `dk-pending` | Pending decisions: everything that needs a human, in one numbered list; `answer "1A 3B"` for choices, authorization only takes your own sentence (`grant`), `drop` to refuse or withdraw |
+| `dk-cloud "<request>"` | Send one job to a Claude Code cloud session; by default it stops at an open PR, `--auto "<your own words>"` lets it merge once CI is green, `--dry-run` only prints what would be sent (see "Running in the cloud") |
 | `dk-ship` | After the merge: `push "<your own words>"` pushes the main branch and waits for CI in the background (a multi-repo project is pushed as a whole; `ci` and `fix-request` take `<name>:<sha>`); `ci [<sha>] [--watch]` queries CI (exit 0 green, 3 red, 4 unknown); `fix-request [<sha>]` writes a request file for a CI fix; with no argument it shows recent pushes and deliveries. With `DK_PR_BASE` set, `push` is replaced by `dk-ship deliver ["<your own words>"] [--allow <short sha>]`, plus `dk-ship sync` and `auto-deliver [on "<your own words>"｜off]` |
 | `dk-ws` | Product folders `~/ws/<product>/<repo>`: `init` creates a product, `add <product> <source>` puts a repo in it, no argument lists them all, `check` reports problems, `upgrade "<your words>"` updates dkbo, `remote <product> "<your words>"` creates a private record repo (needs `gh`) |
 | `dk-boss` | BOSS layer: `start` / `stop` / `resume`, `status`, `pending`, `answer`, `grant`, `drop`, `order` + `add` + `go`, `next`, `remove`, `enroll` / `unenroll`, `run`, `upgrade` (see "BOSS layer") |
@@ -257,6 +258,6 @@ CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). shellcheck runs on
 
 - [.dkbo/MANUAL.md](.dkbo/MANUAL.md): install, verify, daily use, upgrade, troubleshooting (Traditional Chinese)
 - [.dkbo/SUBAGENTS.md](.dkbo/SUBAGENTS.md): subagent mode (Chinese)
-- [.dkbo/CLOUD.md](.dkbo/CLOUD.md): the optional Claude cloud coordinator (Chinese)
+- [.dkbo/CLOUD.md](.dkbo/CLOUD.md): using dkbo in the cloud, optional (Chinese)
 - [.dkbo/LEADER.md](.dkbo/LEADER.md) and [.dkbo/skills/{brain,plan,run,auto,boss}/SKILL.md](.dkbo/skills), [.dkbo/PROTOCOL.md](.dkbo/PROTOCOL.md): the rules the leader and workers actually follow
 - Design documents are not version-controlled (`docs/` is gitignored): settled conclusions go into `.dkbo/decisions.md`, and work still to be done becomes a task's `plan.md`.
