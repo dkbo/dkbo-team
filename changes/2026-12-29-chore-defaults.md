@@ -1,0 +1,3 @@
+- feat(kinds): 照 18 次評測換 claude 的預設檔位：一般（M）`sonnet/medium`，難的與領導（L）`opus/low`；S 檔不動。用 `dk-ws upgrade` 更新時，自己改過的角色檔不會被蓋掉，要手動換
+- feat(queue): 開始時說過「做到合併」的題目，多波或超過 3 位成員的計畫審過就自動開工；碰到 `DK_GATE1_HOLD`、`DK_RISK_PATHS` 或危險類別的路徑照樣停下
+- 測試：+5（44_queue 5）

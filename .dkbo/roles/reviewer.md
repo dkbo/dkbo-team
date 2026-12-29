@@ -2,8 +2,8 @@
 name: reviewer
 kind: claude
 tiers:
-  M: sonnet/high
-  L: opus/medium
+  M: sonnet/medium
+  L: opus/low
 worktree: true
 group: review
 mcp: []

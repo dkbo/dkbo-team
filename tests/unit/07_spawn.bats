@@ -10,7 +10,7 @@ teardown() { teardown_project; }
   [[ "$split" == *"--env DK_TASK_DIR=$d"* ]]; [[ "$split" == *"--env DK_ROLE=frontend"* ]]
   [[ "$split" == *"--env DK_AGENT=login-frontend-cart"* ]]; [[ "$split" == *"--env DK_LEADER=leader-login"* ]]
   [[ "$split" == *"--env DK_ISOLATED=0"* ]]
-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
+  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort low --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
   p=$(grep '^agent prompt login-frontend-cart' "$HERDR_STUB_LOG")
   [[ "$p" == *"$DK_ROOT/roles/frontend.md"* ]]; [[ "$p" == *"$d/brief.md"* ]]; [[ "$p" == *"$d/state/frontend-cart.report.md"* ]]
   [[ "$p" == *"$d/state/frontend-cart.md"* ]]; [[ "$p" == *"禁止使用 subagent"* ]]; [[ "$p" == *"--wait --until working --timeout 15000" ]]
@@ -332,9 +332,9 @@ hold_panes_lock() {
 }
 
 @test "--model 只換模型、effort 照檔位，並記進 process.md" {
-  run dk-spawn frontend cart --tier M --model sonnet; [ "$status" -eq 0 ]
-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model sonnet --effort low ' "$HERDR_STUB_LOG"
-  grep -q 'spawn login-frontend-cart (claude M) override-model sonnet' "$d/process.md"
+  run dk-spawn frontend cart --tier M --model opus; [ "$status" -eq 0 ]
+  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort medium ' "$HERDR_STUB_LOG"
+  grep -q 'spawn login-frontend-cart (claude M) override-model opus' "$d/process.md"
 }
 
 @test "--model 遇到該 kind 沒有的模型就死，不碰 herdr；不帶值也死" {
@@ -412,19 +412,19 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 @test "tierstats AC1: 預設檔位記 model 行，緊接在 spawn 行之後；stdout 不變、沒開波寫 -" {
   run dk-spawn backend; [ "$status" -eq 0 ]
   [ "$output" = "login-backend wC:p2" ]
-  [ "$(model_lines)" = "model - login-backend dev claude M opus/low" ]
-  [ "$(grep -A1 ' spawn login-backend (claude M)$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-backend dev claude M opus/low" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/medium" ]
+  [ "$(grep -A1 ' spawn login-backend (claude M)$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-backend dev claude M sonnet/medium" ]
 }
 
 @test "tierstats AC1: 開著波時記波號" {
   fixture_brief "$d"; dk-wave-open 1 >/dev/null
   dk-spawn backend >/dev/null
-  [ "$(model_lines)" = "model 1 login-backend dev claude M opus/low" ]
+  [ "$(model_lines)" = "model 1 login-backend dev claude M sonnet/medium" ]
 }
 
 @test "tierstats AC1: reviewer 與 qa 也記，group 取角色檔" {
   dk-spawn reviewer p1 --tier L >/dev/null
-  [ "$(model_lines)" = "model - login-reviewer-p1 review claude L opus/medium" ]
+  [ "$(model_lines)" = "model - login-reviewer-p1 review claude L opus/low" ]
 }
 
 @test "tierstats AC1: --kind 換 kind 記該 kind 的預設檔位" {
@@ -433,13 +433,13 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 }
 
 @test "tierstats AC1: --model 單獨覆寫記實際值" {
-  dk-spawn backend --model sonnet >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/low" ]
+  dk-spawn backend --model opus >/dev/null
+  [ "$(model_lines)" = "model - login-backend dev claude M opus/medium" ]
 }
 
 @test "tierstats AC1: --effort 單獨覆寫記實際值" {
   dk-spawn backend --effort high >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M opus/high" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/high" ]
 }
 
 @test "tierstats AC1: --model 與 --effort 同時覆寫" {
@@ -449,7 +449,7 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 
 @test "tierstats AC1: --resume 行尾加 resume" {
   dk-spawn backend --resume >/dev/null
-  [ "$(model_lines)" = "model - login-backend dev claude M opus/low resume" ]
+  [ "$(model_lines)" = "model - login-backend dev claude M sonnet/medium resume" ]
 }
 
 @test "tierstats AC1: --handoff 行尾只加 handoff，不再加 resume" {
@@ -467,7 +467,7 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 @test "tierstats AC1: prompt-failed 照記，順序是 spawn 在前" {
   HERDR_STUB_FAIL="agent prompt" run dk-spawn qa
   [ "$status" -eq 1 ]
-  [ "$(grep -A1 ' spawn login-qa (claude M) prompt-failed$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-qa review claude M sonnet/high" ]
+  [ "$(grep -A1 ' spawn login-qa (claude M) prompt-failed$' "$d/process.md" | sed -n '2s/^[^ ]* //p')" = "model - login-qa review claude M sonnet/medium" ]
 }
 
 # ── tierstats AC7：兩種新行不影響其他讀 process.md 的比對 ────────────────────
@@ -535,10 +535,10 @@ sub_wave() { sub_mode; fixture_brief "$d"; sed -i 's/^DK_WAVE=.*/DK_WAVE="1"/' "
   [ "$out" = "login-backend subagent" ]
   grep -Eq '^login-backend subagent [0-9]{10} dev 0 0$' "$d/.panes"
   grep -Eq '^[^ ]+ spawn login-backend \(claude L\)$' "$d/process.md"
-  grep -Eq '^[^ ]+ model 1 login-backend dev claude L opus/medium$' "$d/process.md"
+  grep -Eq '^[^ ]+ model 1 login-backend dev claude L opus/low$' "$d/process.md"
   [ "$(cat "$d/.blocked/login-backend.spawn")" = "$(cksum < "$d/state/backend.md")" ]; [ ! -e "$d/.blocked/wave-1.devdone" ]
   f="$d/briefs/backend.dispatch.md"; [ -s "$f" ]
-  for s in 'subagent_type: dkbo-worker' 'description: login-backend' 'model: opus' 'effort: medium' 'run_in_background: true' \
+  for s in 'subagent_type: dkbo-worker' 'description: login-backend' 'model: opus' 'effort: low' 'run_in_background: true' \
            "prompt: 讀 $f 並照做" 'dk-process "agent-id login-backend <'; do
     grep -qF -- "$s" <<< "$stderr" || { echo "缺：$s"; echo "$stderr"; false; }
   done
@@ -552,7 +552,7 @@ sub_wave() { sub_mode; fixture_brief "$d"; sed -i 's/^DK_WAVE=.*/DK_WAVE="1"/' "
   grep -q "DK_ISOLATED='1'" "$d/briefs/qa.dispatch.md"; grep -q "$d/state/qa.r2.report.md" "$d/briefs/qa.dispatch.md"
   run dk-spawn qa; [ "$status" -eq 1 ]; [[ "$output" == *"--resume"* ]]   # 已在名單上：不會多出第二列
   run dk-spawn qa --resume; [ "$status" -eq 0 ]; [ "$(grep -c '^login-qa ' "$d/.panes")" -eq 1 ]
-  grep -q '從 state 檔續作' "$d/briefs/qa.dispatch.md"; grep -q ' model 1 login-qa review claude M sonnet/high resume$' "$d/process.md"
+  grep -q '從 state 檔續作' "$d/briefs/qa.dispatch.md"; grep -q ' model 1 login-qa review claude M sonnet/medium resume$' "$d/process.md"
   run dk-spawn qa --handoff "修兩次沒好"; [ "$status" -eq 0 ]; [ "$(grep -c '^login-qa ' "$d/.panes")" -eq 1 ]
   grep -q '換人原因：修兩次沒好' "$d/briefs/qa.dispatch.md"; grep -q ' ruling: 換 claude/M 接手 login-qa 的修復 — 修兩次沒好' "$d/process.md"
 }

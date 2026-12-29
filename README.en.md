@@ -157,7 +157,7 @@ With `BOSS_RC="1"` (default, set in `~/ws/.boss/boss.env`) the BOSS starts Remot
 
 ## Auto queue
 
-Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Details (in Chinese): [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
+Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Say 「做到合併」 (take it all the way to merge) when you start, and large multi-wave tasks also begin on their own once the plan passes review; risky paths still stop. Details (in Chinese): [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
 
 ## Push and CI
 

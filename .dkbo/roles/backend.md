@@ -3,8 +3,8 @@ name: backend
 kind: claude
 tiers:
   S: haiku/medium
-  M: opus/low
-  L: opus/medium
+  M: sonnet/medium
+  L: opus/low
 worktree: true
 group: dev
 mcp: []
