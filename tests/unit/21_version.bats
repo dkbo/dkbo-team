@@ -20,8 +20,8 @@ top_release() { grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$REPO_ROOT/CHANGELOG.
       n=$((n+1))
     done <<< "$found"
   done
-  # 版本行、安裝 pin ×2、更新 pin、install.sh 與 dk-version 的範例輸出。加減一處請一起改這個數字。
-  [ "$n" -eq 8 ] || { echo "expected 8 version strings across the three READMEs, found $n"; false; }
+  # 版本行 ×2、install.sh 與 dk-version 的範例輸出（安裝與更新指令抓 master＝最新正式版，不寫版號）。加減一處請一起改這個數字。
+  [ "$n" -eq 4 ] || { echo "expected 4 version strings across the three READMEs, found $n"; false; }
 }
 @test "READMEs 引用的 herdr 版號都等於 lib/common.sh 的 DK_HERDR_MIN" {
   min=$(sed -n 's/^DK_HERDR_MIN="\([0-9.]*\)".*/\1/p' "$REPO_ROOT/.dkbo/lib/common.sh"); n=0

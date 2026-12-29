@@ -47,21 +47,20 @@
 
 ## 快速開始
 
-前置：herdr ≥ 0.9.0 且在它的 pane 內（`echo $HERDR_ENV` 印 `1`；版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）、git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。只用子代理模式可以不裝 herdr，下面那段的第一行也拿掉（見「派工方式」）。
+前置：git ≥ 2.17、jq ≥ 1.5、bash 3.2+（macOS 內建的版本就夠；`flock` 是軟依賴，缺了退化成無鎖寫入）、三種 AI CLI 至少一種（`claude` / `codex` / `agy`）。領導這一側用哪個由 `DK_LEADER_KIND` 決定（預設 `claude`），其餘當員工與第二三意見。目標專案要是乾淨的 git repo。想要一位員工一個視窗，再裝 herdr ≥ 0.9.0 並在它的 pane 裡開 Claude Code（版本由每支 dk-* 與 `install.sh` 實際驗，低於就拒跑，高於已驗證的 0.9.x 會提醒你跑一次整合測試）；沒有就用子代理，不用另外設定（見「派工方式」）。
 
-把下面整段貼給在 herdr 內、目標專案根目錄開啟的 Claude Code：
+把下面整段貼給在目標專案根目錄開啟的 Claude Code，會裝最新的正式版：
 
 ```bash
-test "$HERDR_ENV" = 1 || { echo "不在 herdr 內"; exit 1; }
 git status --porcelain | grep -q . && { echo "工作樹不乾淨，先 commit"; exit 1; }
-VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://github.com/dkbo/dkbo-team.git "$tmp" \
+tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dkbo/dkbo-team.git "$tmp" \
   && (cd "$tmp/.dkbo" && rm -rf tasks decisions.md PROJECT.md settings.env .sessions) \
   && cp -r "$tmp/.dkbo" ./.dkbo && rm -rf "$tmp"
 .dkbo/install.sh && git add -A && git commit -m "chore: add dkbo"
 .dkbo/bin/dk-whoami   # 預期印出 leader
 ```
 
-然後執行 `/dkbo-init`：它偵測已裝的 AI CLI、選領導 kind（`DK_LEADER_KIND`）與員工主模型、選第二三意見、寫 `settings.env`、佈線入口檔、預填 `PROJECT.md`、掃描既有 CLAUDE.md / AGENTS.md 與 dkbo 規則的衝突。細節、手動安裝與更新方式見 [.dkbo/README.md](.dkbo/README.md)。
+然後執行 `/dkbo-init`：它自動偵測 AI CLI、測試指令與依賴安裝，只問最多三題（測試指令、低風險題目要不要自動開工與合併、做完合到哪個分支），其餘用預設，最後列出來都可以改。要裝指定版本，把 `master` 換成 [tag](https://github.com/dkbo/dkbo-team/tags)。細節、手動安裝與更新方式見 [.dkbo/README.md](.dkbo/README.md)。
 
 ## 派工方式：多窗格或子代理
 領導派員工有兩種方式，任務開了就固定。流程一樣（brief、關卡、審查、結波四道閘、結案）。
