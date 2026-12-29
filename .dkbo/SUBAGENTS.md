@@ -2,7 +2,7 @@
 
 派員工有兩種方式，二選一：
 
-- **多窗格**（`panes`，預設）：每位員工一個 herdr pane。
+- **多窗格**（`panes`，在 herdr 裡的預設）：每位員工一個 herdr pane。
 - **子代理**（`subagents`）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
 
 任務流程是同一套：brief、關卡①、波、審查、結波四道閘、結案。這一篇只寫不一樣的地方。
@@ -10,11 +10,11 @@
 查證版本：下面講到 Claude Code 行為的部分，2026-12-26 查官方文件並用 2.1.358 實測。官方文件：<https://code.claude.com/docs/en/sub-agents>、<https://code.claude.com/docs/en/hooks>、<https://code.claude.com/docs/en/permission-modes>。整套流程的端到端實跑：2026-12-26 用 2.1.358 跑成。範圍只有單波、一位 dev、沒有 qa 員工，所以 dev 交齊後續傳訊叫 qa 那一步沒在整套實跑裡走到。「停下標記」用到的 hook 欄位另在 2026-12-27 查官方文件（本機 2.1.358），見「已結束的判準」。
 
 ## 選擇
-- 專案預設：`settings.env` 的 `DK_WORKERS="panes"` 或 `"subagents"`。沒有這個鍵＝`panes`。
-- 單一任務改：`dk-task-new <短名> "<顯示名>" --workers panes|subagents`，蓋過專案預設。
+- 專案預設：`settings.env` 的 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用 `panes`，不在就用 `subagents`）、`"panes"` 或 `"subagents"`。沒有這個鍵＝`panes`。
+- 單一任務改：`dk-task-new <短名> "<顯示名>" --workers panes|subagents|auto`，蓋過專案預設。
 - 開任務就凍結：寫進 `.task.env` 的 `DK_TASK_WORKERS`，process 記 `workers <值>`。之後改 `settings.env` 不影響它。舊任務沒有這個鍵＝`panes`。
 - 值不合法：exit 1，不留任務資料夾。
-- 佇列任務（`dk-queue`，含 BOSS 派的）固定多窗格。專案預設是 `subagents` 時仍用 `panes`、印一行說明；明寫 `--workers subagents` 則 exit 1。
+- 佇列任務（`dk-queue`）：在 herdr 裡（含 BOSS 派的）固定多窗格，專案預設是 `subagents` 時仍用 `panes`、印一行說明，明寫 `--workers subagents` 則 exit 1；不在 herdr 裡由目前的對話用子代理一題接一題做，見「佇列」。
 - 雜務固定多窗格，輕量雜務（`dk-chore … --light`）除外：它照 `DK_WORKERS`，或用 `--workers` 指定，見「輕量雜務」。
 
 ## 需求
@@ -23,7 +23,7 @@
 - 有 `.claude/agents/dkbo-worker.md`：跑 `.dkbo/install.sh` 產生。它是 symlink，已列進 `.gitignore`，新 clone 要重跑一次。
 - 資料夾要先信任。guard 掛在定義檔的 hook 上，沒信任時 hook 靜靜不跑。
 - 前三項有缺，`dk-task-new` 就 exit 1 並說怎麼補。資料夾信任它不查。
-- herdr 不用裝。`install.sh` 沒看到 herdr 只警告（多窗格、佇列、BOSS、一般雜務用不了）。
+- herdr 不用裝。`install.sh` 沒看到 herdr 只警告（多窗格、BOSS、一般雜務用不了）。
 
 非 claude 的 kind 一律擋下：
 - `dk-spawn`：角色檔的 kind 不是 claude，又沒帶 `--kind claude` → exit 1。兩條出路：明寫 `--kind claude`，或另開 `--workers panes` 的任務。明寫 `--kind codex` 也 exit 1。
@@ -161,9 +161,20 @@ dev 的最後一句結果也會帶這個提醒。
 - 同一個 session 裡重派（`--resume`、`--handoff`），**先停掉舊的子代理**再派（`dk-spawn` 與 `dk-wave-close --agent`／`--force` 會印要停的 id，用 `TaskStop`；沒記到 id 就只提醒先停；沒印就是確定已結束，不用停），確認停了才派。不停的話，兩位用同一個身分寫同一份 state。
 - 領導對話壓縮不影響子代理的紀錄。
 
+## 佇列
+不在 herdr 裡、`DK_WORKERS` 是 `auto` 或 `subagents` 時，`dk-queue` 沒有背景執行器，領導就是說「開始」的那個對話：
+1. `dk-queue start "<人的原話>"`，再 `dk-queue next`：它先對帳，再印這一題要怎麼做（還沒開的印 `dk-task-new`，做到一半的印 `dk-resume`）。
+2. 在背景跑 `dk-queue watch <短名>`：超過單題時限（預設 6 小時）就結束並叫醒領導；滿 100 分鐘也會結束，請你看一眼再跑一次。
+3. 那一題合併、停下或進待決清單後，再跑 `dk-queue next`。退回、逾時就停住整個佇列；停在關卡①等人的只跳過那一題。
+
+- 對話關掉就停。開新的對話跑 `dk-queue resume` 接手，時限從接手重算。同一時間只有一個對話能做，另一個跑 `next` 會被擋。
+- `dk-queue` 清單會寫這一題的紀錄幾分鐘沒動、現在有沒有對話在做。
+- 對話做到一半的題目，herdr 裡的執行器不能接手，反過來也一樣。
+- 雲端的 guard 不擋（資料夾一律當未信任），越界改檔要等結波的所有權檢查才擋得下來。
+
 ## 沒有的東西
 - 沒有守望：卡審批、額度不會自動通知；逾時只在你跑 `dk-*` 時提醒（見「超時提醒」）。也不會自動熔斷、不會自動換 kind。額度用完要自己看、自己處理。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」，也沒有對話太長的提醒。
 - 沒有 pane 可看，沒有 tab、版面、桌面通知。
 - 員工之間不能直接傳訊。
-- 佇列、BOSS、一般雜務固定多窗格；輕量雜務可以用子代理。`/dkbo-verify` 也要 herdr。
+- BOSS、一般雜務固定多窗格；輕量雜務與不在 herdr 裡的佇列可以用子代理。`/dkbo-verify` 也要 herdr。

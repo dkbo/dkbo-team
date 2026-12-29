@@ -118,6 +118,14 @@ emp() { # dev|review 指令 — 像真的子代理：先貼派工檔那段環境
   run light; ok; says 'subagent_type: dkbo-worker'; grep -qx 'workers=subagents' "$REC"
 }
 
+@test "auto: 輕量雜務在 herdr 裡用多窗格，不在就用子代理；寫死 panes 又不在 herdr 就說出路" {
+  claude_host; echo 'DK_WORKERS="auto"' >> "$DK_ROOT/settings.env"
+  run light; ok; grep -qx 'workers=panes' "$REC"
+  no_herdr; run light --workers panes; no; says 'DK_WORKERS="auto"'
+  run dk-chore frontend "other" --light --files y; ok; says 'subagent_type: dkbo-worker'
+  grep -qx 'workers=subagents' "$DK_ROOT/.sessions/chores/chore-frontend-2"
+}
+
 # ── AC3、AC4 ─────────────────────────────────────────────────────────────────
 @test "AC3: 沒回 [DONE]、worktree 不乾淨、沒有 commit、不是輕量雜務 → 不派審查" {
   noreview() { run dk-chore --review "$A"; no; refute_grep "^agent start $A-rv" "$HERDR_STUB_LOG"; }

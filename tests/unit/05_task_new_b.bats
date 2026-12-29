@@ -167,6 +167,19 @@ load 05_task_new
   no_herdr; claude_host
   run dk-task-new login x; [ "$status" -eq 1 ]; [[ "$output" == "dk: not running inside herdr"* ]]; [ ! -e "$(td)" ]
 }
+@test "auto: 在 herdr 裡開多窗格、不在就開子代理；設定與旗標都認；選好就凍結" {
+  claude_host; set_workers auto
+  run dk-task-new login x; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'DK_TASK_WORKERS="panes"' "$(td)/.task.env"
+  no_herdr; run dk-task-new pay y; [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx 'DK_TASK_WORKERS="subagents"' "$(td pay)/.task.env"; grep -Eq '^[^ ]+ workers subagents$' "$(td pay)/process.md"
+  set_workers panes; run dk-task-new cart z --workers auto; [ "$status" -eq 0 ]; grep -qx 'DK_TASK_WORKERS="subagents"' "$(td cart)/.task.env"
+}
+@test "auto: 寫死 panes 又不在 herdr → 照舊擋下，並說出改成 auto" {
+  no_herdr; claude_host; set_workers panes
+  run dk-task-new login x; [ "$status" -eq 1 ]; [[ "$output" == *'DK_WORKERS="auto"'* ]]; [ ! -e "$(td)" ]
+}
+@test "auto: 新安裝的設定預設是 auto" { grep -q '^DK_WORKERS="auto"' "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"; }
 @test "subworker AC2: 佇列任務固定多窗格：預設是 subagents 時印一行說明；明寫旗標 exit 1" {
   claude_host; set_workers subagents; mkdir -p "$DK_ROOT/.sessions/queue/login"
   run dk-task-new login x --workers subagents; [ "$status" -eq 1 ]; [[ "$output" == *"佇列"* ]]; [ ! -e "$(td)" ]

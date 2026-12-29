@@ -7,6 +7,8 @@ export DK_ROOT DK_PROJECT_ROOT
 
 dk_die() { echo "dk: $*" >&2; exit 1; }
 dk_now() { date +%Y-%m-%dT%H:%M; }
+# 同一瞬間的「epoch 與本地時間」。分兩次叫 date 會剛好跨過整分，換算就差一分鐘。
+dk_now_both() { date '+%s %Y-%m-%dT%H:%M'; }
 dk_today() { date +%Y-%m-%d; }
 # "YYYY-MM-DDTHH:MM" → 自 epoch 起的分鐘數。純算術是刻意的：`date -d` 只有 GNU 有、
 # `date -j` 只有 BSD 有、`mktime` 只有 gawk 有 —— 三條路各自會在另外兩種機器上斷掉。
@@ -112,6 +114,19 @@ dk_require_herdr() { [ "${HERDR_ENV:-}" = 1 ] || dk_die "not running inside herd
 dk_subagents() {
   local d; d=$(dk_task_dir 2>/dev/null) || return 1
   [ "$(sed -n 's/^DK_TASK_WORKERS="\(.*\)"$/\1/p' "$d/.task.env" 2>/dev/null | tail -1)" = subagents ]
+}
+# DK_WORKERS／--workers 的值 → panes 或 subagents。auto：在 herdr 裡用多窗格，不在就用子代理。其他值原樣印回，由呼叫端擋
+dk_workers_pick() {
+  if [ "$1" != auto ]; then printf '%s\n' "$1"
+  elif [ "${HERDR_ENV:-}" = 1 ]; then echo panes
+  else echo subagents; fi
+}
+# 專案設定寫死 panes、人又不在 herdr 裡：在既有的錯誤之後補一句出路
+dk_require_herdr_for_panes() {
+  if [ "${HERDR_ENV:-}" != 1 ]; then
+    echo "dk: not running inside herdr (HERDR_ENV!=1)。這次要用多窗格；沒有 herdr 就加 --workers subagents，或把 $DK_ROOT/settings.env 改成 DK_WORKERS=\"auto\"（在 herdr 裡用多窗格，不在就用子代理）" >&2; exit 1
+  fi
+  dk_require_herdr
 }
 dk_require_host() { dk_subagents || dk_require_herdr; }
 # .sessions/ 底下「這個 session 綁哪個任務」的檔名。hooks/dk-guard 照同一個順序找，改這裡要一起改。

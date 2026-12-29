@@ -148,10 +148,10 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 ## 派工方式：多窗格或子代理
 領導派員工有兩種方式，任務開了就固定。流程一樣（brief、關卡、審查、結波四道閘、結案）。
 
-- **多窗格**（`panes`，預設）：每位員工一個 herdr pane。
-- **子代理**（`subagents`）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
+- **多窗格**（`panes`，在 herdr 裡的預設）：每位員工一個 herdr pane。
+- **子代理**（`subagents`，不在 herdr 裡的預設）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
 
-怎麼選：`settings.env` 寫專案預設 `DK_WORKERS="panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
+怎麼選：`settings.env` 寫專案預設 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用多窗格，不在就用子代理）、`"panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
 
 ```bash
 .dkbo/bin/dk-task-new pay "金流" --workers subagents   # 這個任務用子代理
@@ -176,7 +176,7 @@ tail -1 AGENTS.md CLAUDE.md     # 分別是入口行與 @AGENTS.md（多 repo �
 - 員工之間不能直接傳訊。
 - 換 session 或 `/clear` 後，先 `dk-resume <短名>`，再用 `--resume` 重派。
 - 每位做完都會叫醒領導。
-- 佇列、BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。
+- BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。佇列在 herdr 裡用多窗格，不在就由目前的對話用子代理一題接一題做。
 - 模型紀錄記的是指定值；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`、`CLAUDE_CODE_EFFORT_LEVEL` 會蓋掉它。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」與對話太長提醒。
 
@@ -321,7 +321,7 @@ dk-chore-close <agent>                    # 核對全過才合併
 
 ## 自動佇列與待決清單
 人說「開始自動修 issue」（`/dkbo-auto`，規範在 `skills/auto/SKILL.md`）：領導收題目（BACKLOG、GitHub issue、人給的清單）、篩掉不能自動做的、排進佇列，一項合併了才開下一項。
-- 佇列：`dk-queue add <短名> "<顯示名>" --from <需求檔>`、`dk-queue`（清單與執行器在不在跑）、`dk-queue remove <短名>`（短名已不在佇列時只印一句、exit 0）、`dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]`、`dk-queue resume [--interval <秒>] [--max-hours <N>]`（旗標省略就沿用上一次 `start` 的值）、`dk-queue stop`。`--interval` 是輪詢間隔（預設 30 秒），`--max-hours` 是單項時限（預設 6）。`start` 只涵蓋當下已在佇列裡的項目；執行器在背景輪詢、不花 token，session 關掉也照跑，紀錄在 `.dkbo/.sessions/queue.log`。任務退回、失敗、超時或領導不見就停下整個佇列；停在關卡①等人的只跳過那一項。每一項由一個新 tab（label 是 `<產品>・<任務>・計畫中`）的規劃領導開始，交棒後那個 tab 自己關。
+- 佇列：`dk-queue add <短名> "<顯示名>" --from <需求檔>`、`dk-queue`（清單與執行器在不在跑）、`dk-queue remove <短名>`（短名已不在佇列時只印一句、exit 0）、`dk-queue start "<人的原話>" [--interval <秒>] [--max-hours <N>]`、`dk-queue resume [--interval <秒>] [--max-hours <N>]`（旗標省略就沿用上一次 `start` 的值）、`dk-queue stop`。`--interval` 是輪詢間隔（預設 30 秒），`--max-hours` 是單項時限（預設 6）。`start` 只涵蓋當下已在佇列裡的項目；執行器在背景輪詢、不花 token，session 關掉也照跑，紀錄在 `.dkbo/.sessions/queue.log`。任務退回、失敗、超時或領導不見就停下整個佇列；停在關卡①等人的只跳過那一項。不在 herdr 裡沒有背景執行器：`start` 之後由目前的 Claude Code 對話用 `dk-queue next` 一題一題做，`dk-queue watch <短名>` 是逾時鬧鐘，換對話用 `resume` 接手，見 `SUBAGENTS.md` 的「佇列」。在 herdr 裡，每一項由一個新 tab（label 是 `<產品>・<任務>・計畫中`）的規劃領導開始，交棒後那個 tab 自己關。
 - 待決清單：所有要人決定的事集中成一份編號清單。`dk-pending` 列出、`dk-pending answer "1A 3B"` 回選擇題、`dk-pending grant <N> "<人的原話>"` 給授權、`dk-pending drop <N> "<原因>"` 不同意或撤回。授權只認人親口的一句話，agent 之間的訊息不算授權。新增一項時發 herdr 桌面通知，`dk-resume` 開頭也印待決項數。
 - 關卡①自動過（預設關閉）：`settings.env` 的 `DK_GATE1_AUTO`（`"1"` 才開，預設 `"0"`）與 `DK_GATE1_HOLD`（空白分隔的 glob，任務的可改範圍碰到就停下等人；seed 是 `.github/** .dkbo/roles/** .dkbo/PROTOCOL.md .dkbo/LEADER.md`）。只有佇列任務、被 `start` 的原話涵蓋、計畫審過（`skipped` 不算）且必改 0、結案方式是自動合併、只有一波且成員 ≤3、沒碰到 `DK_GATE1_HOLD` 時才放行，其餘進待決清單。可改範圍與 `DK_GATE1_HOLD` 都只認完整路徑與 `目錄/**`：可改範圍是 `**` 或含其他萬用字元、`./`、`..` 之類判不了的寫法，一樣停下（`DK_GATE1_HOLD` 寫了判不了的樣式，每個任務都會停下）。舊專案的 `settings.env` 沒有這兩個鍵：讀不到時視為 `"0"` 與空，要開就兩個一起加。
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dk-chore <role> "<instruction>" [--kind K] [--tier S|M|L] [--code] [--repo <名>] [--cwd PATH]
-# dk-chore <role> "<instruction>" --light --files "<檔或 glob…>" [--workers panes|subagents] [--kind|--model|--effort …] [--review-kind|--review-model|--review-effort …] [--repo <名>]
+# dk-chore <role> "<instruction>" --light --files "<檔或 glob…>" [--workers panes|subagents|auto] [--kind|--model|--effort …] [--review-kind|--review-model|--review-effort …] [--repo <名>]
 #   輕量路線：1 位做、1 位審、測試綠才合併。後續用 dk-chore --review <agent>／--fix <agent> "一句"／--agent-id <名> <id>，見 lib/light.sh。
 # --repo 只給多 repo 專案的 --code 雜務：worktree 與分支開在那個 repo，記錄檔多一行 repo=<名>。
 set -euo pipefail
@@ -18,7 +18,7 @@ if dk_repos_multi; then usage="$usage [--repo <名>]"; fi
 [ -n "$role" ] && [ -n "$instr" ] || dk_die "$usage"
 kind=""; tier=M; code=0; cwd="$DK_PROJECT_ROOT"; repo=""
 files=""; workers=""; model=""; effort=""; rkind=""; rmodel=""; reffort=""; lflag=""; nolight=""
-[ "$light" = 0 ] || usage='usage: dk-chore <role> "<instruction>" --light --files "<檔或 glob…>" [--workers panes|subagents] [--kind K] [--model M] [--effort E] [--review-kind K] [--review-model M] [--review-effort E] [--repo <名>]'
+[ "$light" = 0 ] || usage='usage: dk-chore <role> "<instruction>" --light --files "<檔或 glob…>" [--workers panes|subagents|auto] [--kind K] [--model M] [--effort E] [--review-kind K] [--review-model M] [--review-effort E] [--repo <名>]'
 while [ $# -gt 0 ]; do case "$1" in
   --kind) kind="$2"; shift 2;; --tier) tier="$2"; nolight="$1"; shift 2;; --code) code=1; shift;; --cwd) cwd="$2"; nolight="$1"; shift 2;;
   --light) code=1; shift;;
@@ -34,7 +34,8 @@ if [ "$light" = 1 ]; then
   [ -z "$nolight" ] || dk_die "--light 不能跟 $nolight 併用（$usage）"
   [ "$role" != reviewer ] || dk_die "--light 的角色是做的人，不能是 reviewer；審查員由 dk-chore --review 派"
   workers="${workers:-${DK_WORKERS:-panes}}"
-  case "$workers" in panes) dk_require_herdr;; subagents) ;; *) dk_die "--workers 只能是 panes 或 subagents，得到 '$workers'";; esac
+  workers=$(dk_workers_pick "$workers")
+  case "$workers" in panes) dk_require_herdr_for_panes;; subagents) ;; *) dk_die "--workers 只能是 auto、panes 或 subagents，得到 '$workers'";; esac
 elif [ -n "$lflag" ]; then dk_die "$lflag 只給 --light 雜務"; fi
 # 程式雜務開在哪個 repo：單 repo 就是主樹；多 repo 一定要指名（猜主 repo 的話，改動會落在錯的地方）。
 repo_root="$DK_PROJECT_ROOT"; gitc="git"

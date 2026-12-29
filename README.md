@@ -66,10 +66,10 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 ## 派工方式：多窗格或子代理
 領導派員工有兩種方式，任務開了就固定。流程一樣（brief、關卡、審查、結波四道閘、結案）。
 
-- **多窗格**（`panes`，預設）：每位員工一個 herdr pane。
-- **子代理**（`subagents`）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
+- **多窗格**（`panes`，在 herdr 裡的預設）：每位員工一個 herdr pane。
+- **子代理**（`subagents`，不在 herdr 裡的預設）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
 
-怎麼選：`settings.env` 寫專案預設 `DK_WORKERS="panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
+怎麼選：`settings.env` 寫專案預設 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用多窗格，不在就用子代理）、`"panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
 
 ```bash
 .dkbo/bin/dk-task-new pay "金流" --workers subagents   # 這個任務用子代理
@@ -94,7 +94,7 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 - 員工之間不能直接傳訊。
 - 換 session 或 `/clear` 後，先 `dk-resume <短名>`，再用 `--resume` 重派。
 - 每位做完都會叫醒領導。
-- 佇列、BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。
+- BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。佇列在 herdr 裡用多窗格，不在就由目前的對話用子代理一題接一題做。
 - 模型紀錄記的是指定值；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`、`CLAUDE_CODE_EFFORT_LEVEL` 會蓋掉它。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」與對話太長提醒。
 
@@ -155,7 +155,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 自動佇列
 
-說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
+說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。沒有 herdr 也能跑：由你說「開始」的那個對話用子代理一題接一題做，對話關掉就停，開新對話說「接著跑」會接手。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
 
 ## 推送與 CI
 
