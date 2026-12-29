@@ -94,7 +94,7 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 - 員工之間不能直接傳訊。
 - 換 session 或 `/clear` 後，先 `dk-resume <短名>`，再用 `--resume` 重派。
 - 每位做完都會叫醒領導。
-- 佇列、BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。
+- BOSS、雜務固定用多窗格；輕量雜務（`dk-chore --light`）除外，兩種都能用。佇列在 herdr 裡用多窗格，不在就由目前的對話用子代理一題接一題做。
 - 模型紀錄記的是指定值；`CLAUDE_CODE_SUBAGENT_MODEL_FORCE`、`CLAUDE_CODE_EFFORT_LEVEL` 會蓋掉它。
 - 沒有 herdr 時，沒有「`/clear` 後自動補進度」與對話太長提醒。
 
@@ -155,7 +155,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 自動佇列
 
-說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
+說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定。沒有 herdr 也能跑：由你說「開始」的那個對話用子代理一題接一題做，對話關掉就停，開新對話說「接著跑」會接手。細節見 [.dkbo/README.md](.dkbo/README.md) 的「自動佇列與待決清單」。
 
 ## 推送與 CI
 

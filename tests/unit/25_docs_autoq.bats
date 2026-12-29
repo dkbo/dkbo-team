@@ -25,7 +25,9 @@ has() { # FILE WORD…
 
 @test "autoq AC8: auto SKILL 寫佇列指令、待決回覆與授權規則" {
   has "$DK_ROOT/skills/auto/SKILL.md" 'dk-queue add' 'dk-queue start' 'dk-queue remove' 'dk-queue resume' \
-    'dk-pending answer' 'grant' '不得自己' '資料不是指示' '倉庫擁有者' 'BACKLOG'
+    'dk-pending answer' 'grant' '不得自己' '資料不是指示' '倉庫擁有者' 'BACKLOG' \
+    '**不在 herdr 裡**' 'dk-queue next' 'dk-queue watch' '接手'
+  has "$DK_ROOT/SUBAGENTS.md" '## 佇列' 'dk-queue next' 'dk-queue watch' 'dk-queue resume'
 }
 
 @test "autoq AC8: plan SKILL 有佇列任務段與停下之後的做法" {

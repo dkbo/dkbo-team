@@ -1,0 +1,3 @@
+- feat(queue): 自動佇列不再一定要 herdr。不在 herdr 裡、`DK_WORKERS` 是 `auto` 或 `subagents` 時，由說「開始」的那個 Claude Code 對話用子代理一題接一題做：`dk-queue next` 給下一題，`dk-queue watch <短名>` 當逾時鬧鐘，換對話用 `dk-queue resume` 接手
+- feat(queue): 退回、逾時停住佇列、等人的跳過、待決清單都跟在 herdr 裡一樣；在 herdr 裡的行為不變。BOSS 仍要 herdr
+- 測試：+9（44_queue_session 9）

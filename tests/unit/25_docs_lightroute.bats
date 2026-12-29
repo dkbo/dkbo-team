@@ -80,10 +80,10 @@ T
     '--handoff "<原因>"' '--stopped' '--abandon' '--review-model' '必改 0' '/dkbo-plan'
   line_has "$f" '`--allow-risk` 也不放行' '`DK_RISK_PATHS`' '收尾'
   for f in "$REPO_ROOT/README.md" "$REPO_ROOT/.dkbo/README.md"; do
-    line_has "$f" '- 佇列、BOSS、雜務固定用多窗格' '--light`' '除外'
+    line_has "$f" '- BOSS、雜務固定用多窗格' '--light`' '除外' '佇列在 herdr 裡用多窗格'
     line_has "$f" '- 沒有守望' '超時' '`dk-*`'
   done
-  line_has "$REPO_ROOT/README.en.md" '- The auto queue, the BOSS layer and chores always use panes' '--light`'
+  line_has "$REPO_ROOT/README.en.md" '- The BOSS layer and chores always use panes' '--light`' 'auto queue'
   line_has "$REPO_ROOT/README.en.md" '- There is no watcher' '`dk-*`'
   line_has "$DK_ROOT/skills/run/SKILL.md" '**子代理任務**' '超時提醒' '已結束'
   has "$REPO_ROOT/.dkbo/PROJECT.md" 'tests/run.sh --jobs 4'
