@@ -7,7 +7,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if command -v herdr >/dev/null 2>&1; then
   dk_herdr_check   # catch an unusable herdr now, not on the first task; installing from a plain shell is fine
 else
-  echo "install.sh: 沒有 herdr：多窗格、佇列、BOSS、雜務都用不了，只能用子代理模式（在 Claude Code 裡跑，settings.env 設 DK_WORKERS=\"subagents\"，或 dk-task-new --workers subagents）。照常安裝" >&2
+  echo "install.sh: 沒有 herdr：多窗格、佇列、BOSS、一般雜務用不了；任務與輕量雜務用子代理模式（在 Claude Code 裡跑，settings.env 的 DK_WORKERS 是 \"auto\" 或 \"subagents\"）。照常安裝" >&2
 fi
 target="$(dirname "$here")"; [ "${1:-}" = --target ] && target="$(cd "$2" && pwd)"
 cd "$target"

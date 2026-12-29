@@ -2,7 +2,7 @@
 
 派員工有兩種方式，二選一：
 
-- **多窗格**（`panes`，預設）：每位員工一個 herdr pane。
+- **多窗格**（`panes`，在 herdr 裡的預設）：每位員工一個 herdr pane。
 - **子代理**（`subagents`）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
 
 任務流程是同一套：brief、關卡①、波、審查、結波四道閘、結案。這一篇只寫不一樣的地方。
@@ -10,8 +10,8 @@
 查證版本：下面講到 Claude Code 行為的部分，2026-12-26 查官方文件並用 2.1.358 實測。官方文件：<https://code.claude.com/docs/en/sub-agents>、<https://code.claude.com/docs/en/hooks>、<https://code.claude.com/docs/en/permission-modes>。整套流程的端到端實跑：2026-12-26 用 2.1.358 跑成。範圍只有單波、一位 dev、沒有 qa 員工，所以 dev 交齊後續傳訊叫 qa 那一步沒在整套實跑裡走到。「停下標記」用到的 hook 欄位另在 2026-12-27 查官方文件（本機 2.1.358），見「已結束的判準」。
 
 ## 選擇
-- 專案預設：`settings.env` 的 `DK_WORKERS="panes"` 或 `"subagents"`。沒有這個鍵＝`panes`。
-- 單一任務改：`dk-task-new <短名> "<顯示名>" --workers panes|subagents`，蓋過專案預設。
+- 專案預設：`settings.env` 的 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用 `panes`，不在就用 `subagents`）、`"panes"` 或 `"subagents"`。沒有這個鍵＝`panes`。
+- 單一任務改：`dk-task-new <短名> "<顯示名>" --workers panes|subagents|auto`，蓋過專案預設。
 - 開任務就凍結：寫進 `.task.env` 的 `DK_TASK_WORKERS`，process 記 `workers <值>`。之後改 `settings.env` 不影響它。舊任務沒有這個鍵＝`panes`。
 - 值不合法：exit 1，不留任務資料夾。
 - 佇列任務（`dk-queue`，含 BOSS 派的）固定多窗格。專案預設是 `subagents` 時仍用 `panes`、印一行說明；明寫 `--workers subagents` 則 exit 1。

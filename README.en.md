@@ -67,10 +67,10 @@ Then run `/dkbo-init`. It detects installed AI CLIs, lets you pick the leader ki
 
 The leader can dispatch workers in two ways, fixed once a task is opened. The process is the same (brief, gates, review, the four wave-close gates, close-out).
 
-- **panes** (default): each worker gets its own herdr pane.
-- **subagents**: the leader dispatches workers and reviewers with Claude Code's Agent tool. herdr is not needed at all.
+- **panes** (default inside herdr): each worker gets its own herdr pane.
+- **subagents** (default outside herdr): the leader dispatches workers and reviewers with Claude Code's Agent tool. herdr is not needed at all.
 
-How to choose: `DK_WORKERS="panes"` or `"subagents"` in `settings.env` is the project default (no key means `panes`); a flag overrides it for one task.
+How to choose: `DK_WORKERS` in `settings.env` is the project default: `"auto"` (new installs; panes inside herdr, subagents otherwise), `"panes"` or `"subagents"` (no key means `panes`); a flag overrides it for one task.
 
 ```bash
 .dkbo/bin/dk-task-new pay "Payments" --workers subagents   # this task uses subagents

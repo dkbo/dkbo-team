@@ -66,10 +66,10 @@ VER=v0.23.0; tmp=$(mktemp -d) && git clone -q --depth 1 --branch "$VER" https://
 ## 派工方式：多窗格或子代理
 領導派員工有兩種方式，任務開了就固定。流程一樣（brief、關卡、審查、結波四道閘、結案）。
 
-- **多窗格**（`panes`，預設）：每位員工一個 herdr pane。
-- **子代理**（`subagents`）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
+- **多窗格**（`panes`，在 herdr 裡的預設）：每位員工一個 herdr pane。
+- **子代理**（`subagents`，不在 herdr 裡的預設）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
 
-怎麼選：`settings.env` 寫專案預設 `DK_WORKERS="panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
+怎麼選：`settings.env` 寫專案預設 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用多窗格，不在就用子代理）、`"panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
 
 ```bash
 .dkbo/bin/dk-task-new pay "金流" --workers subagents   # 這個任務用子代理
