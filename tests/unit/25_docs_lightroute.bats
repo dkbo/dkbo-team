@@ -75,11 +75,11 @@ T
   local f
   has "$REPO_ROOT/README.md" '輕量路線' '必改 0' '`DK_RISK_PATHS`' '--jobs 4'
   has "$REPO_ROOT/README.en.md" 'light route' '`DK_RISK_PATHS`' '--jobs 4'
-  f="$REPO_ROOT/.dkbo/README.md"
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   has "$f" '### 輕量路線' '--light --files' 'dk-chore --review <agent>' 'dk-chore --fix <agent>' 'dk-chore --agent-id' \
     '--handoff "<原因>"' '--stopped' '--abandon' '--review-model' '必改 0' '/dkbo-plan'
   line_has "$f" '`--allow-risk` 也不放行' '`DK_RISK_PATHS`' '收尾'
-  for f in "$REPO_ROOT/README.md" "$REPO_ROOT/.dkbo/README.md"; do
+  for f in "$REPO_ROOT/README.md" "$REPO_ROOT/.dkbo/MANUAL.md"; do
     line_has "$f" '- BOSS、雜務固定用多窗格' '--light`' '除外' '佇列在 herdr 裡用多窗格'
     line_has "$f" '- 沒有守望' '超時' '`dk-*`'
   done

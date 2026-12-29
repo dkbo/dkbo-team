@@ -81,8 +81,8 @@ line_has() { # FILE ANCHOR WORD…
   line_has "$f" '7. 關卡①' '級別' '從哪級改成哪級' '修好了但沒有再複審' '要不要再審'
 }
 
-@test "lanes AC14: .dkbo/README.md 講流程級別、收尾、舊任務、與審查等級的差別、未分級" {
-  f="$REPO_ROOT/.dkbo/README.md"
+@test "lanes AC14: .dkbo/MANUAL.md 講流程級別、收尾、舊任務、與審查等級的差別、未分級" {
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   has "$f" '流程級別' '收尾' 'brief-review settled' '只複查改過的地方'
   line_has "$f" '舊任務不受影響' '`級別：`'
   line_has "$f" '審查等級' '流程級別'
@@ -119,7 +119,7 @@ line_has() { # FILE ANCHOR WORD…
 }
 
 @test "lanes 複審修正: 三份 README 的收尾條件" {
-  f="$REPO_ROOT/.dkbo/README.md"
+  f="$REPO_ROOT/.dkbo/MANUAL.md"
   line_has "$f" '- 流程級別：' '有必改時至少審 2 輪'
   line_has "$f" '**收尾**' '不含人指定' '快照' '也要 2 個' '照抄範例不算' '移出佇列後仍算'
   has "$REPO_ROOT/README.md" '自行由大改中的仍要 2 輪' '含已移出佇列的'

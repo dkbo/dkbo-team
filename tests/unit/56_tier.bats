@@ -157,9 +157,9 @@ PY
 @test "tier 一般文件的判定：changes/*.md、README*、docs/ 算；影響 AI 的文件、測試、程式不算" {
   . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/tier.sh"
   local f
-  for f in changes/a.md README README.md README.en.md .dkbo/README.md docs/a.md docs/x/b.png; do dk_doc_plain "$f" || { echo "$f 應該算"; false; }; done
+  for f in changes/a.md README README.md README.en.md .dkbo/README.md .dkbo/MANUAL.md docs/a.md docs/x/b.png; do dk_doc_plain "$f" || { echo "$f 應該算"; false; }; done
   for f in .dkbo/skills/run/SKILL.md SKILL.md .dkbo/LEADER.md .dkbo/PROTOCOL.md .dkbo/ENTRY.md AGENTS.md sub/CLAUDE.md docs/Claude.md .dkbo/roles/README.md .dkbo/templates/brief.md \
-    .dkbo/methods/debugging.md docs/templates/a.md docs/build.sh changes/x.sh changes/a/b.md README.sh tests/a.bats src/a.ts CHANGELOG.md NOTES.md; do
+    .dkbo/methods/debugging.md docs/templates/a.md docs/build.sh changes/x.sh changes/a/b.md README.sh tests/a.bats src/a.ts CHANGELOG.md NOTES.md MANUAL.md; do
     refute dk_doc_plain "$f"
   done
   refute dk_docs_only <<< ""; dk_docs_only <<< $'docs/a b.md\nREADME.md'; refute dk_docs_only <<< $'README.md\nsrc/a.ts'

@@ -119,7 +119,7 @@ elif only_import CLAUDE.md; then
     *) echo "install.sh: 沒有移除 CLAUDE.md（git 查不到它的狀態）：先讓 git status 能在這裡跑，再重跑 .dkbo/install.sh";;
   esac
 elif [ -e CLAUDE.md ] || [ -L CLAUDE.md ]; then
-  echo "install.sh: 保留 CLAUDE.md（是 symlink 或有其他內容；有它 Claude Code 就不讀 AGENTS.md）：把內容併進 AGENTS.md 後自己刪掉它，或改使用者層設定（見 .dkbo/README.md）"
+  echo "install.sh: 保留 CLAUDE.md（是 symlink 或有其他內容；有它 Claude Code 就不讀 AGENTS.md）：把內容併進 AGENTS.md 後自己刪掉它，或改使用者層設定（見 .dkbo/MANUAL.md）"
 fi
 mkdir -p .dkbo/tasks/_chores .dkbo/.sessions
 touch .dkbo/tasks/_chores/.gitkeep .dkbo/.sessions/.gitkeep

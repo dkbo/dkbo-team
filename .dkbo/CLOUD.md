@@ -70,7 +70,7 @@
 - [claude-code-on-the-web](https://code.claude.com/docs/en/claude-code-on-the-web) 與 [cloud-environments](https://code.claude.com/docs/en/cloud-environments) 這兩頁官方文件沒有說明雲端 session 之間怎麼開、怎麼傳訊。
 - 雲端閒置幾分鐘，VM 會暫停、檔案還在；之後可能被回收，只在那台上的檔案就沒了。官方沒寫多久回收。要保留的東西 commit 並推上去（[官方說明](https://code.claude.com/docs/en/claude-code-on-the-web)）。
 - GitHub 走代理：刪遠端分支、推 tag 會被拒絕；GraphQL 被擋，所以 `gh pr`、`gh issue` 不能用，改用 `gh api`（REST）（[官方說明](https://code.claude.com/docs/en/cloud-environments)）。
-- 因此 `dk-ship` 的 PR 指令與 `deliver` 在雲端用不了。把 `DK_GH="api"` 寫進 `settings.local.env`，查 CI 照用（見 [README.md](README.md)）。（未驗證）
+- 因此 `dk-ship` 的 PR 指令與 `deliver` 在雲端用不了。把 `DK_GH="api"` 寫進 `settings.local.env`，查 CI 照用（見 [MANUAL.md](MANUAL.md)）。（未驗證）
 - 不要在公開 repo 放私人資訊，任務紀錄、分支名、PR 內文都算。
 
 ## 環境設定
@@ -85,7 +85,7 @@ setup script 以 root 身分在 Claude Code 啟動前執行。改了要開新 se
 
 它做三件事：裝 herdr（x86_64 Linux，核對 SHA256）、跑 dkbo 安裝、寫好 Claude Code 首次設定。首次設定會跳過歡迎畫面，並直接信任你的 repo 資料夾與 `/dkbo-verify` 的臨時專案路徑（`~/.dkbo-verify/project`，之後放進這個路徑的東西都會直接被信任），所以只用在你信得過的 repo。不跑 verify 可以拿掉 `--arg v` 與 `.projects[$v]` 那兩處。
 
-前提：repo 裡已經有 `.dkbo/`（還沒有就先照 [README.md](README.md) 安裝並推上去）。只要改 `REPO=` 那一行。
+前提：repo 裡已經有 `.dkbo/`（還沒有就先照 [MANUAL.md](MANUAL.md) 安裝並推上去）。只要改 `REPO=` 那一行。
 
 ```bash
 #!/bin/bash

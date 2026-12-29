@@ -33,7 +33,7 @@ dk_doc_plain() { # PATH → 0＝一般文件（審查後只改它們不用重審
   case "$b" in README|README*.md|README*.rst|README*.txt) return 0;; esac
   case "$1" in
     changes/*/*) return 1;;
-    changes/*.md) return 0;;
+    changes/*.md|.dkbo/MANUAL.md) return 0;;
     docs/*) case "$lp" in *.md|*.rst|*.adoc|*.txt|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.svg|*.pdf) return 0;; esac;;
   esac
   return 1

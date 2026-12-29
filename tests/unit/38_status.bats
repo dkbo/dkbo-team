@@ -357,7 +357,7 @@ SUMMARY_KEYS='["branch","close_result","closed_at","counts","created_at","curren
 }
 
 @test "AC10 文件：dk-status 在三份 README 都出現" {
-  for f in .dkbo/README.md README.md README.en.md; do grep -q 'dk-status' "$REPO_ROOT/$f"; done
+  for f in .dkbo/MANUAL.md README.md README.en.md; do grep -q 'dk-status' "$REPO_ROOT/$f"; done
 }
 
 @test "AC5 檔尾沒有換行：最後一行不會黏到下一個檔的第一行" {

@@ -86,7 +86,7 @@ use_fixture() { # $1=fixture 短名 $2=任務短名 — 把真 log 放進一個�
 
 @test "AC10 文件：dk-timeline 在 SKILL 與三份 README 都有一句" {
   grep -q 'dk-timeline' "$REPO_ROOT/.dkbo/skills/run/SKILL.md"
-  for f in .dkbo/README.md README.md README.en.md; do grep -q 'dk-timeline' "$REPO_ROOT/$f"; done
+  for f in .dkbo/MANUAL.md README.md README.en.md; do grep -q 'dk-timeline' "$REPO_ROOT/$f"; done
 }
 @test "AC7: wave-refresh 不影響 dk-timeline 的波起訖（仍以 wave-open N 為準）" {
   use_fixture highfix refreshed

@@ -47,8 +47,8 @@ has() { # FILE WORD…
     'KIND_BLOCK_GRACE_SEC=150'
 }
 
-@test "tierstats AC8: .dkbo/README.md 講六節、席次與首次通過率的定義與限制" {
-  f="$DK_ROOT/README.md"
+@test "tierstats AC8: .dkbo/MANUAL.md 講六節、席次與首次通過率的定義與限制" {
+  f="$DK_ROOT/MANUAL.md"
   has "$f" '## 席次' '## 首次通過率' '六節' '首次通過' '待歸屬' '接手' '未記錄' '樣本不足' \
     '跨檔位不能直接比' '待歸屬大於 0 時先補記再看比率' '只漏記其中一位' '寫入順序'
   refute_grep -F '`## 時間` 五節' "$f"
