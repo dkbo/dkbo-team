@@ -201,6 +201,7 @@ SUB_RULES='
 放行 dk-status
 放行 dk-tier
 放行 dk-timeline
+放行 dk-detect
 放行 dk-version
 放行 dk-watch
 放行 dk-whoami
