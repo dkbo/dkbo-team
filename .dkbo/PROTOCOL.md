@@ -1,6 +1,6 @@
 # 通訊協定
 
-所有訊息一律用 `$DK_ROOT/bin/dk-msg <對象> "[類型] 內文"`（下文簡寫 dk-msg；`DK_ROOT` 是你 pane 的環境變數）。腳本補寄件人、時間，寫進 messages.log，並等對方閒置才送。內文一到三句、≤200 字元，細節寫在你的 state 或 report 檔並指路，不貼程式碼。對象可寫 `leader`，也可以只寫角色短名（`reviewer-a`、`qa`），腳本會補上任務前綴；名字在 herdr 查不到時自動改走那個 pane 的 id。你不必自己去查註冊名，但送不到仍會回非零。
+所有訊息一律用 `$DK_ROOT/bin/dk-msg <對象> "[類型] 內文"`（下文簡寫 dk-msg；`DK_ROOT` 是你 pane 的環境變數）。腳本補寄件人、時間，寫進 messages.log，並等對方閒置才送（寫給 `leader` 的先寫進 log，他在忙就改背景等，你不用等）。內文一到三句、≤200 字元，細節寫在你的 state 或 report 檔並指路，不貼程式碼。對象可寫 `leader`，也可以只寫角色短名（`reviewer-a`、`qa`），腳本會補上任務前綴；名字在 herdr 查不到時自動改走那個 pane 的 id。你不必自己去查註冊名；送不到會回非零，寫給 `leader` 的例外：已寫進 log 就算交出去，叫不醒他會另記一行 `[UNDELIVERED]`。
 
 子代理模式（沒有 pane，被派工檔叫起來）同一套格式，差在：身分與環境變數以派工檔為準、每次跑 `dk-*` 前帶整段；訊息只能寫給 `leader`，由領導轉（下文員工互傳的部分一律改走 `leader`）；寫完 state／report 與 `dk-msg` 就結束並回一句結果，不輪詢、不等訊息。細節見 `$DK_ROOT/SUBAGENTS.md`。
 
@@ -24,7 +24,7 @@
 **dev 的 `[DONE]` 只寫進 messages.log，不會叫醒領導。**（子代理模式：`dev-done` 由 `dk-msg` 記，領導在子代理結束時被叫醒；下面講 dk-watch 與 pane 的部分只適用多窗格。） 領導改由 dk-watch 在本波 dev 全員完成時收到一則聚合訊息 —— 每一則送達都是把領導的整個 context 重跑一輪，四人波四次，而領導在收齊之前也做不了下一步。你照常送，指令不變。兩個後果要記得：
 
 1. **state 還不是 `status: done` 就送，dk-msg 會當場退回（exit 2）。** 聚合看的是 state 檔不是你的訊息 —— state 沒寫好，這一波會靜悄悄卡到整波逾時才有人吭聲。先寫 state 與 report，再送 `[DONE]`。
-2. **dev 送給 qa 的 `[DONE]` 在背景送**：dk-msg 當場返回，背景等 qa 閒下來再送，結果照常記 log。qa 多半正忙著準備，前景等它會把你的 pane 卡住十幾到三十分鐘；qa 本來就會看你的 state 開工，這一則是給停下來等的 qa 的叫醒訊號。dev 送給 dev 夥伴的 `[DONE]`（帶交接內容）照常前景送；qa、reviewer 與雜務員工的 `[DONE]` 也都照常即時送達。
+2. **dev 送給 qa 的 `[DONE]` 在背景送**：dk-msg 當場返回，背景等 qa 閒下來再送，結果照常記 log。qa 多半正忙著準備，前景等它會把你的 pane 卡住十幾到三十分鐘；qa 本來就會看你的 state 開工，這一則是給停下來等的 qa 的叫醒訊號。dev 送給 dev 夥伴的 `[DONE]`（帶交接內容）照常前景送；qa、reviewer 與雜務員工的 `[DONE]` 當場寫進 log，並在領導閒下來時叫醒他。
 
 ## 規則
 - 同一波員工可以互相傳訊。`DK_ISOLATED=1` 的員工（reviewer）只能對 leader 傳訊。
@@ -73,7 +73,7 @@ notes: 給接手者的必要事實，≤5 行
 
 雜務員工（`chore-*`）沒有任務綁定，不寫 state 檔。你的 chore 檔**整份是你的**，
 格式隨你寫，機器不讀它——但正因為機器不讀，**完成一定要跑
-`dk-msg leader "[DONE] <一句結果>"`，那是領導唯一收得到的完成訊號，不跑就關不掉**（只能對 leader，腳本會等領導閒置再送、記到 `tasks/_chores/messages.log`）。
+`dk-msg leader "[DONE] <一句結果>"`，那是領導唯一收得到的完成訊號，不跑就關不掉**（只能對 leader，當場記到 `tasks/_chores/messages.log`，領導閒下來就叫醒他）。
 守望看的是你的 agent 狀態不是你的檔案，你卡在審批超過門檻就推 `[BLOCKED]` 給派你的領導。不要直接用 `herdr agent prompt` 回報：領導忙碌時那樣送會被吃掉。
 
 執行環境（dev server、port、db、docker）是**全隊共用**的：worktree 隔離檔案，不隔離它們。不要 kill 進程、不要重啟或佔用服務、不要去探別人的 port —— 主樹上有領導，其他 worktree 裡有同事。需要動就 `dk-msg leader "[ESCALATE] <要動什麼、為什麼>"` 讓領導決定。任務那側這件事寫在 brief 的「獨佔資源」欄，雜務沒有 brief，所以寫在這裡。

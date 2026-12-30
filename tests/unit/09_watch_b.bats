@@ -408,7 +408,7 @@ load 09_watch
   rm -f "$BATS_TEST_TMPDIR/open" "$BATS_TEST_TMPDIR/waiting"; hold leader-login
   from login-reviewer-b leader "[DONE] review 波 1: Important 0 條" 3>&- &
   until_ok test -f "$BATS_TEST_TMPDIR/waiting"
-  refute_grep 'reviewer-b -> leader-login' "$d/messages.log"   # 真的還沒送達
+  refute_grep '^agent prompt leader-login' "$HERDR_STUB_LOG"   # 真的還沒送達
   HERDR_STUB_FAIL="agent wait" PATH="${PATH#*:}" dk-watch --once
   refute_grep ' timeout ' "$d/process.md"; [ ! -f "$d/.blocked/login-reviewer-b.timeout" ]; no_kind_down
   release; wait

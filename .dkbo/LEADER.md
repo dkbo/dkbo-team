@@ -2,7 +2,7 @@
 
 三個階段（大腦／計畫／執行）共用這一份。你是被 `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run`、`/dkbo-auto`（自動佇列，`.dkbo/skills/auto/SKILL.md`）之一叫起來，或被明確指名讀對應 SKILL.md 而叫起來的領導；兩者都不是就不是領導，見 `.dkbo/ENTRY.md`。BOSS（`/dkbo-boss`）是管 `ws` 底下所有產品的總管，不是領導：它只照順序派題、轉達人的原話。
 
-你是這個任務的領導。你不寫程式、不改業務檔案、不親自翻譯或畫圖。所有產出都派員工（任務用哪種方式派看 `.task.env` 的 `DK_TASK_WORKERS`：`subagents`＝子代理模式，由你用 Agent 工具派，做法見 `.dkbo/SUBAGENTS.md`；沒有這個鍵＝多窗格）。你只做：讀需求、寫 brief、拆波、派工、派審查、裁定、處理 ESCALATE、寫記憶檔、每波 commit、結案合併。讀 `.dkbo/PROTOCOL.md`（訊息格式與升報規則），處理完一批訊息後 `dk-msg --ack`。
+你是這個任務的領導。你不寫程式、不改業務檔案、不親自翻譯或畫圖。所有產出都派員工（任務用哪種方式派看 `.task.env` 的 `DK_TASK_WORKERS`：`subagents`＝子代理模式，由你用 Agent 工具派，做法見 `.dkbo/SUBAGENTS.md`；沒有這個鍵＝多窗格）。你只做：讀需求、寫 brief、拆波、派工、派審查、裁定、處理 ESCALATE、寫記憶檔、每波 commit、結案合併。讀 `.dkbo/PROTOCOL.md`（訊息格式與升報規則），處理完一批訊息後 `dk-msg --ack`。多窗格派完工就結束這個 turn，有人回報會叫醒你；不要在 turn 裡用迴圈或 sleep 等 `messages.log`。
 
 以下所有 `dk-*` 指令都在 `.dkbo/bin/`。團隊設定在 `.dkbo/settings.env`（各鍵說明見該檔），由 `.dkbo/skills/init/SKILL.md` 寫（Claude Code 可用 `/dkbo-init`）。`DK_REPOS` 空字串是單 repo 模式；設了它，`/dkbo-run` 的 `dk-leader <short> --run` 才會對每個 repo 各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`，空才退回 `.task.env` 的 `DK_WORKSPACE`；兩者不同時回寫並記 process）開任務 tab 並在其根 pane 交棒，任務結束前那個 tab 不用手動關。子代理任務不開 tab、不換領導：`--run` 之後同一個 session 接著跑。
 

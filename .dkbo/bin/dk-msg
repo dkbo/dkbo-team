@@ -197,7 +197,7 @@ if [ "$chore" = 0 ] && [ "$type" = DONE ] && [ "$target" = "$leader" ] \
 fi
 
 if [ "$chore" = 0 ] && [ "$sender" != "$leader" ] && [ "$target" = "$leader" ] \
-   && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then round_answered; fi
+   && [ -z "${DK_MSG_LOGGED:-}" ] && [[ "$type" =~ ^(DONE|FIXED)$ ]]; then round_answered; fi
 if [ "$sub" = 1 ] && [ "$target" = "$leader" ]; then   # 寫進 log 就算送到：他結束那一刻領導自然會醒
   echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
   case "$type" in DONE|FIXED) sub_dev_done;; esac
@@ -253,9 +253,15 @@ delivered_note() { # → 尾註或空字串；只對 TASK／BUG 的 group=dev �
   printf '%s' '（你已交付過：做完先改寫 state 再回 [FIXED]）'
 }
 
+# 背景叫醒領導的那一份：任務已結案、雜務已收尾，就不必再叫他，也不再寫 log
+leader_moot() {
+  [ -n "${DK_MSG_LOGGED:-}" ] || return 1
+  [ -n "${DK_MSG_LIVE:-}" ] && [ ! -f "$DK_MSG_LIVE" ]
+}
 deliver() { # TARGET — 等它閒下來再送；兩步任一步失敗都算沒送到
-  herdr agent wait "$1" --until idle --until "done" --timeout "${DK_MSG_WAIT_MS:-300000}" >/dev/null 2>&1 \
-    && herdr agent prompt "$1" "$line$(delivered_note)" >/dev/null 2>&1
+  herdr agent wait "$1" --until idle --until "done" --timeout "${DK_MSG_WAIT_MS:-300000}" >/dev/null 2>&1 || return 1
+  ! leader_moot || exit 0
+  herdr agent prompt "$1" "$line$(delivered_note)" >/dev/null 2>&1
 }
 
 # [TASK]／[BUG] 開啟新的一輪。`.panes` 的 epoch 從此是「最後一次指派」而不是「spawn 以來」—— 不重設的話，
@@ -350,6 +356,24 @@ if [ "$chore" = 0 ] && [ "$sender" = "$leader" ] && [ "$target" != "$leader" ] &
   wake_watch; exit 0
 fi
 
+# 寄給領導的：先寫進 log 才去叫他，而且寄件人不陪著等。領導會在自己的 turn 裡反覆看 messages.log 等這一則，
+# 送達才寫的話，他等 log、寄件人等他閒下來，兩邊互等到逾時（評測實跑一次卡 7.5–9 分）。寄件人也不能
+# 前景等太久：領導看到 log 後接著跑 dk-chore --fix 要等他閒，又是互等。所以前景只試一小段，領導還在忙
+# 就改背景叫醒。DK_MSG_LOGGED＝背景那一份：log 已經有了，不再寫第二行。
+if [ "$target" = "$leader" ] && [ "$sender" != "$leader" ] && [ -z "${DK_MSG_LOGGED:-}" ]; then
+  echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+  fg="${DK_MSG_LEADER_WAIT_MS:-10000}"
+  if DK_MSG_WAIT_MS="$fg" deliver "$target" || { [ -n "$fallback" ] && DK_MSG_WAIT_MS="$fg" deliver "$fallback"; }; then
+    wake_watch; exit 0
+  fi
+  l="nohup"; ! command -v setsid >/dev/null 2>&1 || l="setsid"   # 寄件人的 pane 可能先被關掉
+  if [ "$chore" = 0 ]; then mkdir -p "$dir/.blocked"; q="$dir/.blocked/msgq-$target"; else q=""; fi
+  live="$lrec"; [ "$chore" = 1 ] || live="$dir/.panes"; [ -f "$live" ] || live=""
+  DK_MSG_LIVE="$live" DK_MSG_BG=1 DK_MSG_LOGGED=1 DK_MSG_QUEUED="${q:+1}" DK_MSG_TRIES="${DK_MSG_TRIES:-6}" "$l" "$0" "$target" "$text" </dev/null >/dev/null 2>&1 3>&- &
+  [ -z "$q" ] || ( flock -w 5 9 || true; echo "$!" >> "$q" ) 9>"$q.lock"
+  echo "dk-msg: 已寫進 messages.log；領導還在忙，改在背景等他閒下來再叫他，你直接往下做"
+  wake_watch; exit 0
+fi
 # 背景那一份：同一收件者一次只送一則、照送出順序（FIFO）。輪到自己＝佇列頭是自己的 pid；
 # 佇列頭的行程已經不在（被殺、機器重開）就剔掉它，免得後面整排永遠等下去。
 queue_wait() { # QUEUE — 回傳時自己已是佇列頭（最多等 DK_MSG_QUEUE_SEC 秒，預設一小時，過了就不排了）
@@ -389,11 +413,17 @@ while [ "$i" -le "$tries" ]; do
   # log 一律記解析後的名字，不記 pane id：那是人與 dk-wave-close 讀的那一欄。
   if deliver "$target" || { [ -n "$fallback" ] && deliver "$fallback"; }; then
     if [ "$chore" = 0 ] && { [ "$type" = TASK ] || [ "$type" = BUG ]; }; then redispatch "$target"; fi
-    echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"; note_rework || true; wake_watch; exit 0
+    [ -n "${DK_MSG_LOGGED:-}" ] || echo "$(dk_now) $sender -> $target [$type] $body" >> "$log"
+    note_rework || true; wake_watch; exit 0
   fi
   [ "$i" -lt "$tries" ] && sleep "${DK_MSG_RETRY_SEC:-5}"
   i=$((i+1))
 done
+! leader_moot || exit 0
+if [ -n "${DK_MSG_LOGGED:-}" ]; then
+  # 前面已有正常的一行；這行不能長得像 [DONE]，晚到時會被當成下一輪的完成訊號
+  echo "$(dk_now) $sender -> $target [UNDELIVERED] 叫不醒領導，內文見前面那則 [$type]" >> "$log"; wake_watch; exit 1
+fi
 echo "$(dk_now) $sender -> $target [UNDELIVERED] [$type] $body" >> "$log"
 [ "$chore" = 1 ] || [ "$sender" != "$leader" ] || dk_process "undelivered $target [$type]"
 echo "dk-msg: undelivered to $target (logged); note it in your state blocked_by and continue" >&2
