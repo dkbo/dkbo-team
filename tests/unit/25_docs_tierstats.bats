@@ -42,7 +42,7 @@ has() { # FILE WORD…
   f="$DK_ROOT/kinds/claude.sh"
   refute_grep -F 'trial:' "$f"
   grep -qF 'dk-metrics --all' "$f"
-  has "$f" 'KIND_PROFILES="efficient:lead=opus/low,work=sonnet/medium,review=opus/medium economy:lead=sonnet/medium,work=sonnet/medium,review=sonnet/medium"' \
+  has "$f" 'KIND_PROFILES="efficient:lead=opus/medium,work=sonnet/medium,review=opus/medium economy:lead=sonnet/medium,work=sonnet/medium,review=sonnet/medium"' \
     'KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,max haiku:low,medium,high,xhigh,max"' \
     'KIND_BLOCK_GRACE_SEC=150'
 }

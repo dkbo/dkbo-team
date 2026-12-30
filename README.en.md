@@ -108,7 +108,7 @@ Models come in two presets, switched with `DK_PROFILE` in `.dkbo/settings.env`:
 
 | Preset | Leader and planning | Implementation | Review |
 |---|---|---|---|
-| `efficient` (default) | Opus low | Sonnet medium | Opus medium |
+| `efficient` (default) | Opus medium | Sonnet medium | Opus medium |
 | `economy` | Sonnet medium | Sonnet medium | Sonnet medium |
 
 In subagent mode the leader is the session you opened; pick its model with `/model`.

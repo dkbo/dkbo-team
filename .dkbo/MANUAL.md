@@ -39,8 +39,8 @@
 - 多個產品一起管：`/dkbo-boss`（或說「開 BOSS」），見下方「BOSS 層」。
 - 實跑驗收 dkbo（改了版本、換了機器、懷疑哪裡壞了）：`/dkbo-verify`，見下方「實跑驗收」。
 - 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 照模型配法（見下）；`--kind` / `--model` / `--effort` 可逐次覆寫。
-- 模型配法（只管 claude）：`settings.env` 的 `DK_PROFILE`，兩種選一種，不分工作難易。`efficient`（效率版，預設）：領導與規劃 `opus/low`、做事 `sonnet/medium`、審查（計畫、程式、總審）`opus/medium`。`economy`（經濟版）：全部 `sonnet/medium`。輕量路線也照它。
-  - 子代理模式的領導就是你開的那個對話，設定改不到，自己用 `/model` 選：效率版建議 opus/low，經濟版建議 sonnet/medium。
+- 模型配法（只管 claude）：`settings.env` 的 `DK_PROFILE`，兩種選一種，不分工作難易。`efficient`（效率版，預設）：領導與規劃 `opus/medium`、做事 `sonnet/medium`、審查（計畫、程式、總審）`opus/medium`。`economy`（經濟版）：全部 `sonnet/medium`。輕量路線也照它。
+  - 子代理模式的領導就是你開的那個對話，設定改不到，自己用 `/model` 選：效率版建議 opus/medium，經濟版建議 sonnet/medium。
   - 想單獨改：一次性用 `--model`／`--effort`；某個角色固定改，在 `.dkbo/roles/<角色>.md` 加 `tiers:`。角色檔已有 `tiers:` 的（舊版改過的）照舊有效，刪掉那幾行就回到配法。舊設定 `DK_REVIEW_TIER="M"` 也照舊：審查改用做事那一種。
   - codex、agy 沒有配法，照 `.dkbo/kinds/<kind>.sh` 的 `KIND_DEFAULT_TIERS`：做事 M、審查與領導 L。
 - 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，人數照改動的等級，見下「審查分級」）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。

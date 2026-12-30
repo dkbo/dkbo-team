@@ -107,7 +107,7 @@ tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dk
 
 | 配法 | 領導與規劃 | 做事 | 審查 |
 |---|---|---|---|
-| `efficient` 效率版（預設） | Opus low | Sonnet medium | Opus medium |
+| `efficient` 效率版（預設） | Opus medium | Sonnet medium | Opus medium |
 | `economy` 經濟版 | Sonnet medium | Sonnet medium | Sonnet medium |
 
 子代理模式的領導是你自己開的對話，用 `/model` 選。

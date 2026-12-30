@@ -1,0 +1,1 @@
+- feat(settings): 效率版的領導與規劃用 opus/medium（原本大任務是 opus/low）；做事 sonnet/medium、審查 opus/medium 不變。特難與極難兩題只換領導實測，修到同一標準後合計：opus/medium 83.5 分、27.5 美元，opus/low 105.4 分、34.7 美元，sonnet/medium 118.5 分、28.0 美元。每種只跑一次，差距大半來自計畫拆一波或兩波，品質看不出差別。
