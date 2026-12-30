@@ -9,7 +9,7 @@ load 11_chore
   grep -q '^branch=-$' "$DK_ROOT/.sessions/chores/chore-frontend-1"
   split=$(grep '^pane split' "$HERDR_STUB_LOG"); [[ "$split" == *"--current --direction right --cwd $PROJECT --no-focus"* ]]
   [[ "$split" == *"--env DK_CHORE_FILE=$f"* ]]; [[ "$split" == *"--env DK_CHORE_CODE=0"* ]]
-  grep -q '^agent start chore-frontend-1 --kind claude --pane wC:p2 -- --model haiku --effort medium' "$HERDR_STUB_LOG"
+  grep -q '^agent start chore-frontend-1 --kind claude --pane wC:p2 -- --model sonnet --effort medium' "$HERDR_STUB_LOG"
   grep -q '| chore | working |' "$DK_ROOT/tasks/INDEX.md"
   refute_grep -q '^worktree create' "$HERDR_STUB_LOG"
 }

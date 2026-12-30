@@ -13,7 +13,7 @@ description: 只在使用者明確要求啟動 dkbo 團隊流程（或明確指�
 - 獨立、不改程式（翻譯、畫圖、整理） → `dk-chore <角色> "<交代>"`。對雜務員工回話要先等它閒：`herdr agent wait <agent> --until idle --timeout 300000 && herdr agent prompt <agent> "..."`（忙的時候直接 prompt 可能被吃掉；領導不用 dk-msg，員工用 `dk-msg leader`）；收到它的 `[DONE] from chore-…` 後看結果，再 `dk-chore-close <agent>`（`--code` 的測試綠了才合併回 main，見「程式雜務的測試關卡」）。懷疑漏收就看 `tasks/_chores/messages.log` 的 `[DONE]`；雜務檔一天一夾（`_chores/<日期>/`），堆多了在沒有雜務在跑時跑 `dk-chore-tidy` 歸檔。還活著的雜務是 `.dkbo/.sessions/chores/` 裡剩下的那些；雜務檔的 `status:` 不是完成訊號。
 - 獨立、改程式 → 看涉及檔案、是否落在在線成員所有權內、嚴重度，照 LEADER.md「流程級別」判級。
   - 判成小、沒撞在線成員的檔：講一句級別與原因就直接派雜務，不問人：預設走輕量路線 `dk-chore <角色> "<交代>" --light --files "<預計要改的檔>"`（多 repo 專案再加 `--repo <名>`），做法見下一條。不帶 `--light` 的 `--code` 沒有人審，只留給一兩行、改錯也看得出來的雜事（錯字、改數字、照指定內容貼上），或人指定不用審；交代裡叫員工把進度寫進雜務檔，換人時能接手。
-  - 輕量路線（1 位做、1 位審，預設都是 sonnet/medium，`--model`、`--review-model` 等可改）：做的人回 `[DONE]` → `dk-chore --review <agent>` 派審查；有必改或測試紅 → `dk-chore --fix <agent> "<一句>"` 退回，修完再 `--review`；報告「必改 0 條」→ `dk-chore-close <agent>`。做的人與審的人都續用原本那位，只有卡住或上下文快滿才帶 `--handoff "<原因>"` 換人。審完又有新 commit 要重審，不能 `--skip-tests`；碰到 `DK_RISK_PATHS` 會被擋，`--allow-risk` 也不放行，改走 `/dkbo-plan`。
+  - 輕量路線（1 位做、1 位審，模型照 `DK_PROFILE`，`--model`、`--review-model` 等可改）：做的人回 `[DONE]` → `dk-chore --review <agent>` 派審查；有必改或測試紅 → `dk-chore --fix <agent> "<一句>"` 退回，修完再 `--review`；報告「必改 0 條」→ `dk-chore-close <agent>`。做的人與審的人都續用原本那位，只有卡住或上下文快滿才帶 `--handoff "<原因>"` 換人。審完又有新 commit 要重審，不能 `--skip-tests`；碰到 `DK_RISK_PATHS` 會被擋，`--allow-risk` 也不放行，改走 `/dkbo-plan`。
   - 輕量路線的子代理模式：照印出的參數用 Agent 工具派，再 `dk-chore --agent-id <名> <id>` 記下來；它說人可能還在跑，就先 `TaskStop`，確認停了再帶 `--stopped` 重跑。
   - 小但撞到在線成員的檔：問人併入當前任務還是延後進 `tasks/BACKLOG.md`。
   - 中、大：建議開新任務，問人；告訴人「叫 `/dkbo-plan`（`.dkbo/skills/plan/SKILL.md`）」，不要自己開。

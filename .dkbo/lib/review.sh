@@ -63,9 +63,7 @@ dk_review_spec_check() { # KINDS TIER MODEL EFFORT CMD — 指定的 model／eff
   # 沒給的那一半照 dk-spawn 的規矩取檔位值。dk-spawn 自己也會驗，但那時前面幾位已經派出去了
   local k spec err rf="$DK_ROOT/roles/reviewer.md" bad=0
   for k in $1; do
-    if ! err=$( { dk_kind_load "$k"
-      if [ "$k" = "$(dk_fm "$rf" kind)" ]; then spec=$(dk_fm_tier "$rf" "$2")
-      else spec=$(printf '%s\n' "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$2" '$1==t{print $2}'); fi
+    if ! err=$( { spec=$(dk_kind_spec "$k" review "$2" "$rf") || exit 1
       dk_kind_args "$k" "${3:-${spec%%/*}}/${4:-${spec##*/}}" >/dev/null; } 2>&1 ); then
       echo "$5: ${err#dk: }" >&2; bad=1
     fi

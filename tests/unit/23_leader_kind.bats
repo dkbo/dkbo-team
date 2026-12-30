@@ -45,8 +45,8 @@ teardown() { teardown_project; }
   run bash -c '. "$DK_ROOT/lib/common.sh"; dk_settings 2>/dev/null; env | grep "^DK_REVIEW_TIER="'
   [ "$status" -eq 0 ]; [ "$output" = "DK_REVIEW_TIER=L" ]
 }
-@test "settings.env ships DK_REVIEW_TIER as the eighth key" {
-  grep -q '^DK_REVIEW_TIER=' "$DK_ROOT/settings.env"
+@test "settings.env 帶 DK_PROFILE" {
+  grep -q '^DK_PROFILE=' "$DK_ROOT/settings.env"
 }
 
 @test "並跑 AC2: DK_HOTSPOTS —— 本倉 settings.env 設熱點清單，seed 是空字串加一句註解" {

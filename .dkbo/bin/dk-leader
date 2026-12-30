@@ -29,8 +29,8 @@ if [ -n "$queue" ]; then
   [ "$run" = 0 ] || dk_die "--queue 不能與 --run 並用"
   [ -f "$queue" ] || dk_die "讀不到需求檔：$queue"
 fi
+ltier=$(dk_kind_spec "$kind" lead L) || exit 1
 dk_kind_load "$kind"
-ltier=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= '$1=="L"{print $2}')   # 領導用最高檔
 [ -n "$model" ]  || model="${ltier%%/*}"
 [ -n "$effort" ] || effort="${ltier##*/}"
 args=$(dk_kind_args "$kind" "$model/$effort")

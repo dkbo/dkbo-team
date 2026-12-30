@@ -1,10 +1,6 @@
 ---
 name: pm
 kind: claude
-tiers:
-  S: sonnet/medium
-  M: sonnet/medium
-  L: opus/low
 worktree: false
 group: dev
 mcp: []

@@ -547,3 +547,7 @@ link_ok() {
 @test "subworker fix4: symlink 專案、worktree 已不在但登記還在 → 重跑也會好" {
   link_cut; mv "$W" "$W.kept-1"; rm "$W.kept-1/.git"; link_ok
 }
+@test "DK_PROFILE=economy：領導也用 sonnet/medium" {
+  echo 'DK_PROFILE="economy"' >> "$DK_ROOT/settings.env"; run dk-leader pay 金流; [ "$status" -eq 0 ]
+  grep -q '^agent start leader-pay .*-- --model sonnet --effort medium' "$HERDR_STUB_LOG"
+}
