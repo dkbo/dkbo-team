@@ -63,6 +63,10 @@ emp() { # dev|review 指令 — 像真的子代理：先貼派工檔那段環境
   dk-chore frontend "other" --light --files x --kind codex >/dev/null
   grep -qx "spec=$want" "$DK_ROOT/.sessions/chores/chore-frontend-2"
 }
+@test "DK_PROFILE: 輕量路線跟著走，經濟版審的人也是 sonnet/medium" {
+  echo 'DK_PROFILE="economy"' >> "$DK_ROOT/settings.env"; made; run dk-chore --review "$A"; ok
+  grep -q "^agent start $A .*--model sonnet --effort medium" "$HERDR_STUB_LOG"; grep -q "^agent start $A-rv .*--model sonnet --effort medium" "$HERDR_STUB_LOG"
+}
 @test "AC1: 沒 --files、測試指令空的、角色是 reviewer、模型不合法 → exit 1 而且什麼都不留" {
   run dk-chore frontend "fix" --light; no; says --files; nothing_left
   run dk-chore frontend "fix" --light --files " "; no; nothing_left
@@ -94,7 +98,7 @@ emp() { # dev|review 指令 — 像真的子代理：先貼派工檔那段環境
   grep "^agent prompt $A-rv " "$HERDR_STUB_LOG" | tail -1 | grep -qF "r2.report.md"
   report 2 0; said "$A-rv"; run dk-chore-close "$A"; ok; says merged 輕量
   [ -f "$P/x.txt" ]; [ ! -d "$WT" ]; [ ! -e "$REC" ]; [ ! -e "$LD" ]; [ "$(grep -c '^pane close' "$HERDR_STUB_LOG")" -eq 2 ]
-  f=$(chore_files); for w in "$A（claude sonnet/medium）" "$A-rv（claude sonnet/medium）" '第 1 輪 2 條' '第 2 輪 0 條' '換人：沒有' '測試：綠' '結果：merged'; do
+  f=$(chore_files); for w in "$A（claude sonnet/medium）" "$A-rv（claude opus/medium）" '第 1 輪 2 條' '第 2 輪 0 條' '換人：沒有' '測試：綠' '結果：merged'; do
     grep -qF "$w" "$f" || { echo "紀錄缺 $w"; cat "$f"; false; }; done
   grep '| fix | chore | done |' "$DK_ROOT/tasks/INDEX.md" | grep -F 輕量 | grep -qF '必改 2→0'
 }

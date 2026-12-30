@@ -102,7 +102,16 @@ Details, dispatch steps and the verified versions are in [.dkbo/SUBAGENTS.md](.d
 
 ## Roles and kinds
 
-Role files live in `.dkbo/roles/<role>.md`. The frontmatter declares the kind and the S/M/L tiers (model and effort); the body is the job description and the definition of done. `/dkbo-add-role` adds a new one.
+Role files live in `.dkbo/roles/<role>.md`. The frontmatter declares the kind; the body is the job description and the definition of done. `/dkbo-add-role` adds a new one.
+
+Models come in two presets, switched with `DK_PROFILE` in `.dkbo/settings.env`:
+
+| Preset | Leader and planning | Implementation | Review |
+|---|---|---|---|
+| `efficient` (default) | Opus low | Sonnet medium | Opus medium |
+| `economy` | Sonnet medium | Sonnet medium | Sonnet medium |
+
+In subagent mode the leader is the session you opened; pick its model with `/model`.
 
 | Role | In one line |
 |---|---|
@@ -189,7 +198,7 @@ All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls
 | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
 | `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log |
-| `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers, count and tier chosen by `dk-tier`; `--model` / `--effort` override |
+| `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers, count chosen by `dk-tier`; `--model` / `--effort` override |
 | `dk-tier [N]` | Grade a diff small / medium / heavy from its code lines and risk categories; `--raise heavy "<reason>"` moves it up |
 | `dk-wave-close` | Four gates, then close panes and commit the wave inside the worktree |
 | `dk-known-red add` / `list` / `report` | Register tests that were already red when the task started (confirmed by running them at the base commit). Wave close and main-sync let only those through, never report it as a full pass, and `--auto` waits for you. bats only, single repo |
@@ -208,7 +217,7 @@ All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls
 | `dk-verify` | Live check of dkbo: `setup`, `start "<your words>"`, `wait`, `check`, `clean` (see `/dkbo-verify`) |
 | `dk-chore-tidy` | File chore notes under their date folder, archive `messages.log` (only when no chore is running) |
 | `dk-watch` | Background watcher: pushes `[BLOCKED]` when a worker is stuck on an approval, `[TIMEOUT]` when a reviewer overruns, and trips the breaker for that kind (a reviewer still working only gets a reminder, no breaker); dev / qa idle too long without delivering also get a `[TIMEOUT]` (no breaker). `--ensure` restarts it idempotently (dk-spawn, dk-wave-open and dk-resume all call it); `--chores` watches the chore side; the task watcher also refreshes the tab title on each pass |
-| `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, tier L of that kind); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane (a subagent task opens no tab; the same session carries on); print the version |
+| `dk-leader` / `dk-version` | Start a second leader (kind from `DK_LEADER_KIND`, model from `DK_PROFILE`); `--run` materializes the task (worktrees per `DK_REPOS`, a task tab in the workspace you invoke `/dkbo-run` from) and hands off to the execution leader in that tab's root pane (a subagent task opens no tab; the same session carries on); print the version |
 | `dk-title` | `dk-title [<short>]` shows the task's tab and session titles and whether the tab was renamed by hand; `set [<short>] "<name>"` renames the task and updates the tab at once; `auto [<short>]` goes back to the automatic name |
 
 ## Layout of the repo
@@ -221,7 +230,7 @@ All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls
   SUBAGENTS.md        subagent mode (dispatch without herdr)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_REVIEW_TIER, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE, DK_WORKERS
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_PROFILE, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE, DK_WORKERS
   settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from

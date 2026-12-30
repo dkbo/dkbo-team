@@ -10,7 +10,7 @@ teardown() { teardown_project; }
   [[ "$split" == *"--env DK_TASK_DIR=$d"* ]]; [[ "$split" == *"--env DK_ROLE=frontend"* ]]
   [[ "$split" == *"--env DK_AGENT=login-frontend-cart"* ]]; [[ "$split" == *"--env DK_LEADER=leader-login"* ]]
   [[ "$split" == *"--env DK_ISOLATED=0"* ]]
-  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model opus --effort low --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
+  grep -q '^agent start login-frontend-cart --kind claude --pane wC:p2 -- --model sonnet --effort medium --permission-mode auto --add-dir '"$PROJECT"' --name login-frontend-cart --settings '"$DK_ROOT"'/hooks/claude-employee.settings.json$' "$HERDR_STUB_LOG"
   p=$(grep '^agent prompt login-frontend-cart' "$HERDR_STUB_LOG")
   [[ "$p" == *"$DK_ROOT/roles/frontend.md"* ]]; [[ "$p" == *"$d/brief.md"* ]]; [[ "$p" == *"$d/state/frontend-cart.report.md"* ]]
   [[ "$p" == *"$d/state/frontend-cart.md"* ]]; [[ "$p" == *"禁止使用 subagent"* ]]; [[ "$p" == *"--wait --until working --timeout 15000" ]]
@@ -32,7 +32,9 @@ teardown() { teardown_project; }
 }
 @test "spawn fails on unknown role or tier without S" {
   run dk-spawn designer; [ "$status" -eq 1 ]
-  run dk-spawn reviewer --tier S; [ "$status" -eq 1 ]
+  run dk-spawn backend --tier X; [ "$status" -eq 1 ]
+  sed -i 's/^kind: claude/&\ntiers:\n  M: sonnet\/low\n  L: opus\/high/' "$DK_ROOT/roles/reviewer.md"   # 角色檔自己寫了 tiers: 就照它
+  run dk-spawn reviewer --tier S; [ "$status" -eq 1 ]; [[ "$output" == *"no tier S"* ]]
 }
 @test "worktree:false role splits beside the leader in the main tree" {
   run dk-spawn pm; [ "$status" -eq 0 ]
@@ -424,7 +426,20 @@ model_lines() { sed -n 's/^[^ ]* \(model .*\)$/\1/p' "$d/process.md"; }
 
 @test "tierstats AC1: reviewer 與 qa 也記，group 取角色檔" {
   dk-spawn reviewer p1 --tier L >/dev/null
-  [ "$(model_lines)" = "model - login-reviewer-p1 review claude L opus/low" ]
+  [ "$(model_lines)" = "model - login-reviewer-p1 review claude L opus/medium" ]
+}
+
+@test "DK_PROFILE: 效率版做事 sonnet、審查 opus/medium；經濟版全 sonnet；角色檔的 tiers: 與旗標蓋過；亂填就停" {
+  for t in S M L; do dk-spawn backend "b$(tr SML sml <<< "$t")" --tier $t >/dev/null; done
+  [ "$(model_lines | grep -c ' sonnet/medium$')" -eq 3 ]; dk-spawn qa >/dev/null; model_lines | tail -1 | grep -q ' sonnet/medium$'
+  echo 'DK_PROFILE="economy"' >> "$DK_ROOT/settings.env"
+  dk-spawn reviewer p1 --tier L >/dev/null; model_lines | tail -1 | grep -q 'reviewer-p1 .* sonnet/medium$'
+  dk-spawn reviewer p2 --tier L --model opus --effort high >/dev/null; model_lines | tail -1 | grep -q ' opus/high$'
+  sed -i 's/^kind: claude/&\ntiers:\n  S: haiku\/low\n  M: opus\/low\n  L: opus\/max/' "$DK_ROOT/roles/frontend.md"
+  dk-spawn frontend x >/dev/null; model_lines | tail -1 | grep -q ' opus/low$'
+  dk-spawn frontend y --kind codex >/dev/null; model_lines | tail -1 | grep -q ' gpt-5.5/medium$'
+  echo 'DK_PROFILE="cheap"' >> "$DK_ROOT/settings.env"; n=$(model_lines | wc -l)
+  run dk-spawn backend z; [ "$status" -eq 1 ]; [[ "$output" == *"DK_PROFILE"*economy* ]]; [ "$(model_lines | wc -l)" -eq "$n" ]
 }
 
 @test "tierstats AC1: --kind 換 kind 記該 kind 的預設檔位" {
@@ -535,10 +550,10 @@ sub_wave() { sub_mode; fixture_brief "$d"; sed -i 's/^DK_WAVE=.*/DK_WAVE="1"/' "
   [ "$out" = "login-backend subagent" ]
   grep -Eq '^login-backend subagent [0-9]{10} dev 0 0$' "$d/.panes"
   grep -Eq '^[^ ]+ spawn login-backend \(claude L\)$' "$d/process.md"
-  grep -Eq '^[^ ]+ model 1 login-backend dev claude L opus/low$' "$d/process.md"
+  grep -Eq '^[^ ]+ model 1 login-backend dev claude L sonnet/medium$' "$d/process.md"
   [ "$(cat "$d/.blocked/login-backend.spawn")" = "$(cksum < "$d/state/backend.md")" ]; [ ! -e "$d/.blocked/wave-1.devdone" ]
   f="$d/briefs/backend.dispatch.md"; [ -s "$f" ]
-  for s in 'subagent_type: dkbo-worker' 'description: login-backend' 'model: opus' 'effort: low' 'run_in_background: true' \
+  for s in 'subagent_type: dkbo-worker' 'description: login-backend' 'model: sonnet' 'effort: medium' 'run_in_background: true' \
            "prompt: 讀 $f 並照做" 'dk-process "agent-id login-backend <'; do
     grep -qF -- "$s" <<< "$stderr" || { echo "缺：$s"; echo "$stderr"; false; }
   done
@@ -569,7 +584,7 @@ sub_wave() { sub_mode; fixture_brief "$d"; sed -i 's/^DK_WAVE=.*/DK_WAVE="1"/' "
   for s in backend codex '--kind claude' '--workers panes'; do [[ "$output" == *"$s"* ]] || { echo "缺 $s：$output"; false; }; done
   run dk-spawn qa --kind codex; [ "$status" -eq 1 ]; [[ "$output" == *codex* ]]
   [ ! -s "$d/.panes" ]; refute_grep ' spawn ' "$d/process.md"; [ ! -e "$d/briefs/backend.dispatch.md" ]
-  run dk-spawn backend --kind claude --tier L; [ "$status" -eq 0 ]; [[ "$output" == *"model: opus"* ]]
+  run dk-spawn backend --kind claude --tier L; [ "$status" -eq 0 ]; [[ "$output" == *"model: sonnet"* ]]
 }
 @test "subworker AC5: qa 的派工檔叫它寫完 state 就結束等續傳訊，不提「送來 [DONE]」；dev 的有 TDD" {
   sub_wave; dk-spawn backend 2>/dev/null; dk-spawn qa 2>/dev/null

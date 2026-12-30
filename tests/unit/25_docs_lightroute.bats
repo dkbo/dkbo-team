@@ -15,23 +15,18 @@ line_has() { # FILE ANCHOR WORD…
   for w in "$@"; do [[ "$l" == *"$w"* ]] || { echo "$f 「$a」那一行缺 $w"; return 1; }; done
 }
 
-@test "lightroute AC12: M 是 sonnet/medium、L 是 opus/low，S 不動，表跟角色檔一致" {
-  local r t want v row
-  . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"
-  while read -r r want; do
-    [ "$(for t in S M L; do v=$(dk_fm_tier "$DK_ROOT/roles/$r.md" $t); printf '%s ' "${v:-—}"; done)" = "$want " ] || { echo "$r 的三檔不是 $want"; false; }
-    row="| $r | claude | ${want// / | } |"
-    grep -qF -- "$row" "$DK_ROOT/roles/README.md" || { echo "表缺 $row"; false; }
-  done <<'T'
-backend haiku/medium sonnet/medium opus/low
-frontend haiku/medium sonnet/medium opus/low
-pm sonnet/medium sonnet/medium opus/low
-qa sonnet/medium sonnet/medium opus/low
-it haiku/high sonnet/medium opus/low
-reviewer — sonnet/medium opus/low
-T
-  line_has "$DK_ROOT/skills/init/SKILL.md" '2b. ' '`sonnet/medium`' '`opus/low`' '`KIND_DEFAULT_TIERS`'
-  line_has "$DK_ROOT/skills/add-role/SKILL.md" '4. ' '`KIND_DEFAULT_TIERS`'
+@test "lightroute AC12: 出廠角色檔不寫模型，說明表跟 KIND_PROFILES 一致" {
+  local r f who
+  . "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/frontmatter.sh"; . "$DK_ROOT/lib/kinds.sh"; dk_kind_load claude
+  for r in backend frontend pm qa it reviewer; do
+    refute_grep '^tiers:' "$DK_ROOT/roles/$r.md"; grep -qF "| $r | claude |" "$DK_ROOT/roles/README.md"
+  done
+  for p in efficient economy; do
+    row=""; for who in lead work review; do row="$row $(DK_PROFILE=$p dk_kind_spec claude $who M) |"; done
+    grep -F "| \`$p\`" "$DK_ROOT/roles/README.md" | grep -qF -- "$row" || { echo "表跟 $p 對不上：$row"; false; }
+  done
+  line_has "$DK_ROOT/skills/init/SKILL.md" '2b. ' '`DK_PROFILE`' '`KIND_DEFAULT_TIERS`'
+  line_has "$DK_ROOT/skills/add-role/SKILL.md" '4. ' '`DK_PROFILE`'
 }
 
 @test "lightroute AC13: 修必改、補漏續用原本那位，跟第二輪換腦袋的關係說清楚" {

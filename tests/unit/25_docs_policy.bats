@@ -106,10 +106,9 @@ teardown() { teardown_project; }
 @test "AC17: 波中改 brief 只請原 dev 重做時要回 [FIXED]，不再回 [DONE]" {
   grep -q -- '回 `\[FIXED\]`' "$DK_ROOT/skills/run/SKILL.md"
 }
-@test "檔位：S 只給純機械工作，審查後的修復波至少 M" {
-  grep -q -- 'S 只給純機械的工作' "$DK_ROOT/skills/plan/SKILL.md"
-  grep -q -- '審查後的修復波成員至少 M' "$DK_ROOT/skills/run/SKILL.md"
-  grep -q -- 'S 純機械照做' "$DK_ROOT/skills/add-role/SKILL.md"
+@test "難度欄只看份量、不決定模型；三份文件不再教人選檔位" {
+  grep -q -- '不決定模型' "$DK_ROOT/skills/plan/SKILL.md"
+  refute_grep -F -- '--tier' "$DK_ROOT/skills/run/SKILL.md"; refute_grep -F '三檔' "$DK_ROOT/skills/add-role/SKILL.md"
 }
 @test "整枝評議判不修時 ruling 要標明前提是實測還是推測" {
   grep -q -- '前提是\*\*實測\*\*還是\*\*推測\*\*' "$DK_ROOT/skills/run/SKILL.md"
@@ -119,10 +118,10 @@ teardown() { teardown_project; }
   grep -q -- 'review task skipped: 單波' "$DK_ROOT/skills/run/SKILL.md"
   grep -q -- '這一輪就算下一輪整枝評議' "$DK_ROOT/skills/run/SKILL.md"
 }
-@test "reviewer 出廠檔位是 L（settings、seed、dk_settings 預設一致）" {
-  grep -q '^DK_REVIEW_TIER="L"' "$REPO_ROOT/.dkbo/settings.env"
-  grep -q '^DK_REVIEW_TIER="L"' "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
-  grep -q 'DK_REVIEW_TIER="L"$' "$REPO_ROOT/.dkbo/lib/common.sh"
+@test "出廠是效率版（settings、seed、dk_settings 預設一致）" {
+  grep -q '^DK_PROFILE="efficient"' "$REPO_ROOT/.dkbo/settings.env"
+  grep -q '^DK_PROFILE="efficient"' "$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
+  grep -q 'DK_PROFILE="efficient"$' "$REPO_ROOT/.dkbo/lib/common.sh"
 }
 @test "晚到的 reviewer 算在它的那一輪：計畫審查等該輪全員，不再達人數就走" {
   f="$DK_ROOT/skills/plan/SKILL.md"

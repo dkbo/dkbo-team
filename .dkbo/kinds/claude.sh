@@ -2,31 +2,11 @@
 # shellcheck disable=SC2034  # KIND_* are read by lib/kinds.sh after sourcing
 # 每個 model 各自宣告它真的支援的 effort（不是 models × efforts 的笛卡兒積）。
 KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,max haiku:low,medium,high,xhigh,max"
-# 三檔全換 opus、只用 effort 分檔（2026-09-23，Opus 5.5 發布隔天）：Artificial Analysis 的
-# opus/medium 已追平 fable/high、成本約三分之一；Vals 的 Terminal-Bench 2.1 opus 87.6% 對 sonnet 74.5%。
-# Anthropic 的〈What a task costs on Opus 5.5〉也說機械式改動留在 Opus 5.5 low，Sonnet/Haiku 只給查找、不給寫碼。
-# 2026-09-30 Sonnet 5.5 更新後的 AA（分數／每題成本／總回應時間）：
-#   S 段  opus/low 42 $0.55 20.4s  對  sonnet/medium 41 $0.59 6.8s —— 打平而快三倍，是 S 檔候選
-#        （舊的 sonnet/low 24 分已作廢，新 sonnet/low 尚無分數）
-#   M 段  opus/medium 51 $1.34 31s 仍優於 sonnet/high 47 $1.08、sonnet/xhigh 52 $2.74
-#   L 段  opus/high 54 $1.82 42s；opus/xhigh 56 $3.46 137s、opus/max 58 $5.98 691s 邊際太差
-# 2026-10-04 S 檔改 sonnet/medium、M 檔改 sonnet/high、L 檔降到 opus/medium（未等實跑數據，
-# 使用者直接拍板；之後看 dk-metrics --all 的首次通過率）。opus/high 不再是任何檔位的預設，只在兩處用 --effort high 拉上去：整枝評議
-# （dk-review --task --tier L --effort high）與已是 L 檔的第二輪換腦袋（dk-spawn --handoff --tier L --effort high）。
-# 品質出問題就退回 M=sonnet/high／L=opus/medium，依據看 dk-metrics --all 的首次通過率。
-# sonnet 留在 KIND_MODEL_EFFORTS 供 dk-spawn／dk-leader 的 --model 手動指定。
-# 2026-10-08 Haiku 5.5（10/7 發布，第一個有 effort 的 Haiku）進 frontend、backend、it 的 S 檔；KIND_DEFAULT_TIERS 不動。
-#   AA：haiku/medium 34 $0.05 TTFT 13.4s、haiku/high 38 $0.08 TTFT 28s（sonnet/medium 41 $0.48 TTFT 2s）。
-#   FrontierCode（窄範圍寫碼）medium 41.6% ≈ high 41.9%、max 46.4%；Terminal-Bench 4.0 medium 約 20%、max 39.2%（sonnet 70.6%）。
-#   所以單點改動的 frontend、backend 用 medium；多步驟終端操作的 it 用 high；xhigh/max 成本逼近 sonnet、延遲到分鐘級，不用。
-#   qa、pm、reviewer 是抓錯的關卡，不換。M 檔不用 haiku/max：成本與 sonnet/high 同級、終端題約一半、TTFT 415s。
-#   Claude Code 2.1.293 的 haiku 別名仍指 4.5：使用者層 settings.json 設 env ANTHROPIC_DEFAULT_HAIKU_MODEL=claude-haiku-5-5，
-#   別名更新後刪掉即可；這裡只寫別名，不寫版本。品質出問題（看 dk-metrics --all 的首次通過率）退回 sonnet/medium。
-# 2026-12-29 M 檔改 sonnet/medium、L 檔改 opus/low，六個角色與領導都照這樣（取代上面 10-04 的 M、L）：同一批小、中、大題目
-#   各用 sonnet/medium、opus/low、opus/medium 跑一次（子代理與多窗格各一輪，共 18 次），隱藏測試全過，差別只在花費。
-#   子代理：中題 sonnet/medium $1.98、opus/low $2.99；大題 opus/low 8.7 分 $4.29、sonnet/medium 10.8 分 $3.77、
-#   opus/medium 15.6 分 $8.24。每種只跑一次；haiku 沒測，S 檔不動。整枝評議與第二輪換腦袋仍用 --effort high 拉上去。
-KIND_DEFAULT_TIERS="S=sonnet/medium M=sonnet/medium L=opus/low"
+# 兩種配法，settings.env 的 DK_PROFILE 選一個：lead＝領導與規劃、work＝做事的人（不分工作難易）、review＝計畫審查、程式審查與總審。
+# 2026-12-30 使用者拍板（取代原本 S/M/L 三檔）。依據是同一批題目各跑一次的評測：sonnet/medium 花費最低、第一次漏的小缺口最多，
+# opus/medium 漏得最少，所以做事用前者、抓漏用後者。混搭本身還沒實測，品質看 dk-metrics --all 的首次通過率。
+# 角色檔自己寫了 tiers: 的照角色檔；--model、--effort 逐次覆寫。只寫別名，不寫版本。
+KIND_PROFILES="efficient:lead=opus/low,work=sonnet/medium,review=opus/medium economy:lead=sonnet/medium,work=sonnet/medium,review=sonnet/medium"
 KIND_PROMPT_QUEUES=unknown   # layer-3 smoke updates this: does a prompt sent while working queue?
 # auto 而非 acceptEdits：員工的 cwd 是 worktree，但切片、state、report 都在主樹的 .dkbo/ 下，
 # acceptEdits 不放行工作區外的讀寫，也不放行任何 shell —— 實跑時每位員工都卡在第一個動作。
