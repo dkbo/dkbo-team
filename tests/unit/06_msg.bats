@@ -42,7 +42,7 @@ teardown() { teardown_project; }
   DK_AGENT=chore-it-1 DK_ROLE=it DK_CHORE_FILE="$DK_ROOT/tasks/_chores/x.md" DK_LEADER=wB:p1 \
     run dk-msg leader "[DONE] 5 處文件已改，未 commit"
   [ "$status" -eq 0 ]
-  grep -q '^agent wait wB:p1 --until idle --until done --timeout 300000$' "$HERDR_STUB_LOG"
+  grep -q '^agent wait wB:p1 --until idle --until done --timeout 10000$' "$HERDR_STUB_LOG"
   grep -q '^agent prompt wB:p1 \[DONE\] from chore-it-1: 5 處文件已改，未 commit$' "$HERDR_STUB_LOG"
   grep -Eq '^[0-9T:-]+ chore-it-1 -> wB:p1 \[DONE\] 5 處文件已改，未 commit$' "$DK_ROOT/tasks/_chores/messages.log"
 }
@@ -697,12 +697,51 @@ reminder='dk-msg: 這是退回的話記一行 dk-process "rework <波> <成員> 
   DK_MSG_BG=1 dk-msg login-backend "[BUG] 還有一處"; [ -f "$snap" ]                  # 再指派就是新的一輪
   DK_AGENT=login-backend dk-msg leader "[DONE] 好了"; [ ! -f "$snap" ]
 }
-@test "donelatch: reviewer 的 [DONE] 最後送不到，照舊記 [UNDELIVERED] 並回非零" {
+busy_leader() { # agent wait 照 --timeout 真的等；$BATS_TEST_TMPDIR/open 出現才算領導閒下來
+  mkdir -p "$BATS_TEST_TMPDIR/busy"; export DK_MSG_LEADER_WAIT_MS=200 DK_MSG_WAIT_MS=8000
+  cat > "$BATS_TEST_TMPDIR/busy/herdr" <<SH
+#!/usr/bin/env bash
+if [ "\$1 \$2" = "agent wait" ]; then
+  for _ in \$(seq 1 \$(( \${!#} / 100 ))); do [ -f "$BATS_TEST_TMPDIR/open" ] && break; sleep 0.1; done
+  [ -f "$BATS_TEST_TMPDIR/open" ] || exit 1
+fi
+exec "$REPO_ROOT/tests/stub/herdr" "\$@"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/busy/herdr"; export PATH="$BATS_TEST_TMPDIR/busy:$PATH"
+}
+@test "寫給 leader 的先進 log：領導忙著看 log 也看得到，寄件人不陪等；他閒下來才叫，log 只有一行" {
+  d="$DK_ROOT/tasks/$(date +%F)-login"; rv_panes "$d"; busy_leader
+  DK_AGENT=login-reviewer-a run dk-msg leader "[DONE] 看完了"
+  [ "$status" -eq 0 ]; [[ "$output" == *"領導還在忙"* ]]
+  [ "$(grep -c 'login-reviewer-a -> leader-login \[DONE\] 看完了' "$d/messages.log")" -eq 1 ]
+  refute_grep '^agent prompt leader-login' "$HERDR_STUB_LOG"
+  : > "$BATS_TEST_TMPDIR/open"
+  wait_log '^agent prompt leader-login \[DONE\] from login-reviewer-a: 看完了$' "$HERDR_STUB_LOG"
+  sleep 0.3; [ "$(grep -c '看完了' "$d/messages.log")" -eq 1 ]
+  [ "$(grep -c '^agent prompt leader-login' "$HERDR_STUB_LOG")" -eq 1 ]
+}
+@test "寫給 leader 的一直叫不醒：另記一行 [UNDELIVERED]，長得不像 [DONE]" {
   d="$DK_ROOT/tasks/$(date +%F)-login"; rv_panes "$d"; printf 'status: done\n' > "$d/state/reviewer-a.md"
   DK_MSG_BG=1 dk-msg login-reviewer-a "[TASK] 複看第二輪"
-  HERDR_STUB_FAIL="agent wait" DK_MSG_TRIES=1 DK_AGENT=login-reviewer-a run dk-msg leader "[DONE] 看完了"
-  [ "$status" -eq 1 ]
-  grep -q 'login-reviewer-a -> leader-login \[UNDELIVERED\] \[DONE\] 看完了' "$d/messages.log"
+  HERDR_STUB_FAIL="agent wait" DK_MSG_TRIES=2 DK_MSG_RETRY_SEC=0 DK_AGENT=login-reviewer-a run dk-msg leader "[DONE] 看完了"
+  [ "$status" -eq 0 ]
+  wait_log 'login-reviewer-a -> leader-login \[UNDELIVERED\] 叫不醒領導' "$d/messages.log"
+  [ "$(grep -c 'leader-login \[DONE\] 看完了' "$d/messages.log")" -eq 1 ]
+  refute_grep -F '[UNDELIVERED] [DONE]' "$d/messages.log"
+}
+@test "寫給 leader 的還在背景等，任務就結案了：不再叫他，也不再寫 log" {
+  d="$DK_ROOT/tasks/$(date +%F)-login"; rv_panes "$d"
+  HERDR_STUB_FAIL="agent wait" DK_MSG_TRIES=3 DK_MSG_RETRY_SEC=1 DK_AGENT=login-reviewer-a run dk-msg leader "[DONE] 看完了"
+  [ "$status" -eq 0 ]; rm -f "$d/.panes"; sleep 3.5
+  refute_grep UNDELIVERED "$d/messages.log"; refute_grep '^agent prompt' "$HERDR_STUB_LOG"
+}
+@test "輕量雜務：領導在 turn 裡看到 [DONE] 就收尾，背景那一份不再叫他" {
+  rm -f "$DK_ROOT/.sessions/"* 2>/dev/null || true; mkdir -p "$DK_ROOT/.sessions/chores"; busy_leader
+  printf 'light=1\nworkers=panes\n' > "$DK_ROOT/.sessions/chores/chore1"; log="$DK_ROOT/tasks/_chores/messages.log"
+  DK_AGENT=chore1 DK_ROLE=it DK_CHORE_FILE="$DK_ROOT/tasks/_chores/x.md" DK_LEADER=wB:p1 DK_MSG_RETRY_SEC=0 run dk-msg leader "[DONE] 改好了"
+  [ "$status" -eq 0 ]; grep -q 'chore1 -> wB:p1 \[DONE\] 改好了' "$log"
+  rm "$DK_ROOT/.sessions/chores/chore1"; : > "$BATS_TEST_TMPDIR/open"; sleep 1
+  refute_grep '^agent prompt' "$HERDR_STUB_LOG"; [ "$(wc -l < "$log")" -eq 1 ]
 }
 
 # ── 子代理模式 ────────────────────────────────────────────────────────────────

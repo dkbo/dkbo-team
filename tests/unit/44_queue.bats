@@ -319,6 +319,33 @@ big() { # 原話 — 兩波、四位成員，其餘六條都過
   auto; [ "$status" -eq 6 ]; grep -q 'DK_RISK_PATHS 的 src/core/ledger.js' "$d/process.md"
   sed -i '/^| 2 | 實作/d; /^| 1 | 實作 | frontend-a/d' "$d/brief.md"; auto; [ "$status" -eq 0 ]
 }
+mkf() { local f; for f in "$@"; do mkdir -p "$PROJECT/$(dirname "$f")"; echo x > "$PROJECT/$f"; done; git -C "$PROJECT" add -A; git -C "$PROJECT" commit -qm files; }
+@test "大任務：可改範圍寫成資料夾，裡面現有的危險檔也要停；點名是哪一個檔" {
+  big "做到合併"; mkf src/store/lock.js src/store/items.js pkg/a/b/userLogin.ts pkg/util/x.ts
+  while IFS='|' read -r g f k; do
+    sed -i '/gate1-held/d' "$d/process.md"; owner1 "$g"; auto; [ "$status" -eq 6 ] || { echo "漏放：$g"; false; }
+    grep -qF "可改範圍 $g 裡的 $f 看起來是危險類別「$k」" "$d/process.md" || { cat "$d/process.md"; false; }
+  done <<'T'
+src/store/**|src/store/lock.js|併發與鎖
+src/store|src/store/lock.js|併發與鎖
+src/**|src/store/lock.js|併發與鎖
+pkg/**|pkg/a/b/userLogin.ts|登入與權限
+T
+  echo x > "$PROJECT/pkg/util/refund.ts"   # 還沒 add 的也看
+  sed -i '/gate1-held/d' "$d/process.md"; owner1 'pkg/util/**'; auto; [ "$status" -eq 6 ]; grep -q 'pkg/util/refund.ts' "$d/process.md"
+}
+@test "大任務：一般資料夾、還不存在的資料夾、只有測試或文件帶到危險字的照樣放行" {
+  big "做到合併"; mkf src/ui/list.js src/ui/lock.test.js src/ui/login.md src/ui/tests/auth.js 'src/ui/中文 檔.js' src/store/lock.js
+  owner1 'src/ui/**, src/new/**, src/store/items.js'; auto; [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+@test "大任務：多 repo 時照前綴看對的 repo；repo 不在清單上就停" {
+  big "做到合併"; mkf src/store/items.js; mkdir "$PROJECT/web"; git -C "$PROJECT/web" init -q; mkdir -p "$PROJECT/web/src/store"; echo x > "$PROJECT/web/src/store/lock.js"
+  echo 'DK_REPOS="api=. web=web"' >> "$DK_ROOT/settings.env"
+  run bash -c '. "$DK_ROOT/lib/common.sh"; . "$DK_ROOT/lib/repos.sh"; . "$DK_ROOT/lib/tier.sh"; dk_tier_tree_risks "$PROJECT" "src/**"; echo --; dk_tier_tree_risks "$PROJECT/web" "src/**"; echo --; dk_tier_tree_risks /nope "src/**" || echo 列不出'
+  [ "$output" = $'--\n併發與鎖\tsrc/store/lock.js\n--\n列不出' ] || { echo "$output"; false; }
+  owner1 'web:src/store/**'; auto; [ "$status" -eq 6 ]; grep -qF '可改範圍 web:src/store/** 裡的 src/store/lock.js' "$d/process.md"
+  sed -i '/gate1-held/d' "$d/process.md"; owner1 'nope:src/store/**'; auto; [ "$status" -ne 0 ]; refute_grep 'gate1 approved' "$d/process.md"
+}
 @test "大任務：計畫沒審過、結案方式等人，說過做到合併也停" {
   big "做到合併"; sed -i '/brief-review/d' "$d/process.md"; dk-process "brief-review skipped: 太小"
   sed -i 's/^結案方式：.*/結案方式：等人/' "$d/brief.md"; auto; held '沒有審過.*；.*等人'

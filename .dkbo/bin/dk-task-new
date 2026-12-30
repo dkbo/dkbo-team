@@ -65,10 +65,26 @@ auto_glob_check() { # GLOB（已去掉 <名>: 前綴）— 判得了而且沒碰
   done
 }
 auto_risk_check() { # GLOB（可帶 <名>: 前綴）— 大任務才看：碰到 DK_RISK_PATHS 或內建危險類別就停下
-  local s hit k
-  s=$(dk_glob_split "$1")
-  if hit=$(dk_light_overlap "${s%%$'\t'*}" "${s#*$'\t'}"); then hold "可改範圍 $1 碰到 DK_RISK_PATHS 的 ${hit#*$'\t'}"; fi
-  while IFS= read -r k; do [ -z "$k" ] || hold "可改範圍 $1 看起來是危險類別「$k」"; done <<< "$(dk_tier_path_risks "${s#*$'\t'}")"
+  local s hit k f name g rn rp out known=$'\n' found=0
+  s=$(dk_glob_split "$1"); name="${s%%$'\t'*}"; g="${s#*$'\t'}"
+  if hit=$(dk_light_overlap "$name" "$g"); then hold "可改範圍 $1 碰到 DK_RISK_PATHS 的 ${hit#*$'\t'}"; fi
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    known="$known$k"$'\n'; hold "可改範圍 $1 看起來是危險類別「$k」"
+  done <<< "$(dk_tier_path_risks "$g")"
+  # 寫成整個資料夾時名字看不出來（src/store/** 裡有 lock.js），所以裡面現有的檔也看。整倉（**）本來就停
+  [ "$g" != '**' ] || return 0
+  while read -r rn rp; do
+    [ -z "$name" ] || [ "$name" = "$rn" ] || continue
+    found=1
+    out=$(dk_tier_tree_risks "$rp" "$g") || { hold "可改範圍 $1 裡有哪些檔列不出來"; continue; }
+    while IFS=$'\t' read -r k f; do
+      [ -n "$k" ] || continue
+      case "$known" in *$'\n'"$k"$'\n'*) continue;; esac
+      known="$known$k"$'\n'; hold "可改範圍 $1 裡的 $f 看起來是危險類別「$k」"
+    done <<< "$out"
+  done <<< "$(dk_repos_parse)"
+  [ "$found" = 1 ] || hold "可改範圍 $1 的 repo 在 DK_REPOS 裡找不到"
 }
 auto_check() { # BRIEF FIN_VAL NVALID LASTMUST — 六條，不成立的累積進 $holds
   local b="$1" waves nw nm globs g h hs big=0

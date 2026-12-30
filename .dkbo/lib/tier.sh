@@ -98,6 +98,24 @@ dk_tier_path_risks() { # PATH 或 GLOB → 命中的內建危險類別，一行�
   printf '%s %s\n' "${c:0:1}" "${1//$'\n'/ }" | dk__tier_norm | LC_ALL=C awk "$dk__tier_awk" - /dev/null | cut -f1 || true
 }
 
+dk_tier_tree_risks() { # ROOT GLOB → 這個範圍裡現有的程式檔命中哪些內建危險類別，一行一個「<類別>\t<路徑>」（每類舉一個）
+  # GLOB 是路徑或「目錄/**」，相對於 ROOT。只看檔名、不看內容；測試與文件不算。列不出檔案回 1，呼叫的人要當成有風險。
+  local list hits n k f seen=$'\n'
+  local -a fs=()
+  list=$(git -C "$1" --literal-pathspecs -c core.quotePath=false ls-files -co --exclude-standard -- "${2%/\*\*}" 2>/dev/null) || return 1
+  [ -n "$list" ] || return 0
+  # 檔可能上萬個：先一次比完檔名，再只對命中的逐一看是不是測試或文件
+  hits=$(printf '%s\n' "$list" | sed 's/^/c /' | dk__tier_norm | LC_ALL=C awk "$dk__tier_awk" - /dev/null || true)
+  [ -n "$hits" ] || return 0
+  mapfile -t fs <<< "$list"
+  while IFS=$'\t' read -r k n; do
+    [[ "$n" =~ ^[0-9]+$ ]] || continue
+    case "$seen" in *$'\n'"$k"$'\n'*) continue;; esac
+    f="${fs[n-1]}"; [ "$(dk_tier_class "$f")" != skip ] || continue
+    seen="$seen$k"$'\n'; printf '%s\t%s\n' "$k" "$f"
+  done <<< "$hits"
+}
+
 # ── 專案自己的危險路徑（settings.env 的 DK_RISK_PATHS）────────────────────────
 dk_risk_path() { # REPO PATH → 0＝命中。glob 的 * 會跨 /；多 repo 可寫 <名>:<glob>，沒前綴就每個 repo 都比
   local g s name
