@@ -2,48 +2,16 @@
 
 **繁體中文** · [English](README.en.md)
 
-以 herdr 為底的多模型 AI 開發團隊套件。一位領導（Claude Code）在主 pane 讀需求、寫 brief、拆波、派工、裁定；員工（`claude` / `codex` / `agy`）各佔一個 pane 實作、測試、審查、互相傳訊。所有記憶都是小型 markdown，領導失憶可一鍵恢復。整個套件就是一個可攜目錄 `.dkbo/`，複製進任何 git 專案即可用。
+給 AI 開發者用的開發團隊套件，小修改到大功能都適用。你說需求，領導（Claude Code）寫計畫、拆工、派 AI 員工實作、派人審查、跑測試，再合併。可以每一關等你點頭，也可以在自動佇列說一句「做到合併」讓它自己跑完（碰到危險路徑仍會停下來問）。
+
+- **在本機跑，也能送上雲端**：員工用 Claude Code 的子代理，不用另外裝東西；想看到每位員工的畫面，再裝 herdr 用多窗格。
+- **裝好就能用，也都能改**：附一份預設配置；角色、模型、測試指令、危險路徑都是 `.dkbo/` 裡的文字檔。
+- **不怕忘記**：所有記憶都是小型 markdown，領導失憶可一鍵恢復。整個套件就是一個可攜目錄 `.dkbo/`，複製進任何 git 專案即可用。
 
 - 目前版本：`.dkbo/VERSION`（0.24.0），變更紀錄見 [CHANGELOG.md](CHANGELOG.md)
 - Repo：https://github.com/dkbo/dkbo-team
+- 首頁顯示的是開發中的 `beta` 分支，可能比裝到的正式版新：正式版的說明看 [`master` 的 README](https://github.com/dkbo/dkbo-team/blob/master/README.md)，還沒發版的改動列在 [changes/](https://github.com/dkbo/dkbo-team/tree/beta/changes)
 - 安裝、更新與疑難排解的完整手冊：**[.dkbo/MANUAL.md](.dkbo/MANUAL.md)**
-
-## 為什麼需要它
-
-單一 agent 做中型以上的功能會撞到三個牆：上下文吃緊就開始忘事、沒有第二意見就會自我確認、改到別人的檔就會互相踩。dkbo 用三個機制回應：
-
-- **記憶外置**：任務的全部狀態（brief、process、每位員工的 state 與 report、訊息紀錄）都是檔案。`dk-leader` 起的 claude 領導打 `/clear` 就好，它自己補回進度接著做（其他 session 清掉之後叫 `/dkbo-run`，第一步就是 `dk-resume`）；對話長到 `DK_CTX_WARN`（token，`"0"` 或沒有這個鍵＝不提醒）會提醒你可以清了。員工掛掉用 `--resume` 重派。
-- **多模型審查閘**：每一波實作完成，領導派 1 到 3 位不同 kind 的 reviewer 只讀差異包出意見；wave-close 會檢查裁定、每位 dev 的測試段與專案測試指令，缺一不放行。
-- **檔案所有權**：brief 裡每個成員可改的檔案 glob 不得重疊，`dk-brief-check` 事前擋、`dk-wave-close` 事後拿 worktree 的**真實 git diff**（含未 commit 與未追蹤）比對；出現本波沒人擁有的檔就不放行。
-
-## 運作方式
-
-```
-你 ──對話──▶ 領導（Claude Code，tab 1 左欄）
-                │  dk-task-new / dk-leader --run / dk-spawn / dk-review / dk-wave-close / dk-task-close
-                ▼
-        員工 pane（herdr 分割，各自在任務 worktree 內）
-        backend · frontend · qa · reviewer-a(claude) · reviewer-b(codex) …
-                │  dk-msg：[DONE] [BUG] [FIXED] [QUESTION] [ESCALATE] …
-                ▼
-        .dkbo/tasks/<日期-短名>/  brief.md · process.md · state/ · messages.log · report.md
-```
-
-**一個任務的生命週期**
-
-1. 你叫 `/dkbo-plan`，對它說「開任務 login，顯示名『使用者登入』，需求是…」。
-2. 領導先判流程級別（小／中／大，一句話講原因，你可以改）：小改不開任務、直接派雜務（程式改動預設走輕量路線）；大的任務寫 brief 前先追問你最多 5 題。接著寫 `brief.md`：目標、驗收標準（每條附檢查方法）、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度，只看份量、不決定模型）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 個不同 kind 讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`，第 2 輪只複查改過的地方）。第 1 輪必改為 0 就過；有必改時中改完可收尾、大至少審 2 輪（收尾要逐條交代；審途中自行由大改中的仍要 2 輪；佇列任務含已移出佇列的，仍要必改為 0），上限 4 輪、到上限由你決定。過了才把需求原文、brief、裁定摘要、級別與沒有再複審的必改給你確認。這是**關卡①**。
-3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個新 tab（label 是 `<產品>・<任務>・<狀態>`，見「取名與遠端控制」），並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
-4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，修必改續用原本那位；同一個 bug 修兩輪沒好就換人。整套測試：設了 `DK_PR_BASE` 的專案交給 PR 的 CI（CI 沒跑整套的照沒設的做）；沒設的，整枝評議後、合併前領導跑一次。
-5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
-6. qa DONE 且審查裁定完成，`dk-wave-close`：四道閘 —— 裁定行、每位 dev 的 `## 測試`、`DK_TEST_CMD`、真實 diff 的越界比對 —— 缺一不放行，然後關 pane 並在 worktree 內 commit（`-m` 可指定訊息）。
-7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。關卡①你還要決定結案方式（`等人`、`自動合併`、`自動合併並關 tab`，預設等人）：選了自動，領導寫完報告後改跑 `dk-task-close --auto`，十個條件全部成立才合併，否則退回關卡③並寫明原因（細節見 `.dkbo/MANUAL.md` 的「結案方式」）。
-
-**雜務**：「翻譯 README 成英文」「先修登入頁那個 bug」這類不屬於任務的小事，領導用 `dk-chore` 派一位員工，`--code` 的會在獨立 worktree 分支工作，`dk-chore-close` 先跑完整測試、綠了才合併回來。雜務員工用 `dk-msg leader` 回報，腳本當場記進 log，等領導閒下來再叫醒他，不會漏訊。
-
-**輕量路線**：判成小的程式改動預設走 `dk-chore … --light --files "<預計改的檔>"`：1 位做、1 位審，不寫 brief、不分波。審查必改 0、測試綠了才合併；有必改退回同一位修、同一位複看。碰到 `DK_RISK_PATHS` 就擋下，改走 `/dkbo-plan`。細節見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「輕量路線」。
-
-**版面**：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
 
 ## 快速開始
 
@@ -62,13 +30,71 @@ tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dk
 
 然後執行 `/dkbo-init`：它自動偵測 AI CLI、測試指令與依賴安裝，只問最多三題（測試指令、低風險題目要不要自動開工與合併、做完合到哪個分支），其餘用預設，最後列出來都可以改。要裝指定版本，把 `master` 換成 [tag](https://github.com/dkbo/dkbo-team/tags)。細節、手動安裝與更新方式見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md)。
 
+裝好之後，三種開始方式：
+
+| 你想 | 怎麼說 | 會發生什麼 |
+|---|---|---|
+| 做一個功能 | `/dkbo-brain` 加上需求 | 領導先給看法；小改動一人做、一人審就合併，大的拆成任務，開工前給你確認 |
+| 一次清掉很多小題目 | 「開始自動修 issue」（`/dkbo-auto`） | 一題一題做，審過就合併；要你決定的集中起來一次問 |
+| 看現在做到哪 | `.dkbo/bin/dk-status`、`.dkbo/bin/dk-pending` | 進度，與等你回答的事 |
+
+全部的 skill：
+
+| skill | 做什麼 |
+|---|---|
+| `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run` | 單一產品的諮詢與雜務／計畫／執行 |
+| `/dkbo-auto` | 單一產品的自動佇列 |
+| `/dkbo-boss` | （實驗）跨產品的總管：看進度、派工、一次回待決 |
+| `/dkbo-verify` | 實跑驗收 dkbo：臨時專案全新安裝，用真的 AI 員工跑一個小任務（花額度） |
+| `/dkbo-init`、`/dkbo-add-role` | 初始化專案、加角色 |
+
+## 為什麼需要它
+
+單一 agent 做中型以上的功能會撞到三個牆：上下文吃緊就開始忘事、沒有第二意見就會自我確認、改到別人的檔就會互相踩。dkbo 用三個機制回應：
+
+- **記憶外置**：任務的全部狀態（brief、process、每位員工的 state 與 report、訊息紀錄）都是檔案。`dk-leader` 起的 claude 領導打 `/clear` 就好，它自己補回進度接著做（其他 session 清掉之後叫 `/dkbo-run`，第一步就是 `dk-resume`）；對話長到 `DK_CTX_WARN`（token，`"0"` 或沒有這個鍵＝不提醒）會提醒你可以清了。員工掛掉用 `--resume` 重派。
+- **多模型審查閘**：每一波實作完成，領導派 1 到 3 位 reviewer（可以指定不同 kind）只讀差異包出意見；wave-close 會檢查裁定、每位 dev 的測試段與專案測試指令，缺一不放行。
+- **檔案所有權**：brief 裡每個成員可改的檔案 glob 不得重疊，`dk-brief-check` 事前擋、`dk-wave-close` 事後拿 worktree 的**真實 git diff**（含未 commit 與未追蹤）比對；出現本波沒人擁有的檔就不放行。
+
+## 運作方式
+
+```
+你 ──對話──▶ 領導（Claude Code）
+                │  dk-task-new / dk-leader --run / dk-spawn / dk-review / dk-wave-close / dk-task-close
+                ▼
+        員工（子代理，或各佔一個 herdr pane；都在任務 worktree 內）
+        backend · frontend · qa · reviewer-a(claude) · reviewer-b(codex) …
+                │  dk-msg：[DONE] [BUG] [FIXED] [QUESTION] [ESCALATE] …
+                ▼
+        .dkbo/tasks/<日期-短名>/  brief.md · process.md · state/ · messages.log · report.md
+```
+
+**一個任務的生命週期**（以多窗格為例；子代理流程相同，只是不開 tab 與 pane，由同一個對話接著跑）
+
+1. 你叫 `/dkbo-plan`，對它說「開任務 login，顯示名『使用者登入』，需求是…」。
+2. 領導先判流程級別（小／中／大，一句話講原因，你可以改）：小改不開任務、直接派雜務（程式改動預設走輕量路線）；大的任務寫 brief 前先追問你最多 5 題。接著寫 `brief.md`：目標、驗收標準（每條附檢查方法）、檔案所有權、共用契約、波次表（每列一位成員，標 S/M/L 難度，只看份量、不決定模型）。`dk-brief-check` 過了才進入審查。接著 `dk-brief-review` 派 2 到 3 位審查員（裝了別的 AI CLI 就用不同 kind）讀需求原文與 brief；領導改完 brief 就請同一位 reviewer 續看（`--recheck`，第 2 輪只複查改過的地方）。第 1 輪必改為 0 就過；有必改時中改完可收尾、大至少審 2 輪（收尾要逐條交代；審途中自行由大改中的仍要 2 輪；佇列任務含已移出佇列的，仍要必改為 0），上限 4 輪、到上限由你決定。過了才把需求原文、brief、裁定摘要、級別與沒有再複審的必改給你確認。這是**關卡①**。
+3. 你叫 `/dkbo-run`：`dk-leader <short> --run` 這一刻才把任務「實體化」——依 `DK_REPOS`（多 repo 專案，見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md)）各切一個 worktree、在你叫 `/dkbo-run` 當下所在的 workspace（`HERDR_WORKSPACE_ID`；空時退回 `.task.env` 的 `DK_WORKSPACE`，兩者不同時回寫它）開一個新 tab（label 是 `<產品>・<任務>・<狀態>`，見「取名與遠端控制」），並在它的根 pane 起執行領導交棒，你的 session 空出來可以開下一個任務。每一波：`dk-wave-open` 切出每位成員的 brief 切片，`dk-spawn` 開 pane 並下第一段提示。員工只能改自己所有權內的檔（多 repo 時所有權與 `touched` 帶 `<名>:` 前綴），做完寫 state 與 report，`dk-msg leader "[DONE] …"`。
+4. dev DONE 後領導 `dk-review-pack` 打包差異、`dk-review` 派 reviewer；reviewer 與 qa 並行。有 Important 就轉 BUG 給 dev，修必改續用原本那位；同一個 bug 修兩輪沒好就換人。整套測試：設了 `DK_PR_BASE` 的專案交給 PR 的 CI（CI 沒跑整套的照沒設的做）；沒設的，整枝評議後、合併前領導跑一次。
+5. 員工碰到選擇題、要動別人的檔、上下文吃緊，一律 `[ESCALATE]`。領導能依 brief 判的就下 `[DECISION]` 並記 ruling；brief 判不了的也由領導自己裁定（記成 `ruling: [自主] …`），**`/dkbo-run` 開跑後不停下來問你**，你睡覺時任務照常跑完。修不好的問題照熔斷器 park 或用最小改法繞過，不讓整個任務卡住。
+6. qa DONE 且審查裁定完成，`dk-wave-close`：四道閘 —— 裁定行、每位 dev 的 `## 測試`、`DK_TEST_CMD`、真實 diff 的越界比對 —— 缺一不放行，然後關 pane 並在 worktree 內 commit（`-m` 可指定訊息）。
+7. 所有波結束，領導先做整分支評議，再寫 `report.md` 給你拍板，裡面的「自主裁定（待你複核）」列出執行中途替你做的每一個決定；有視覺變更就看 qa 附的截圖。這是**關卡③**。`dk-task-close` 合併回主分支、移除 worktree、INDEX 記 done。關卡①你還要決定結案方式（`等人`、`自動合併`、`自動合併並關 tab`，預設等人）：選了自動，領導寫完報告後改跑 `dk-task-close --auto`，十個條件全部成立才合併，否則退回關卡③並寫明原因（細節見 `.dkbo/MANUAL.md` 的「結案方式」）。
+
+**雜務**：「翻譯 README 成英文」「先修登入頁那個 bug」這類不屬於任務的小事，領導用 `dk-chore` 派一位員工，`--code` 的會在獨立 worktree 分支工作，`dk-chore-close` 先跑完整測試、綠了才合併回來。雜務員工用 `dk-msg leader` 回報，腳本當場記進 log，等領導閒下來再叫醒他，不會漏訊。
+
+**輕量路線**：判成小的程式改動預設走 `dk-chore … --light --files "<預計改的檔>"`：1 位做、1 位審，不寫 brief、不分波。審查必改 0、測試綠了才合併；有必改退回同一位修、同一位複看。碰到 `DK_RISK_PATHS` 就擋下，改走 `/dkbo-plan`。細節見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「輕量路線」。
+
+**版面**（多窗格）：領導佔 tab 1 左欄，員工填右側 2×2 或 3×2；第 5 位起自動開新 tab，關 pane 後自動均分。`settings.env` 設 `DK_LAYOUT="tabs"` 則不切窗格，每位員工（含 pm、雜務、規劃領導）各開一個 tab，關 pane 時 tab 跟著收。
+
 ## 派工方式：多窗格或子代理
+
 領導派員工有兩種方式，任務開了就固定。流程一樣（brief、關卡、審查、結波四道閘、結案）。
 
 - **多窗格**（`panes`，在 herdr 裡的預設）：每位員工一個 herdr pane。
 - **子代理**（`subagents`，不在 herdr 裡的預設）：領導用 Claude Code 的 Agent 工具派員工與審查員。全程不需要 herdr。
 
-怎麼選：`settings.env` 寫專案預設 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用多窗格，不在就用子代理）、`"panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
+怎麼選：只用 Claude、不需要看員工畫面，就用子代理；要混用 `codex`、`agy`，或想盯著每位員工，就用多窗格。自家評測（小、中、大、特難各一題，三種模型配置各跑一次）合計，子代理的時間與花費都少約三分之一；多窗格之後修過互等的問題，還沒重測。
+
+設定：`settings.env` 寫專案預設 `DK_WORKERS`：`"auto"`（新安裝的預設，在 herdr 裡用多窗格，不在就用子代理）、`"panes"` 或 `"subagents"`（沒有這個鍵＝`panes`），開任務時可以用旗標蓋掉。
 
 ```bash
 .dkbo/bin/dk-task-new pay "金流" --workers subagents   # 這個任務用子代理
@@ -110,7 +136,7 @@ tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dk
 | `efficient` 效率版（預設） | Opus medium | Sonnet medium | Opus medium |
 | `economy` 經濟版 | Sonnet medium | Sonnet medium | Sonnet medium |
 
-子代理模式的領導是你自己開的對話，用 `/model` 選。
+子代理模式的領導是你自己開的對話，設定管不到，用 `/model` 選。這張表只管 claude；角色檔自己寫了 `tiers:` 的照角色檔，單次要換用 `--model`、`--effort`。
 
 | 角色 | 一句職責 |
 |---|---|
@@ -146,14 +172,6 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 說一句「開 BOSS」：一個常駐的 claude session 看得到 `ws` 底下所有產品。你只跟它說「做 X」，它拆題、回報、照順序派給各產品，全機同時只跑一個任務（`BOSS_MAX`）；要你決定、停住、全部跑完時才通知你。
 
-| skill | 做什麼 |
-|---|---|
-| `/dkbo-brain`、`/dkbo-plan`、`/dkbo-run` | 單一產品的諮詢與雜務／計畫／執行 |
-| `/dkbo-auto` | 單一產品的自動佇列 |
-| `/dkbo-boss` | 跨產品的總管：看進度、派工、一次回待決 |
-| `/dkbo-verify` | 實跑驗收 dkbo：臨時專案全新安裝，用真的 AI 員工跑一個小任務（花額度） |
-| `/dkbo-init`、`/dkbo-add-role` | 初始化專案、加角色 |
-
 從零到第一張單（在 herdr 內、**從 dkbo 原始碼倉執行**，BOSS 用的就是這一份，更新才會用新版）：
 
 1. `dk-ws init shop`、`dk-ws add shop <git 來源> --name web`，到產品裡跑一次 `/dkbo-init`。
@@ -165,7 +183,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 ## 自動佇列
 
-說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定；開始時說「做到合併」，要分好幾波的大題目計畫審過也會自己開工，碰到危險路徑照樣停。沒有 herdr 也能跑：由你說「開始」的那個對話用子代理一題接一題做，對話關掉就停，開新對話說「接著跑」會接手。細節見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「自動佇列與待決清單」。
+說一句「開始自動修 issue」（`/dkbo-auto`）：領導收 BACKLOG、GitHub issue 或你給的清單，挑原因清楚、範圍小的排進 `dk-queue`，一項合併了才開下一項；要你決定的事集中在 `dk-pending`，一次回完。關卡①要不要在低風險時自動過由 `settings.env` 的 `DK_GATE1_AUTO`（預設 `"0"`，關閉）與 `DK_GATE1_HOLD`（碰到就停下等人的 glob）決定；開始時說「做到合併」，要分好幾波的大題目計畫審過也會自己開工，碰到危險路徑照樣停（可改範圍寫成整個資料夾，也會看裡面現有的檔）。沒有 herdr 也能跑：由你說「開始」的那個對話用子代理一題接一題做，對話關掉就停，開新對話說「接著跑」會接手。細節見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「自動佇列與待決清單」。
 
 ## 推送與 CI
 
@@ -173,7 +191,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 
 `gh` 與 `curl` 都是選用：有登入好的 `gh` 就用它查；沒有 `gh` 一樣能推送，公開倉改用 `curl` 查 CI，私有倉則查不到。未登入每小時只能查 60 次，被限流會退避，不當成 CI 紅。退出碼：0 成功／全綠、1 執行失敗、2 用法、權限或前置不過、3 紅或條件不成立、4 不知道（`exit 4` 不代表綠也不代表紅）。細節見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「推送與等 CI」。
 
-長期分支只收 PR 時（例：`beta`），在 `settings.env` 設 `DK_PR_BASE="beta"`，任務照舊合併在你自己的工作分支上：`dk-ship deliver "<你的原話>"` 把工作分支開 PR 進收件分支、CI 綠了合併、把結果拉回來（`dk-ship sync` 只拉不推）。跑一次 `dk-ship auto-deliver on "<你的原話>"`，之後每個任務結案都自動交付。要有登入好的 `gh`（`gh auth login`）。要公開的內容先過私有字檢查：清單寫在 `settings.local.env` 的 `DK_PRIVATE_WORDS`，誤判用 `--allow <短 sha>` 放行。細節與停下時怎麼處理見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「PR 交付」。尚未在真的 GitHub 上實跑。
+長期分支只收 PR 時（例：`beta`），在 `settings.env` 設 `DK_PR_BASE="beta"`，任務照舊合併在你自己的工作分支上：`dk-ship deliver "<你的原話>"` 把工作分支開 PR 進收件分支、CI 綠了合併、把結果拉回來（`dk-ship sync` 只拉不推）。跑一次 `dk-ship auto-deliver on "<你的原話>"`，之後每個任務結案都自動交付。要有登入好的 `gh`（`gh auth login`）。要公開的內容先過私有字檢查：清單寫在 `settings.local.env` 的 `DK_PRIVATE_WORDS`，誤判用 `--allow <短 sha>` 放行。細節與停下時怎麼處理見 [.dkbo/MANUAL.md](.dkbo/MANUAL.md) 的「PR 交付」。
 
 ## 取名與遠端控制
 
@@ -192,6 +210,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
 | 指令 | 做什麼 |
 |---|---|
 | `dk-whoami` | 這個 pane 是領導還是員工 |
+| `dk-detect` | `/dkbo-init` 用的偵測：AI CLI、測試指令、依賴安裝；只看、不寫檔 |
 | `dk-task-new` / `dk-brief-check` | 只建任務目錄（不切 worktree，`/dkbo-run` 交棒時才實體化）；`--workers panes\|subagents` 選派工方式；brief 的機械檢查，並與進行中、計畫中的任務比對所有權重疊（只 WARN／INFO、不擋，熱點由 `DK_HOTSPOTS` 決定） |
 | `dk-brief-review` | 開工前派 1 到 3 位 reviewer 審 brief 與需求原文（AI 閘，關卡①前的第二道），`--recheck` 請同一批續看；`--model`／`--effort` 指定審查員的模型 |
 | `dk-wave-open N` / `dk-spawn <角色>` | 開一波、切成員切片（`--refresh` 依當下 brief 重產第 N 波所有成員的切片、重算逾時）；開員工 pane 並下提示 |
@@ -229,7 +248,7 @@ kind 是 AI CLI 的旗標對應，在 `.dkbo/kinds/`：`claude`（opus / sonnet�
   SUBAGENTS.md        子代理模式（不用 herdr 的派工方式）
   PROTOCOL.md         通訊協定：訊息類型、升報規則、停止條件、state / report 格式
   PROJECT.md          專案事實，≤40 行，init 預填
-  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_PROFILE、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE、DK_WORKERS
+  settings.env        DK_LEADER_KIND、DK_TEST_CMD、DK_SETUP_CMD、DK_REPOS、DK_REVIEW_KINDS、DK_REVIEW_MIN、DK_PROFILE、DK_REVIEW_TIMEOUT_MIN、DK_TAB1_SLOTS、DK_LAYOUT、DK_WAVE_TIMEOUT_MIN、DK_GUARD_DENY_RE、DK_HOTSPOTS、DK_GATE1_AUTO、DK_GATE1_HOLD、DK_RISK_PATHS、DK_PRODUCT、DK_RC、DK_CTX_WARN、DK_PR_BASE、DK_WORKERS
   settings.local.env  這台主機專用、不進版控的蓋寫（可省略；範本在 templates/）；DK_PRIVATE_WORDS 只能寫在這裡
   roles/  kinds/      角色檔；各 AI CLI 的旗標對應
   hooks/              員工 guard（PreToolUse hook，只掛在 claude 員工）與改編來源的授權檔

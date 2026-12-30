@@ -29,7 +29,7 @@ in_text() { # TEXT WORD…
   local sec s
   sec=$(awk '/^## /{s = (index($0, "## PR 交付") == 1)} s' "$DK_ROOT/MANUAL.md")
   [ -n "$sec" ] || { echo "沒有「PR 交付」一節"; false; }
-  in_text "$sec" '工作分支' '長期同意' '私有字' 'settings.local.env' 'git merge --squash' '家目錄' '尚未在真的 GitHub 上實跑'
+  in_text "$sec" '工作分支' '長期同意' '私有字' 'settings.local.env' 'git merge --squash' '家目錄' '在真的 GitHub 上跑成過' '還只用替身測過'
   for s in '**未登入**' '**私有字**' '**衝突**' '**CI 紅**' '**逾時**'; do
     grep -qF -- "- $s" <<< "$sec" || { echo "停下的情況缺 $s"; false; }
   done

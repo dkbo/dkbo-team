@@ -60,7 +60,7 @@
 
 審查也能指定：`dk-review` 與 `dk-brief-review` 都收 `--model M`、`--effort E`（兩種模式都收），process 的 `model` 行記指定值。
 - 對名單裡每個 kind 都要合法，有一個不合法就一位都不派。
-- 整枝評議沒給 `--effort` 仍是 high。
+- 整枝評議沒給 `--model`、`--effort` 也照 `DK_PROFILE`，不另外拉高。
 - `dk-brief-review --recheck` 續看同一位時換不了模型：印警告，只用在替補。
 
 ### 模型與 effort
