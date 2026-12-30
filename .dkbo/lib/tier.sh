@@ -100,18 +100,16 @@ dk_tier_path_risks() { # PATH 或 GLOB → 命中的內建危險類別，一行�
 
 dk_tier_tree_risks() { # ROOT GLOB → 這個範圍裡現有的程式檔命中哪些內建危險類別，一行一個「<類別>\t<路徑>」（每類舉一個）
   # GLOB 是路徑或「目錄/**」，相對於 ROOT。只看檔名、不看內容；測試與文件不算。列不出檔案回 1，呼叫的人要當成有風險。
-  local list hits n k f seen=$'\n'
-  local -a fs=()
+  local list hits k f seen=$'\n'
   list=$(git -C "$1" --literal-pathspecs -c core.quotePath=false ls-files -co --exclude-standard -- "${2%/\*\*}" 2>/dev/null) || return 1
   [ -n "$list" ] || return 0
   # 檔可能上萬個：先一次比完檔名，再只對命中的逐一看是不是測試或文件
   hits=$(printf '%s\n' "$list" | sed 's/^/c /' | dk__tier_norm | LC_ALL=C awk "$dk__tier_awk" - /dev/null || true)
   [ -n "$hits" ] || return 0
-  mapfile -t fs <<< "$list"
-  while IFS=$'\t' read -r k n; do
-    [[ "$n" =~ ^[0-9]+$ ]] || continue
+  hits=$(awk 'NR == FNR { p[FNR] = $0; next } { split($0, a, "\t"); print a[1] "\t" p[a[2]] }' <(printf '%s\n' "$list") <(printf '%s\n' "$hits"))
+  while IFS=$'\t' read -r k f; do
     case "$seen" in *$'\n'"$k"$'\n'*) continue;; esac
-    f="${fs[n-1]}"; [ "$(dk_tier_class "$f")" != skip ] || continue
+    [ "$(dk_tier_class "$f")" != skip ] || continue
     seen="$seen$k"$'\n'; printf '%s\t%s\n' "$k" "$f"
   done <<< "$hits"
 }
