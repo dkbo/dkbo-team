@@ -2,48 +2,16 @@
 
 [繁體中文](README.md) · **English**
 
-A multi-model AI development team packaged as one portable directory, `.dkbo/`, built on top of herdr. One leader (Claude Code) sits in the main pane, reads the request, writes the brief, splits the work into waves, dispatches, and rules on escalations. Workers (`claude`, `codex`, `agy`) each get their own pane to implement, test, review, and message each other. Every piece of memory is a small markdown file, so a leader that loses its context recovers with one command. Copy `.dkbo/` into any git project and it works.
+A development team kit for people who build with AI, for anything from a small fix to a large feature. You state the request; a leader (Claude Code) writes the plan, splits the work, dispatches AI workers, has the result reviewed, runs the tests and merges. It can wait for your approval at each gate, or, in the auto queue, run all the way to the merge once you say so (risky paths still stop and ask).
+
+- **Runs locally, and can go to the cloud.** Workers are Claude Code subagents, so there is nothing extra to install. If you want to see every worker's screen, install herdr and use panes.
+- **Works out of the box, and everything can be changed.** It ships with a default configuration; roles, models, test commands and risky paths are text files in `.dkbo/`.
+- **It does not forget.** Every piece of memory is a small markdown file, so a leader that loses its context recovers with one command. The whole kit is one portable directory, `.dkbo/`: copy it into any git project and it works.
 
 - Current version: `.dkbo/VERSION` (0.24.0); history in [CHANGELOG.md](CHANGELOG.md)
 - Repo: https://github.com/dkbo/dkbo-team
+- The repository front page shows the development branch, `beta`, which can be ahead of the release you install. For the release, read the [README on `master`](https://github.com/dkbo/dkbo-team/blob/master/README.en.md); unreleased changes are listed in [changes/](https://github.com/dkbo/dkbo-team/tree/beta/changes) (Chinese)
 - Full install, update and troubleshooting manual: **[.dkbo/MANUAL.md](.dkbo/MANUAL.md)** (Traditional Chinese)
-
-## Why
-
-A single agent working on a medium-sized feature hits three walls: it forgets things once its context fills up, it confirms its own mistakes without a second opinion, and it steps on files that belong to someone else. dkbo answers with three mechanisms:
-
-- **Memory lives on disk.** Everything about a task (brief, process log, each worker's state and report, the message log) is a file. For a claude leader started by `dk-leader`, just type `/clear`: it restores its own progress and carries on (in any other session, invoke `/dkbo-run` afterwards; its first step is `dk-resume`). Once the conversation reaches `DK_CTX_WARN` tokens (`"0"` or no key means no reminder) you are told it is a good time to clear. A dead worker is re-spawned with `--resume`.
-- **A multi-model review gate on every wave.** When a wave's implementation is done the leader dispatches one to three read-only reviewers, optionally of different kinds. `dk-wave-close` refuses until a verdict is recorded, every dev report has a filled test section, the project's test command passes, and the real diff stays inside the wave's declared ownership.
-- **File ownership.** Each member's writable globs are declared in the brief and may not overlap. `dk-brief-check` blocks overlaps up front; afterwards `dk-wave-close` compares the worktree's **real git diff** (uncommitted and untracked work included) against those globs and refuses to close a wave that changed a file no member of it owns.
-
-## How it works
-
-```
-you ──chat──▶ leader (Claude Code, left column of tab 1)
-                │  dk-task-new / dk-leader --run / dk-spawn / dk-review / dk-wave-close / dk-task-close
-                ▼
-        worker panes (herdr splits, each inside the task worktree)
-        backend · frontend · qa · reviewer-a(claude) · reviewer-b(codex) …
-                │  dk-msg: [DONE] [BUG] [FIXED] [QUESTION] [ESCALATE] …
-                ▼
-        .dkbo/tasks/<date-short>/  brief.md · process.md · state/ · messages.log · report.md
-```
-
-**Life of a task**
-
-1. You invoke `/dkbo-plan` and tell it: "open task login, display name 'User login', requirements are…".
-2. The leader first picks a process level (small / medium / large, with a one-line reason; you can change it): a small change opens no task and goes straight to a chore (code changes take the light route by default), and a large one starts with up to 5 questions to you. It then writes `brief.md`: goal, acceptance criteria (each with how to check it), file ownership, shared contracts, and a wave table with one row per member tagged S/M/L. It runs `dk-brief-check` and only then moves on to review. Next `dk-brief-review` dispatches 2 to 3 reviewers of different kinds to read the raw request and the brief; after each revision the leader asks the same reviewers to look again (`--recheck`; in round 2 they only re-check what changed). A first round with zero must-fix items passes; with must-fix items, a medium task can close out after fixing them and a large one needs at least 2 rounds (closing out means answering every item; a task the leader relabels from large to medium mid-review still needs 2 rounds; a queued task still needs zero, even after it is removed from the queue), at most 4 rounds and at the cap you decide. Only then does the leader hand you the raw request, the brief, a summary of the ruling, the level, and any fixes that were not re-reviewed, to confirm. This is **gate 1**.
-3. You invoke `/dkbo-run`: only then does `dk-leader <short> --run` "materialize" the task — one worktree per repo in `DK_REPOS` (a multi-repo project; see [.dkbo/MANUAL.md](.dkbo/MANUAL.md), Traditional Chinese), a new tab (labeled `<product>・<task>・<status>`, see "Titles and Remote Control") opened in the workspace you invoke `/dkbo-run` from (`HERDR_WORKSPACE_ID`; falls back to `.task.env`'s `DK_WORKSPACE` when empty, and rewrites it when the two differ), and a handoff to an execution leader in its root pane, freeing your session for the next task. Each wave: `dk-wave-open` writes a per-member slice of the brief, `dk-spawn` opens a pane and sends the first prompt. Workers may only edit files they own (in a multi-repo project, ownership and `touched` carry a `<name>:` prefix). When done they write their state and report and send `dk-msg leader "[DONE] …"`.
-4. After a dev is done the leader runs `dk-review-pack` to build the diff pack and `dk-review` to dispatch reviewers; reviewers and qa run in parallel. Important findings go back to the dev as a BUG. The same worker keeps fixing its own findings; a bug that survives two rounds goes to someone else. Full test suite: with `DK_PR_BASE` set it is left to the CI of the pull request (if that CI does not run the full suite, treat it as unset); otherwise the leader runs it once after the whole-branch review and before merging.
-5. Any A-or-B choice, any edit outside one's ownership, any tight context: the worker sends `[ESCALATE]`. If the brief settles it the leader replies `[DECISION]` and records a ruling; if it does not, the leader still rules on its own (recorded as `ruling: [自主] …`). **Once `/dkbo-run` starts it never stops to ask you**, so a task keeps running while you sleep; problems that stay unfixed are parked or worked around with the smallest change by a circuit breaker instead of stalling the task.
-6. Once qa is done and the review has a verdict, `dk-wave-close` applies four gates — the verdict line, every dev's `## 測試` section, `DK_TEST_CMD`, and an ownership check against the worktree's real diff — then closes the panes and commits the wave inside the worktree (`-m` sets the message).
-7. After the last wave the leader runs a whole-branch review, then writes `report.md` for you to sign off; its "自主裁定（待你複核）" section lists every decision made on your behalf mid-run, and qa's screenshots cover visual changes. This is **gate 3**. `dk-task-close` merges into the main branch, removes the worktree, and marks the task done in INDEX. At gate 1 you also pick how the task is closed (`等人` = wait for you, the default; `自動合併` = auto-merge; `自動合併並關 tab` = auto-merge and close the tab): with an automatic choice the leader runs `dk-task-close --auto` after writing the report, which merges only if all ten conditions hold and otherwise falls back to gate 3 with the reason (see "結案方式" in `.dkbo/MANUAL.md`).
-
-**Chores.** Small jobs outside any task ("translate the README", "fix that login page bug first") go through `dk-chore`, which dispatches one worker. With `--code` the worker gets its own worktree branch; `dk-chore-close` runs the full test suite first and merges only when it is green. Chore workers report with `dk-msg leader`, which waits for the leader to be idle before delivering, so nothing is lost while the leader is mid-turn.
-
-**The light route.** A small code change takes the light route by default: `dk-chore … --light --files "<files you expect to change>"`. One worker does it, one reviewer checks it, with no brief and no waves. It merges only with zero must-fix findings and green tests; findings go back to the same worker and the same reviewer looks again. Touching `DK_RISK_PATHS` blocks it, and the change goes through `/dkbo-plan` instead. Details are in [.dkbo/MANUAL.md](.dkbo/MANUAL.md) (in Chinese).
-
-**Layout.** The leader owns the left column of tab 1; workers fill a 2×2 or 3×2 grid on the right. From the fifth worker a new tab is opened automatically, and closed panes trigger a re-balance. Set `DK_LAYOUT="tabs"` in `settings.env` to skip splitting altogether: every worker (pm, chores and the planning leader included) gets its own tab, which closes with its pane.
 
 ## Quick start
 
@@ -62,6 +30,61 @@ tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dk
 
 Then run `/dkbo-init`. It detects the AI CLIs, test command and dependency install on its own and asks at most three questions (test command, whether low-risk items may start and merge automatically, which branch finished work goes to). Everything else uses defaults and is listed at the end so you can change it. To install a specific version, replace `master` with a [tag](https://github.com/dkbo/dkbo-team/tags). Manual install and upgrade steps are in [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
 
+Three ways to start once it is installed:
+
+| You want to | Say | What happens |
+|---|---|---|
+| Build a feature | `/dkbo-brain` plus the request | The leader gives its view first; a small change is done by one worker, reviewed by another and merged, a large one becomes a task you confirm before work starts |
+| Clear many small items | "開始自動修 issue" (`/dkbo-auto`) | Items are done one by one and merged once reviewed; anything that needs you is collected and asked in one go |
+| See where things stand | `.dkbo/bin/dk-resume <task>`, `.dkbo/bin/dk-queue`, `.dkbo/bin/dk-pending` | Progress of one task, where the queue is, and what is waiting for your answer |
+
+All skills:
+
+| Skill | What it is for |
+|---|---|
+| `/dkbo-brain`, `/dkbo-plan`, `/dkbo-run` | One product: advice and chores / planning / execution |
+| `/dkbo-auto` | One product's auto queue |
+| `/dkbo-boss` | (Experimental) the cross-product manager: progress, dispatch, answer all pending items at once |
+| `/dkbo-verify` | Live check of dkbo itself: fresh install in a throwaway project, one small task with real AI workers (uses quota) |
+| `/dkbo-init`, `/dkbo-add-role` | Initialise a project, add a role |
+
+## Why
+
+A single agent working on a medium-sized feature hits three walls: it forgets things once its context fills up, it confirms its own mistakes without a second opinion, and it steps on files that belong to someone else. dkbo answers with three mechanisms:
+
+- **Memory lives on disk.** Everything about a task (brief, process log, each worker's state and report, the message log) is a file. For a claude leader started by `dk-leader`, just type `/clear`: it restores its own progress and carries on (in any other session, invoke `/dkbo-run` afterwards; its first step is `dk-resume`). Once the conversation reaches `DK_CTX_WARN` tokens (`"0"` or no key means no reminder) you are told it is a good time to clear. A dead worker is re-spawned with `--resume`.
+- **A multi-model review gate on every wave.** When a wave's implementation is done the leader dispatches one to three read-only reviewers, optionally of different kinds. `dk-wave-close` refuses until a verdict is recorded, every dev report has a filled test section, the project's test command passes, and the real diff stays inside the wave's declared ownership.
+- **File ownership.** Each member's writable globs are declared in the brief and may not overlap. `dk-brief-check` blocks overlaps up front; afterwards `dk-wave-close` compares the worktree's **real git diff** (uncommitted and untracked work included) against those globs and refuses to close a wave that changed a file no member of it owns.
+
+## How it works
+
+```
+you ──chat──▶ leader (Claude Code)
+                │  dk-task-new / dk-leader --run / dk-spawn / dk-review / dk-wave-close / dk-task-close
+                ▼
+        workers (subagents, or one herdr pane each; all inside the task worktree)
+        backend · frontend · qa · reviewer-a(claude) · reviewer-b(codex) …
+                │  dk-msg: [DONE] [BUG] [FIXED] [QUESTION] [ESCALATE] …
+                ▼
+        .dkbo/tasks/<date-short>/  brief.md · process.md · state/ · messages.log · report.md
+```
+
+**Life of a task** (shown for panes; subagents follow the same process without tabs or panes, and the same session carries on)
+
+1. You invoke `/dkbo-plan` and tell it: "open task login, display name 'User login', requirements are…".
+2. The leader first picks a process level (small / medium / large, with a one-line reason; you can change it): a small change opens no task and goes straight to a chore (code changes take the light route by default), and a large one starts with up to 5 questions to you. It then writes `brief.md`: goal, acceptance criteria (each with how to check it), file ownership, shared contracts, and a wave table with one row per member tagged S/M/L (workload only; it does not pick the model). It runs `dk-brief-check` and only then moves on to review. Next `dk-brief-review` dispatches 2 to 3 reviewers (of different kinds if you have other AI CLIs installed) to read the raw request and the brief; after each revision the leader asks the same reviewers to look again (`--recheck`; in round 2 they only re-check what changed). A first round with zero must-fix items passes; with must-fix items, a medium task can close out after fixing them and a large one needs at least 2 rounds (closing out means answering every item; a task the leader relabels from large to medium mid-review still needs 2 rounds; a queued task still needs zero, even after it is removed from the queue), at most 4 rounds and at the cap you decide. Only then does the leader hand you the raw request, the brief, a summary of the ruling, the level, and any fixes that were not re-reviewed, to confirm. This is **gate 1**.
+3. You invoke `/dkbo-run`: only then does `dk-leader <short> --run` "materialize" the task — one worktree per repo in `DK_REPOS` (a multi-repo project; see [.dkbo/MANUAL.md](.dkbo/MANUAL.md), Traditional Chinese), a new tab (labeled `<product>・<task>・<status>`, see "Titles and Remote Control") opened in the workspace you invoke `/dkbo-run` from (`HERDR_WORKSPACE_ID`; falls back to `.task.env`'s `DK_WORKSPACE` when empty, and rewrites it when the two differ), and a handoff to an execution leader in its root pane, freeing your session for the next task. Each wave: `dk-wave-open` writes a per-member slice of the brief, `dk-spawn` opens a pane and sends the first prompt. Workers may only edit files they own (in a multi-repo project, ownership and `touched` carry a `<name>:` prefix). When done they write their state and report and send `dk-msg leader "[DONE] …"`.
+4. After a dev is done the leader runs `dk-review-pack` to build the diff pack and `dk-review` to dispatch reviewers; reviewers and qa run in parallel. Important findings go back to the dev as a BUG. The same worker keeps fixing its own findings; a bug that survives two rounds goes to someone else. Full test suite: with `DK_PR_BASE` set it is left to the CI of the pull request (if that CI does not run the full suite, treat it as unset); otherwise the leader runs it once after the whole-branch review and before merging.
+5. Any A-or-B choice, any edit outside one's ownership, any tight context: the worker sends `[ESCALATE]`. If the brief settles it the leader replies `[DECISION]` and records a ruling; if it does not, the leader still rules on its own (recorded as `ruling: [自主] …`). **Once `/dkbo-run` starts it never stops to ask you**, so a task keeps running while you sleep; problems that stay unfixed are parked or worked around with the smallest change by a circuit breaker instead of stalling the task.
+6. Once qa is done and the review has a verdict, `dk-wave-close` applies four gates — the verdict line, every dev's `## 測試` section, `DK_TEST_CMD`, and an ownership check against the worktree's real diff — then closes the panes and commits the wave inside the worktree (`-m` sets the message).
+7. After the last wave the leader runs a whole-branch review, then writes `report.md` for you to sign off; its "自主裁定（待你複核）" section lists every decision made on your behalf mid-run, and qa's screenshots cover visual changes. This is **gate 3**. `dk-task-close` merges into the main branch, removes the worktree, and marks the task done in INDEX. At gate 1 you also pick how the task is closed (`等人` = wait for you, the default; `自動合併` = auto-merge; `自動合併並關 tab` = auto-merge and close the tab): with an automatic choice the leader runs `dk-task-close --auto` after writing the report, which merges only if all ten conditions hold and otherwise falls back to gate 3 with the reason (see "結案方式" in `.dkbo/MANUAL.md`).
+
+**Chores.** Small jobs outside any task ("translate the README", "fix that login page bug first") go through `dk-chore`, which dispatches one worker. With `--code` the worker gets its own worktree branch; `dk-chore-close` runs the full test suite first and merges only when it is green. Chore workers report with `dk-msg leader`, which logs the message at once and wakes the leader when it is idle, so nothing is lost while the leader is mid-turn.
+
+**The light route.** A small code change takes the light route by default: `dk-chore … --light --files "<files you expect to change>"`. One worker does it, one reviewer checks it, with no brief and no waves. It merges only with zero must-fix findings and green tests; findings go back to the same worker and the same reviewer looks again. Touching `DK_RISK_PATHS` blocks it, and the change goes through `/dkbo-plan` instead. Details are in [.dkbo/MANUAL.md](.dkbo/MANUAL.md) (in Chinese).
+
+**Layout (panes).** The leader owns the left column of tab 1; workers fill a 2×2 or 3×2 grid on the right. From the fifth worker a new tab is opened automatically, and closed panes trigger a re-balance. Set `DK_LAYOUT="tabs"` in `settings.env` to skip splitting altogether: every worker (pm, chores and the planning leader included) gets its own tab, which closes with its pane.
+
 ## Dispatch mode: panes or subagents
 
 The leader can dispatch workers in two ways, fixed once a task is opened. The process is the same (brief, gates, review, the four wave-close gates, close-out).
@@ -69,7 +92,9 @@ The leader can dispatch workers in two ways, fixed once a task is opened. The pr
 - **panes** (default inside herdr): each worker gets its own herdr pane.
 - **subagents** (default outside herdr): the leader dispatches workers and reviewers with Claude Code's Agent tool. herdr is not needed at all.
 
-How to choose: `DK_WORKERS` in `settings.env` is the project default: `"auto"` (new installs; panes inside herdr, subagents otherwise), `"panes"` or `"subagents"` (no key means `panes`); a flag overrides it for one task.
+How to choose: with Claude only and no need to watch the workers, use subagents; to mix in `codex` or `agy`, or to keep an eye on each worker, use panes. In our own benchmark (one small, medium, large and very hard task, each run once with three model setups) subagents took about a third less time and money in total; panes have since had a mutual-waiting problem fixed and have not been re-measured.
+
+Settings: `DK_WORKERS` in `settings.env` is the project default: `"auto"` (new installs; panes inside herdr, subagents otherwise), `"panes"` or `"subagents"` (no key means `panes`); a flag overrides it for one task.
 
 ```bash
 .dkbo/bin/dk-task-new pay "Payments" --workers subagents   # this task uses subagents
@@ -111,7 +136,7 @@ Models come in two presets, switched with `DK_PROFILE` in `.dkbo/settings.env`:
 | `efficient` (default) | Opus medium | Sonnet medium | Opus medium |
 | `economy` | Sonnet medium | Sonnet medium | Sonnet medium |
 
-In subagent mode the leader is the session you opened; pick its model with `/model`.
+In subagent mode the leader is the session you opened, which this setting cannot reach; pick its model with `/model`. The table covers claude only. A role file with its own `tiers:` wins, and `--model` / `--effort` override a single dispatch.
 
 | Role | In one line |
 |---|---|
@@ -147,14 +172,6 @@ The product folder of a multi-repo product (`DK_REPOS` not empty) uses only `AGE
 
 Say "開 BOSS" (start the BOSS): one long-lived claude session sees every product under `ws`. You only tell it "do X"; it splits the work into items, reports them back, and dispatches them in order to each product, with one task running on the whole machine at a time (`BOSS_MAX`). It pings you only when you have to decide, something stops, or everything is finished.
 
-| Skill | What it is for |
-|---|---|
-| `/dkbo-brain`, `/dkbo-plan`, `/dkbo-run` | One product: advice and chores / planning / execution |
-| `/dkbo-auto` | One product's auto queue |
-| `/dkbo-boss` | The cross-product manager: progress, dispatch, answer all pending items at once |
-| `/dkbo-verify` | Live check of dkbo itself: fresh install in a throwaway project, one small task with real AI workers (uses quota) |
-| `/dkbo-init`, `/dkbo-add-role` | Initialise a project, add a role |
-
 From zero to the first order (inside herdr, **run from the dkbo source repository** — the BOSS uses that copy, so updating it is how the BOSS gets new versions):
 
 1. `dk-ws init shop`, `dk-ws add shop <git source> --name web`, then run `/dkbo-init` once inside the product.
@@ -166,7 +183,7 @@ With `BOSS_RC="1"` (default, set in `~/ws/.boss/boss.env`) the BOSS starts Remot
 
 ## Auto queue
 
-Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Say 「做到合併」 (take it all the way to merge) when you start, and large multi-wave tasks also begin on their own once the plan passes review; risky paths still stop. Details (in Chinese): [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
+Say "開始自動修 issue" (start fixing issues automatically) or run `/dkbo-auto`: the leader collects BACKLOG rows, GitHub issues or your own list, queues the ones with a clear cause and a small scope into `dk-queue`, and starts the next only after the previous one merged. Anything that needs you piles up in `dk-pending`, so you answer it all at once. Whether gate 1 passes on its own for low-risk tasks is set in `settings.env` by `DK_GATE1_AUTO` (default `"0"`, off) and `DK_GATE1_HOLD` (globs that always wait for you). Say 「做到合併」 (take it all the way to merge) when you start, and large multi-wave tasks also begin on their own once the plan passes review; risky paths still stop (a scope written as a whole folder is checked against the files already in it). Details (in Chinese): [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
 
 ## Push and CI
 
@@ -174,7 +191,7 @@ After a task is merged, you say in your own words that it should be pushed, and 
 
 `gh` and `curl` are both optional. A logged-in `gh` is used when there is one. Without `gh` you can still push, and CI of a public repo is read with `curl`; CI of a private repo cannot be read. Unauthenticated queries are limited to 60 requests per hour; when rate limited, dkbo backs off and does not report CI as red. Exit codes: 0 success / all green, 1 execution failed, 2 usage, permission or precondition, 3 red or condition not met, 4 unknown (`exit 4` means neither green nor red). Details (in Chinese): [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
 
-When a long-lived branch only accepts pull requests (say `beta`), set `DK_PR_BASE="beta"` in `settings.env`; tasks keep merging into your own working branch. `dk-ship deliver "<your words>"` opens a PR from the working branch into that base branch, merges it once CI is green, and pulls the result back (`dk-ship sync` only pulls). Run `dk-ship auto-deliver on "<your words>"` once and every closed task is delivered automatically. This needs a logged-in `gh` (`gh auth login`). Everything that becomes public is checked first: list private words in `DK_PRIVATE_WORDS` in `settings.local.env`, and release a false positive with `--allow <short sha>`. Details, including what to do when delivery stops, are in the "PR 交付" section of [.dkbo/MANUAL.md](.dkbo/MANUAL.md). Not yet exercised against real GitHub.
+When a long-lived branch only accepts pull requests (say `beta`), set `DK_PR_BASE="beta"` in `settings.env`; tasks keep merging into your own working branch. `dk-ship deliver "<your words>"` opens a PR from the working branch into that base branch, merges it once CI is green, and pulls the result back (`dk-ship sync` only pulls). Run `dk-ship auto-deliver on "<your words>"` once and every closed task is delivered automatically. This needs a logged-in `gh` (`gh auth login`). Everything that becomes public is checked first: list private words in `DK_PRIVATE_WORDS` in `settings.local.env`, and release a false positive with `--allow <short sha>`. Details, including what to do when delivery stops, are in the "PR 交付" section of [.dkbo/MANUAL.md](.dkbo/MANUAL.md).
 
 ## Titles and Remote Control
 
@@ -193,11 +210,12 @@ All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls
 | Command | What it does |
 |---|---|
 | `dk-whoami` | Is this pane the leader or a worker |
+| `dk-detect` | Detection used by `/dkbo-init`: AI CLIs, test command, dependency install; read-only |
 | `dk-task-new` / `dk-brief-check` | Create the task directory only (no worktree — `/dkbo-run` materializes it at handoff); `--workers panes\|subagents` picks the dispatch mode; mechanical brief check, including an ownership-overlap comparison against running and planned tasks (WARN/INFO only, never blocks; hotspots come from `DK_HOTSPOTS`) |
 | `dk-brief-review` | Before work starts, dispatch 1 to 3 reviewers to review the brief and the raw request (an AI gate, the second one before gate 1); `--recheck` asks the same batch to look again; `--model` / `--effort` pick the reviewer model |
 | `dk-wave-open N` / `dk-spawn <role>` | Open a wave and write member slices (`--refresh` re-derives every member's slice for wave N from the current brief and resets the wave timeout); open a worker pane and prompt it |
 | `dk-kind [status]` / `dk-kind up <k>` / `dk-kind down <k> [--until YYYY-MM-DDTHH:MM] [--note <text>]` | List tripped kinds and their recovery time (this project's, plus account-level ones recorded by other projects on this machine); clear the breaker for one kind; record by hand a quota exhaustion confirmed elsewhere (without `--until` it guesses now + 5 hours) |
-| `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log |
+| `dk-msg <target> "[TYPE] body"` | Wait until the target is idle, deliver, log to messages.log; messages to the leader are logged first, then wait |
 | `dk-review-pack N` / `dk-review` | Build the diff pack; dispatch one to three reviewers, count chosen by `dk-tier`; `--model` / `--effort` override |
 | `dk-tier [N]` | Grade a diff small / medium / heavy from its code lines and risk categories; `--raise heavy "<reason>"` moves it up |
 | `dk-wave-close` | Four gates, then close panes and commit the wave inside the worktree |
@@ -230,7 +248,7 @@ All live in `.dkbo/bin/` and wrap herdr in panes mode (subagent mode never calls
   SUBAGENTS.md        subagent mode (dispatch without herdr)
   PROTOCOL.md         messaging protocol: types, escalation rules, stop conditions, state / report formats
   PROJECT.md          project facts, ≤40 lines, pre-filled by init
-  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_PROFILE, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE, DK_WORKERS
+  settings.env        DK_LEADER_KIND, DK_TEST_CMD, DK_SETUP_CMD, DK_REPOS, DK_REVIEW_KINDS, DK_REVIEW_MIN, DK_PROFILE, DK_REVIEW_TIMEOUT_MIN, DK_TAB1_SLOTS, DK_LAYOUT, DK_WAVE_TIMEOUT_MIN, DK_GUARD_DENY_RE, DK_HOTSPOTS, DK_GATE1_AUTO, DK_GATE1_HOLD, DK_RISK_PATHS, DK_PRODUCT, DK_RC, DK_CTX_WARN, DK_PR_BASE, DK_WORKERS
   settings.local.env  optional per-host overrides, not committed (sample in templates/); DK_PRIVATE_WORDS belongs only here
   roles/  kinds/      role files; flag mappings per AI CLI
   hooks/              worker guard (PreToolUse hook, claude workers only) and the licence of the work it is adapted from

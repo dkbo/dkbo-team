@@ -1,0 +1,3 @@
+- docs(readme): 中英 README 照現況改寫：開頭講定位與兩種派工方式，安裝與「三種開始方式」移到最前面，skill 表獨立出來；補上怎麼選派工方式、`dk-detect`、`DK_PROFILE` 管不到子代理領導，並說明首頁是 `beta`、正式版要看 `master`
+- docs(manual): `dk-ship deliver` 改成已在真的 GitHub 上跑成（自動交付還沒）；`SUBAGENTS.md` 的整枝評議不再寫固定 high
+- docs(readme): 看進度的指令改成 `dk-resume <任務>` 與 `dk-queue`；原本寫的 `dk-status` 不帶 `--json` 會直接報錯

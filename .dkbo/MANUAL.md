@@ -117,7 +117,7 @@
 - 限流：GitHub 對未登入的查詢每小時只給 60 次（同一個對外 IP 共用）。預設 120 秒查一次、一輪只查一次，被限流（403／429）就退避，不當成 CI 紅。
 
 ## PR 交付（收件分支只收 PR）
-遠端的長期分支只收 PR 時（例：`beta`），在 `settings.env` 寫 `DK_PR_BASE="beta"`。空字串（出廠值）＝不走這條路，行為照舊。設了之後 `dk-ship push` 一律 exit 2，改用 `dk-ship deliver`。**這條流程只用替身測過，尚未在真的 GitHub 上實跑。**
+遠端的長期分支只收 PR 時（例：`beta`），在 `settings.env` 寫 `DK_PR_BASE="beta"`。空字串（出廠值）＝不走這條路，行為照舊。設了之後 `dk-ship push` 一律 exit 2，改用 `dk-ship deliver`。`dk-ship deliver` 在真的 GitHub 上跑成過（2026-12-29，開 PR、等 CI、合併進 `beta`）；結案後自動交付（`auto-deliver`）還只用替身測過。
 - **收件分支**是 `DK_PR_BASE` 指的遠端分支。**工作分支**是主樹簽出、不是收件分支也不是遠端預設分支的分支，用 `git switch -c host/<名字>` 開一條。任務、雜務、紀錄照舊合併、commit 在工作分支上；**交付**是把它上面收件分支沒有的 commit，經一個 PR 合進收件分支，再拉回工作分支。
 - `dk-ship sync`：只拉不推，不需要原話。`git fetch` 後把收件分支併進工作分支，能快轉就快轉，否則一般合併；衝突就 `merge --abort`、exit 3、列出衝突檔；主樹有會被覆蓋的未 commit 改動也 exit 3、不動。進行中任務的未 commit 紀錄是常態：收件分支也改到同一個紀錄檔時，先把本機那幾個紀錄檔的改動 commit 進工作分支再合。`tasks/INDEX.md` 衝突時以共同祖先做三方比較、一列一列合（鍵是日期＋名稱）：只有一邊改過的列取改過的那邊，兩邊都改過取本機，各自新加的都留，撞鍵時兩列都留。`BACKLOG.md`、`decisions.md` 在 git 自己合得起來時照 git 的結果（刪列也照合）；合不起來時只自動合兩邊各自加的列，任一邊刪過或改過列就算衝突。其他檔的衝突一律算衝突。動主樹時持有 `.sessions/merge.lock`，和任務、雜務結案互斥。`dk-leader --run` 切 worktree 之前會先跑一次（失敗只警告、照樣開工）。
 - `dk-ship deliver ["<人的原話>"] [--allow <短 sha>,…] [--interval <秒>] [--max-min <分>]`：要有登入好的 `gh`。依序 `sync` → 沒有新 commit 就結束 → 私有字檢查 → 推工作分支（同名遠端分支）→ 開 PR（同來源已有開著的就沿用、更新內文）→ 背景監看。收件分支上有 `changes/README.md` 的專案，動到紀錄以外的檔就要附 `changes/` 小檔，PR 內文放小檔內容與任務名清單；沒有這個慣例的只放任務名清單。
