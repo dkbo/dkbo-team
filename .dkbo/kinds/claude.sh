@@ -6,7 +6,7 @@ KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,
 # 2026-12-30 使用者拍板（取代原本 S/M/L 三檔）。依據是同一批題目各跑一次的評測：sonnet/medium 花費最低、第一次漏的小缺口最多，
 # opus/medium 漏得最少，所以做事用前者、抓漏用後者。混搭本身還沒實測，品質看 dk-metrics --all 的首次通過率。
 # 角色檔自己寫了 tiers: 的照角色檔；--model、--effort 逐次覆寫。只寫別名，不寫版本。
-KIND_PROFILES="efficient:lead=opus/low,work=sonnet/medium,review=opus/medium economy:lead=sonnet/medium,work=sonnet/medium,review=sonnet/medium"
+KIND_PROFILES="efficient:lead=opus/medium,work=sonnet/medium,review=opus/medium economy:lead=sonnet/medium,work=sonnet/medium,review=sonnet/medium"
 KIND_PROMPT_QUEUES=unknown   # layer-3 smoke updates this: does a prompt sent while working queue?
 # auto 而非 acceptEdits：員工的 cwd 是 worktree，但切片、state、report 都在主樹的 .dkbo/ 下，
 # acceptEdits 不放行工作區外的讀寫，也不放行任何 shell —— 實跑時每位員工都卡在第一個動作。

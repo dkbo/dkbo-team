@@ -1,3 +1,3 @@
-- feat(settings): 模型只留兩種配法，`settings.env` 的 `DK_PROFILE` 選一個，不分工作難易、不再用 haiku。`efficient`（效率版，預設）：領導與規劃 opus/low、做事 sonnet/medium、計畫審查與程式審查與總審 opus/medium；`economy`（經濟版）：全部 sonnet/medium。輕量路線也照它
+- feat(settings): 模型只留兩種配法，`settings.env` 的 `DK_PROFILE` 選一個，不分工作難易、不再用 haiku。`efficient`（效率版，預設）：領導與規劃 opus/medium、做事 sonnet/medium、計畫審查與程式審查與總審 opus/medium；`economy`（經濟版）：全部 sonnet/medium。輕量路線也照它
 - 移除（settings）：出廠角色檔的 `tiers:` 三檔、`DK_REVIEW_TIER` 這個設定，總審不再另外拉到 high。文件不再教人選檔位；波次表的難度欄只看份量，不決定模型
 - 升級（模型配法）：沒加 `DK_PROFILE` 就是效率版，審查會比以前貴一點，要省就加 `DK_PROFILE="economy"`。角色檔自己留著 `tiers:` 的、`DK_REVIEW_TIER="M"`、`--model` 與 `--effort` 都照舊有效；codex、agy 不受影響

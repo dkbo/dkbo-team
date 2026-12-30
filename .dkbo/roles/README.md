@@ -12,7 +12,7 @@
 
 | 配法 | 領導與規劃 | 做事 | 審查（計畫、程式、總審） |
 |---|---|---|---|
-| `efficient` 效率版（預設） | opus/low | sonnet/medium | opus/medium |
+| `efficient` 效率版（預設） | opus/medium | sonnet/medium | opus/medium |
 | `economy` 經濟版 | sonnet/medium | sonnet/medium | sonnet/medium |
 
 某個角色要固定用別的模型，在它的 frontmatter 加 `tiers:`（`S`、`M`、`L` 各一行 `model/effort`，沒指定 `--tier` 時做事用 M、審查用 L），寫了就蓋過配法。

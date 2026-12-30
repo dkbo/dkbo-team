@@ -35,7 +35,7 @@ agent_json() { # PANE NAME(JSON) CWD — 改寫某個 pane 上的 agent
   start > "$PROJECT/o" 2> "$PROJECT/e"
   [ "$(cat "$PROJECT/o")" = wB:p10 ]
   grep -qx "tab create --workspace wB --cwd $H --label BOSS --no-focus --env DK_ROOT=$ROOT --env DK_BOSS=1 --env DK_WS=$DK_WS --env HERDR_ENV=1" "$HERDR_STUB_LOG"
-  want=$(printf '%s\n' agent start boss --kind claude --pane wB:p10 -- --model opus --effort low --permission-mode auto --add-dir "$ROOT" \
+  want=$(printf '%s\n' agent start boss --kind claude --pane wB:p10 -- --model opus --effort medium --permission-mode auto --add-dir "$ROOT" \
     --settings "$ROOT/hooks/claude-leader.settings.json" --name BOSS --remote-control BOSS)
   [ "$(cat "$HERDR_STUB_RESPONSES/.argv.agent_start")" = "$want" ] || { cat "$HERDR_STUB_RESPONSES/.argv.agent_start"; false; }
   p=$(grep '^agent prompt wB:p10 ' "$HERDR_STUB_LOG"); [[ "$p" == *"$ROOT/skills/boss/SKILL.md"*"$ROOT/bin/dk-boss status"* ]]
