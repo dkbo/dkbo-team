@@ -36,7 +36,7 @@ Three ways to start once it is installed:
 |---|---|---|
 | Build a feature | `/dkbo-brain` plus the request | The leader gives its view first; a small change is done by one worker, reviewed by another and merged, a large one becomes a task you confirm before work starts |
 | Clear many small items | "開始自動修 issue" (`/dkbo-auto`) | Items are done one by one and merged once reviewed; anything that needs you is collected and asked in one go |
-| See where things stand | `.dkbo/bin/dk-status`, `.dkbo/bin/dk-pending` | Progress, and what is waiting for your answer |
+| See where things stand | `.dkbo/bin/dk-resume <task>`, `.dkbo/bin/dk-queue`, `.dkbo/bin/dk-pending` | Progress of one task, where the queue is, and what is waiting for your answer |
 
 All skills:
 

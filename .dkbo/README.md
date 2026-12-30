@@ -10,7 +10,7 @@ dkbo 讓 Claude Code 帶一組 AI 員工做開發：你說需求，領導拆工�
 |---|---|---|
 | 做一個功能 | `/dkbo-brain` 加上需求 | 領導先給看法；小改動一人做一人審就合併，大的拆成任務，開工前給你確認 |
 | 一次清掉很多小題目 | 「開始自動修 issue」（`/dkbo-auto`） | 一題一題做、審過就自動合併；要你決定的集中在最後一次問 |
-| 看現在做到哪 | `.dkbo/bin/dk-status`、`.dkbo/bin/dk-pending` | 進度，與等你回答的事 |
+| 看現在做到哪 | `.dkbo/bin/dk-resume <任務>`、`.dkbo/bin/dk-queue`、`.dkbo/bin/dk-pending` | 單一任務的進度、佇列排到哪、等你回答的事 |
 
 不用裝 herdr 就能用（員工是子代理）；想看到每位員工各一個視窗，再裝 herdr 並在它裡面開 Claude Code。
 

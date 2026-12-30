@@ -36,7 +36,7 @@ tmp=$(mktemp -d) && git clone -q --depth 1 --branch master https://github.com/dk
 |---|---|---|
 | 做一個功能 | `/dkbo-brain` 加上需求 | 領導先給看法；小改動一人做、一人審就合併，大的拆成任務，開工前給你確認 |
 | 一次清掉很多小題目 | 「開始自動修 issue」（`/dkbo-auto`） | 一題一題做，審過就合併；要你決定的集中起來一次問 |
-| 看現在做到哪 | `.dkbo/bin/dk-status`、`.dkbo/bin/dk-pending` | 進度，與等你回答的事 |
+| 看現在做到哪 | `.dkbo/bin/dk-resume <任務>`、`.dkbo/bin/dk-queue`、`.dkbo/bin/dk-pending` | 單一任務的進度、佇列排到哪、等你回答的事 |
 
 全部的 skill：
 
