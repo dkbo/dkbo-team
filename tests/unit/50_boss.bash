@@ -33,7 +33,7 @@ teardown() {
     for v in DK_WATCH_PID DK_EVENTS_PID; do p=$(sed -n "s/^$v=\"\([0-9]*\)\"$/\1/p" "$f"); [ -z "$p" ] || kill "$p" 2>/dev/null || true; done
   done
   # 排程器代跑的子行程可能還在寫檔；不等它們停就交給 bats 清，bats 會刪到一半撞上新檔（Directory not empty）而整檔算紅
-  i=0; while [ "$i" -lt 50 ] && ! rm -rf "$DK_WS" 2>/dev/null; do sleep 0.1; i=$((i+1)); done
+  i=0; until rm -rf "$DK_WS" 2>/dev/null || [ "$i" -ge 50 ]; do sleep 0.1; i=$((i+1)); done
   teardown_project
 }
 boss() { "$DK_ROOT/bin/dk-boss" "$@"; }
