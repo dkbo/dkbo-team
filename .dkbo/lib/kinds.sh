@@ -1,9 +1,31 @@
 # shellcheck shell=bash
 dk_kind_load() {
   local f="$DK_ROOT/kinds/$1.sh"; [ -f "$f" ] || dk_die "unknown kind: $1 (no $f)"
+  KIND_PROFILES=""; KIND_DEFAULT_TIERS=""   # 上一個載入的 kind 的值不能留著
   # shellcheck disable=SC1090
   . "$f"
 }
+dk_kind_spec() { # KIND lead|work|review TIER [ROLE_FILE] → 預設的 model/effort。先 dk_settings（DK_PROFILE）
+  # 先看角色檔自己寫的 tiers:（使用者的覆寫，kind 要相同）；再看 kind 的 KIND_PROFILES（claude）；都沒有才用 KIND_DEFAULT_TIERS 的那一檔
+  local who="$2" tier="$3" rf="${4:-}" v="" row
+  case "$tier" in S|M|L) ;; *) dk_die "檔位只有 S、M、L，得到 '$tier'";; esac
+  dk_kind_load "$1"
+  if [ -n "$rf" ] && [ "$1" = "$(dk_fm "$rf" kind)" ]; then
+    v=$(dk_fm_tier "$rf" "$tier")
+    if [ -z "$v" ] && [ -n "$(dk_fm_tier "$rf" M)$(dk_fm_tier "$rf" L)" ]; then dk_die "role $(basename "$rf" .md) has no tier $tier"; fi
+  fi
+  if [ -z "$v" ] && [ -n "$KIND_PROFILES" ]; then
+    # 舊設定 DK_REVIEW_TIER="M" 的意思是審查用便宜的那一種
+    if [ "$who" = review ] && [ "${DK_REVIEW_TIER:-L}" = M ]; then who=work; fi
+    row=$(tr ' ' '\n' <<< "$KIND_PROFILES" | awk -F: -v p="${DK_PROFILE:-efficient}" '$1 == p { print $2 }')
+    [ -n "$row" ] || dk_die "settings.env 的 DK_PROFILE 是 '${DK_PROFILE:-}'：只能是 efficient（效率版）或 economy（經濟版）"
+    v=$(tr ',' '\n' <<< "$row" | sed -n "s/^$who=//p")
+  fi
+  [ -n "$v" ] || v=$(tr ' ' '\n' <<< "$KIND_DEFAULT_TIERS" | sed -n "s/^$tier=//p")
+  [ -n "$v" ] || dk_die "kind $1 沒有 $tier 檔的預設"
+  printf '%s' "$v"
+}
+dk_role_who() { if [ "$1" = reviewer ]; then echo review; else echo work; fi; }
 dk_add_dirs() { # DK_ADD_DIRS 的每一項一個 --add-dir（空白分隔，預設只有主樹）
   # 員工的 cwd 是自己那個 repo 的 worktree，但切片、state、report 在主樹的 .dkbo/ 下，
   # 跨 repo 的成員還要讀寫別的 worktree —— 清單由 dk-spawn 組好（主樹 + .repos 每一列的

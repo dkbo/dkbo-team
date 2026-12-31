@@ -19,7 +19,7 @@ code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN 
   : > "$HERDR_STUB_LOG"; run dk-review --kinds "agy" 2; [ "$status" -eq 0 ]; [ "${lines[${#lines[@]}-1]}" = "review 2: login-reviewer-a(claude) login-reviewer-b(codex) login-reviewer-c(agy)" ]; grep -q -- '--kind agy' "$HERDR_STUB_LOG"
   [ "$(grep ' review 2 spawned ' "$d/process.md" | tail -1 | sed 's/^[^ ]* //')" = "review 2 spawned login-reviewer-a(claude) login-reviewer-b(codex) login-reviewer-c(agy)" ]   # AC4：同波補派拿下一個別名、名單累加
   : > "$HERDR_STUB_LOG"; run dk-review --kinds "claude codex agy claude" --tier L; [ "$status" -eq 0 ]
-  [ "$(grep -c '^agent start login-reviewer-' "$HERDR_STUB_LOG")" -eq 3 ]; grep -q -- '--model opus --effort low' "$HERDR_STUB_LOG"
+  [ "$(grep -c '^agent start login-reviewer-' "$HERDR_STUB_LOG")" -eq 3 ]; grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
 }
 @test "downed kinds are skipped; all down exits 1 with the skip hint" {
   open_wave 1; sed -i 's/^DK_KIND_DOWN=.*/DK_KIND_DOWN="codex"/' "$d/.task.env"
@@ -52,20 +52,20 @@ code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN 
 }
 @test "reviewer tier defaults to DK_REVIEW_TIER (ships as L)" {
   open_wave 1; run dk-review; [ "$status" -eq 0 ]
-  grep -q '^agent start login-reviewer-a --kind claude --pane wC:p2 -- --model opus --effort low' "$HERDR_STUB_LOG"
+  grep -q '^agent start login-reviewer-a --kind claude --pane wC:p2 -- --model opus --effort medium' "$HERDR_STUB_LOG"
 }
-@test "DK_REVIEW_TIER=M lowers reviewers to the M tier without touching roles/reviewer.md" {
+@test "舊設定 DK_REVIEW_TIER=M 照舊有效：審查用做事那一種" {
   printf 'DK_REVIEW_TIER="M"\n' >> "$DK_ROOT/settings.env"
   open_wave 1; run dk-review; [ "$status" -eq 0 ]
   grep -q '^agent start login-reviewer-a --kind claude --pane wC:p2 -- --model sonnet --effort medium' "$HERDR_STUB_LOG"
-  grep -q '^  L: opus/low$' "$DK_ROOT/roles/reviewer.md"   # 角色檔的 tier 語義沒被動過
 }
-@test "--tier still overrides DK_REVIEW_TIER" {
+@test "角色檔寫了 tiers: 就照它，--tier 選哪一檔" {
+  sed -i 's/^kind: claude/&\ntiers:\n  M: sonnet\/low\n  L: opus\/max/' "$DK_ROOT/roles/reviewer.md"; 
   printf 'DK_REVIEW_TIER="L"\n' >> "$DK_ROOT/settings.env"
   open_wave 1; run dk-review --tier M; [ "$status" -eq 0 ]
-  grep -q -- '--model sonnet --effort medium' "$HERDR_STUB_LOG"
+  grep -q -- '--model sonnet --effort low' "$HERDR_STUB_LOG"
 }
-@test "--effort 只換 effort（L 檔預設 opus/low，整枝評議拉到 high）；不帶值或不合法就死、不派人" {
+@test "--effort 只換 effort（預設 opus/medium）；不帶值或不合法就死、不派人" {
   open_wave 1; run dk-review --tier L --effort high; [ "$status" -eq 0 ]
   grep -q '^agent start login-reviewer-a --kind claude --pane wC:p2 -- --model opus --effort high' "$HERDR_STUB_LOG"
   : > "$HERDR_STUB_LOG"; run dk-review --effort; [ "$status" -eq 1 ]; refute_grep -q '^agent start' "$HERDR_STUB_LOG"
@@ -122,23 +122,23 @@ code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN 
 }
 
 # --- 照等級派（dk-tier）-------------------------------------------------------------
-@test "tier: small → 1 位 M 檔；設定多個 kind 也只派第一位，DK_REVIEW_MIN 要更多就照它；等級記進 process" {
+@test "tier: small → 1 位；設定多個 kind 也只派第一位，DK_REVIEW_MIN 要更多就照它；等級記進 process" {
   open_wave 1; code 130; printf 'DK_REVIEW_KINDS="claude codex"\n' >> "$DK_ROOT/settings.env"
   run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"等級 small"* ]]
-  [ "${lines[${#lines[@]}-1]}" = "review 1: login-reviewer-a(claude)" ]; grep -q -- '--model sonnet --effort medium' "$HERDR_STUB_LOG"
+  [ "${lines[${#lines[@]}-1]}" = "review 1: login-reviewer-a(claude)" ]; grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
   grep -Eq '^[^ ]+ tier 1 small lines 130 files 1: 程式 130 行以內，沒碰到危險類別；危險類別：無$' "$d/process.md"
   refute_grep '你的分工' "$d/briefs/reviewer-a.md"
   printf 'DK_REVIEW_MIN="2"\n' >> "$DK_ROOT/settings.env"; run dk-review; [[ "$output" == *"login-reviewer-b(claude) login-reviewer-c(codex)" ]]
 }
 @test "tier: medium 照設定的 kind 與檔位；人指定的 --kinds 在 small 也不減" {
   open_wave 1; run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"等級 medium"*"review 1: login-reviewer-a(claude)" ]]
-  grep -q -- '--model opus --effort low' "$HERDR_STUB_LOG"
+  grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
   code 1; run dk-review --kinds "codex agy"; [[ "$output" == *"login-reviewer-b(codex) login-reviewer-c(agy)" ]]
 }
 @test "tier: heavy → 2 位、切片分工不同，只有一個 kind 就派兩位同 kind；兩位都要在裁定行交代" {
   open_wave 1; code 1 "flock 9"
   run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"review 1: login-reviewer-a(claude) login-reviewer-b(claude)" ]]
-  [ "$(grep -c '^agent start login-reviewer-.*--model opus --effort low' "$HERDR_STUB_LOG")" -eq 2 ]
+  [ "$(grep -c '^agent start login-reviewer-.*--model opus --effort medium' "$HERDR_STUB_LOG")" -eq 2 ]
   grep -q '^## 你的分工：照驗收標準逐條核對$' "$d/briefs/reviewer-a.md"; grep -q '^## 你的分工：專找漏洞與會壞掉的情況$' "$d/briefs/reviewer-b.md"
   for w in 繞過授權 沒測過就合併 誤刪 同時跑 殘留 '併發與鎖（src/a.ts）'; do grep -qF "$w" "$d/briefs/reviewer-b.md"; done
   refute_grep '你的分工：專找漏洞' "$d/briefs/reviewer-a.md"
@@ -160,7 +160,7 @@ code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN 
 }
 @test "tier: 給了 --tier 就完全照指定的，等級只記錄" {
   open_wave 1; code 401; run dk-review --tier M; [ "$status" -eq 0 ]
-  [[ "$output" == *"review 1: login-reviewer-a(claude)" ]]; grep -q -- '--model sonnet --effort medium' "$HERDR_STUB_LOG"; refute_grep '你的分工' "$d/briefs/reviewer-a.md"
+  [[ "$output" == *"review 1: login-reviewer-a(claude)" ]]; refute_grep '你的分工' "$d/briefs/reviewer-a.md"
   grep -q ' tier 1 heavy lines 401 .*檔位照指定的 M$' "$d/process.md"
 }
 @test "tier: 判不出等級 → 當 heavy、派兩位、行數記 ?" {
@@ -168,12 +168,12 @@ code() { mkdir -p "$WORKTREE_PATH/src"; awk -v n="$1" -v s="${2:-x = 1}" 'BEGIN 
   run dk-review; [ "$status" -eq 0 ]; [[ "$output" == *"login-reviewer-a(claude) login-reviewer-b(claude)" ]]
   grep -Eq '^[^ ]+ tier 1 heavy lines \? files \?: 判不出等級' "$d/process.md"
 }
-@test "tier: 只有一波的任務，small 也是 1 位 L 檔 high effort；heavy 是 2 位 L 檔 high effort；--task 相同" {
+@test "tier: 只有一波的任務，small 1 位、heavy 2 位，模型不變；--task 相同" {
   sed -i '/^| 2 |/d' "$d/brief.md"; open_wave 1; code 1
-  run dk-review; [[ "$output" == *"等級 small"*"review 1: login-reviewer-a(claude)" ]]; grep -q -- '--model opus --effort high' "$HERDR_STUB_LOG"
-  : > "$HERDR_STUB_LOG"; echo diff > "$d/waves/task.diff"; run dk-review --task; [[ "$output" == *"review task: login-reviewer-a(claude)" ]]; grep -q -- '--model opus --effort high' "$HERDR_STUB_LOG"
+  run dk-review; [[ "$output" == *"等級 small"*"review 1: login-reviewer-a(claude)" ]]; grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
+  : > "$HERDR_STUB_LOG"; echo diff > "$d/waves/task.diff"; run dk-review --task; [[ "$output" == *"review task: login-reviewer-a(claude)" ]]; grep -q -- '--model opus --effort medium' "$HERDR_STUB_LOG"
   code 401; sed -i '/ review 1 spawned /d' "$d/process.md"; : > "$HERDR_STUB_LOG"
-  run dk-review; [[ "$output" == *"review 1: login-reviewer-a(claude) login-reviewer-b(claude)" ]]; [ "$(grep -c -- '--model opus --effort high' "$HERDR_STUB_LOG")" -eq 2 ]
+  run dk-review; [[ "$output" == *"review 1: login-reviewer-a(claude) login-reviewer-b(claude)" ]]; [ "$(grep -c -- '--model opus --effort medium' "$HERDR_STUB_LOG")" -eq 2 ]
 }
 @test "tier: 領導上調過的等級，dk-review 照上調的派、理由進 process" {
   open_wave 1; code 1; dk-tier 1 --raise heavy "第一次動結帳" >/dev/null
@@ -193,7 +193,7 @@ sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR
   mkdir -p "$WORKTREE_PATH/src/auth"; echo 'x = 1' > "$WORKTREE_PATH/src/auth/login.ts"; dk-wave-close --agent login-reviewer-a 2>/dev/null
   run dk-review --kinds "claude claude"; [ "$status" -eq 0 ]; [[ "$output" == *"login-reviewer-a(claude) login-reviewer-b(claude) login-reviewer-c(claude)"* ]]
   [ "$(grep -c '^subagent_type: ' <<< "$output")" -eq 2 ]; grep -q '你的分工' "$d/briefs/reviewer-b.md"; grep -q '你的分工' "$d/briefs/reviewer-c.md"
-  dk-review-pack --task >/dev/null; run dk-review --task; [ "$status" -eq 0 ]; grep -q ' review task spawned ' "$d/process.md"; [[ "$output" == *"effort: high"* ]]
+  dk-review-pack --task >/dev/null; run dk-review --task; [ "$status" -eq 0 ]; grep -q ' review task spawned ' "$d/process.md"; [[ "$output" == *"effort: medium"* ]]
   [ -z "$(stub_calls)" ]
 }
 @test "subworker AC3(c): 名單（設定、審查欄、--kinds）含非 claude → exit 1、一位都不派、指 --kinds claude" {
@@ -211,9 +211,9 @@ sub_mode() { # setup 建好的任務改成子代理模式：沒裝 herdr、HERDR
   : > "$d/.panes"; sub_mode; run dk-review --kinds claude --model opus --effort low; [ "$status" -eq 0 ]
   [[ "$output" == *$'model: opus\neffort: low'* ]]; grep -Eq ' model 1 login-reviewer-b review claude [ML] opus/low$' "$d/process.md"
 }
-@test "lightroute AC9: 整枝評議只給 --model 時 effort 仍是 high" {
+@test "lightroute AC9: 整枝評議只給 --model 時 effort 照配法" {
   mkdir -p "$d/waves"; echo diff > "$d/waves/task.diff"; run dk-review --task --kinds claude --model sonnet; [ "$status" -eq 0 ]
-  grep -q -- '--model sonnet --effort high' "$HERDR_STUB_LOG"
+  grep -q -- '--model sonnet --effort medium' "$HERDR_STUB_LOG"
 }
 @test "lightroute AC9: 名單裡有一個 kind 不收就一位都不派；值空的也擋" {
   open_wave 1; cp "$d/process.md" p0

@@ -42,7 +42,7 @@ teardown() { teardown_project; }
   # claude.sh 早就寫明了這一點並補上 --add-dir，codex 與 agy 漏掉 —— 它們的 primary
   # workspace 同樣只有 worktree（codex 是 -s workspace-write）。
   for k in claude codex agy; do
-    a=$(dk_kind_args "$k" "$(sed -n 's/.*M=\([^ ]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
+    a=$(dk_kind_args "$k" "$(dk_kind_spec "$k" work M)")
     [[ "$a" == *"--add-dir $DK_PROJECT_ROOT"* ]] || { echo "$k: $a"; false; }
   done
 }
@@ -54,7 +54,7 @@ teardown() { teardown_project; }
   # --sandbox 不是替代品：1.2.6 實測它把檔案系統視角整個搬到 ~/.gemini/antigravity-cli/scratch/
   # （cat worktree 裡的檔回 No such file，寫入落到 scratch），員工會看不到自己的 worktree。
   for k in claude codex agy; do
-    a=$(dk_kind_args "$k" "$(sed -n 's/.*S=\([^ ]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
+    a=$(dk_kind_args "$k" "$(dk_kind_spec "$k" work S)")
     [[ "$a" != *"--sandbox"* ]] || { echo "$k: $a"; false; }
   done
 }
@@ -136,7 +136,7 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
 # --- DK_ADD_DIRS：多 repo 時每個 worktree 各一個 --add-dir（共用契約）-------------
 @test "kind_args 沒設 DK_ADD_DIRS 時就是主樹一項（與 0.9.2 相同）" {
   for k in claude codex agy; do
-    a=$(dk_kind_args "$k" "$(sed -n 's/.*M=\([^ ]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
+    a=$(dk_kind_args "$k" "$(dk_kind_spec "$k" work M)")
     [ "$(grep -o -- '--add-dir' <<< "$a" | wc -l)" -eq 1 ] || { echo "$k: $a"; false; }
     [[ "$a" == *"--add-dir $DK_PROJECT_ROOT"* ]] || { echo "$k: $a"; false; }
   done
@@ -144,7 +144,7 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
 @test "kind_args 逐項展開 DK_ADD_DIRS，三個 kind 都一樣" {
   export DK_ADD_DIRS="/m /wt/api /wt/shared"
   for k in claude codex agy; do
-    a=$(dk_kind_args "$k" "$(sed -n 's/.*L=\([^ "]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
+    a=$(dk_kind_args "$k" "$(dk_kind_spec "$k" work L)")
     [ "$(grep -o -- '--add-dir' <<< "$a" | wc -l)" -eq 3 ] || { echo "$k: $a"; false; }
     for p in /m /wt/api /wt/shared; do
       [[ "$a" == *"--add-dir $p"* ]] || { echo "$k 少了 $p: $a"; false; }
@@ -175,7 +175,7 @@ refute_block() { if block_hits "$@"; then echo "$1 的審批式子誤中: $2"; f
 @test "kind_guard_args: 三個 kind 都宣告了它，且 kind_args 的輸出不含 --settings" {
   for k in claude codex agy; do
     grep -q '^kind_guard_args()' "$DK_ROOT/kinds/$k.sh" || { echo "$k 沒有 kind_guard_args"; false; }
-    a=$(dk_kind_args "$k" "$(sed -n 's/.*M=\([^ ]*\).*/\1/p' <<< "$(grep '^KIND_DEFAULT_TIERS=' "$DK_ROOT/kinds/$k.sh")")")
+    a=$(dk_kind_args "$k" "$(dk_kind_spec "$k" work M)")
     [[ "$a" != *"--settings"* ]] || { echo "$k: $a"; false; }   # dk-leader 與 13／23 共用 kind_args，guard 旗標只走新函式
   done
 }

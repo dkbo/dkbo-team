@@ -54,8 +54,7 @@ if [ "$code" = 1 ] && dk_repos_multi; then
 fi
 rf="$DK_ROOT/roles/$role.md"; [ -f "$rf" ] || dk_die "no role file $rf (use add-role skill first)"
 [ -n "$kind" ] || kind=$(dk_fm "$rf" kind)
-spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
-if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
+spec=$(dk_kind_spec "$kind" "$(dk_role_who "$role")" "$tier" "$rf") || exit 1
 if [ "$light" = 1 ]; then
   files=$(dk_light_files "${repo:-main}" "$files" "$repo_root") || dk_die "$files"
   rkind="${rkind:-$kind}"
@@ -63,7 +62,7 @@ if [ "$light" = 1 ]; then
     [ "$kind $rkind" = "claude claude" ] || dk_die "子代理模式只支援 claude（做的人 $kind、審的人 $rkind）"
     dk_light_subs_ready
   fi
-  spec=$(dk_light_spec "$kind" "$model" "$effort"); rspec=$(dk_light_spec "$rkind" "$rmodel" "$reffort")
+  spec=$(dk_light_spec work "$kind" "$model" "$effort"); rspec=$(dk_light_spec review "$rkind" "$rmodel" "$reffort")
   # 跟 dk-chore-close 同一個來源：只認專案那份測試指令。空的就永遠合併不了，先擋
   tkey=DK_TEST_CMD; [ -z "$repo" ] || tkey=$(dk_repo_test_key "$repo")
   tcmd=$(dk_light_settings >/dev/null 2>&1; printf '%s' "${!tkey:-}")

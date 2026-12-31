@@ -52,7 +52,7 @@ is() { # 測試指令 依賴鉤子
 @test "seed 分基本與進階兩段，鍵沒有少也沒有重複" {
   s="$REPO_ROOT/.dkbo/templates/seed/settings.seed.env"
   [ "$(grep -oE '^DK_[A-Z0-9_]+' "$s" | sort)" = "$(grep -oE '^DK_[A-Z0-9_]+' "$REPO_ROOT/.dkbo/settings.env" | sort)" ]
-  basic=$(sed '/── 進階/,$d' "$s" | grep -cE '^DK_'); [ "$basic" -eq 9 ]; bash -n "$s"
+  basic=$(sed '/── 進階/,$d' "$s" | grep -cE '^DK_'); [ "$basic" -eq 10 ]; bash -n "$s"
 }
 @test "安裝與更新指令抓最新正式版，不要求 herdr" {
   for f in README.md README.en.md .dkbo/README.md; do

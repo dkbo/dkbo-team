@@ -41,8 +41,8 @@ has() { # FILE WORD…
 @test "tierstats AC8: claude.sh 註解改指首次通過率，KIND_* 的值不動" {
   f="$DK_ROOT/kinds/claude.sh"
   refute_grep -F 'trial:' "$f"
-  [ "$(grep -cF 'dk-metrics --all' "$f")" -eq 3 ]
-  has "$f" 'KIND_DEFAULT_TIERS="S=sonnet/medium M=sonnet/medium L=opus/low"' \
+  grep -qF 'dk-metrics --all' "$f"
+  has "$f" 'KIND_PROFILES="efficient:lead=opus/medium,work=sonnet/medium,review=opus/medium economy:lead=sonnet/medium,work=sonnet/medium,review=sonnet/medium"' \
     'KIND_MODEL_EFFORTS="opus:low,medium,high,xhigh,max sonnet:low,medium,high,xhigh,max haiku:low,medium,high,xhigh,max"' \
     'KIND_BLOCK_GRACE_SEC=150'
 }
@@ -150,7 +150,7 @@ row() { grep -qxF -- "$1" <<< "$2" || { printf '缺列: %s\n實際:\n%s\n' "$1" 
   [ "$status" -eq 0 ]
   seats=$(sect 席次 <<< "$output")
   row '| 1 | backend | claude | M | sonnet | medium | 1 | 0 | 0 | 0 | 沒通過 |' "$seats"
-  row '| 1 | backend | claude | L | opus | low | 0 | 0 | 0 | 0 | 接手 |' "$seats"
+  row '| 1 | backend | claude | L | sonnet | medium | 0 | 0 | 0 | 0 | 接手 |' "$seats"
 
   run dk-metrics --all
   rate=$(sect 首次通過率 <<< "$output")

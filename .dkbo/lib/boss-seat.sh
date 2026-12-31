@@ -95,8 +95,9 @@ boss__argv() ( # DKBO RC → claude 的參數，一行一個。乾淨的子 shel
   for v in ${!DK_@}; do unset "$v"; done
   DK_ROOT="$1"; DK_PROJECT_ROOT=$(dirname "$1"); export DK_ROOT DK_PROJECT_ROOT
   . "$1/lib/common.sh"; . "$1/lib/kinds.sh"
+  dk_settings 2>/dev/null
+  tier=$(dk_kind_spec claude lead L) || exit 1
   dk_kind_load claude
-  tier=$(tr ' ' '\n' <<< "$KIND_DEFAULT_TIERS" | awk -F= '$1 == "L" { print $2 }')
   # shellcheck disable=SC2034  # kinds.sh 的 dk_add_dirs 讀它：BOSS 只要讀得到自己這份 dkbo，不給整個專案
   DK_ADD_DIRS="$1"
   args=$(dk_kind_args claude "$tier") || exit 1

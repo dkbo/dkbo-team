@@ -44,9 +44,8 @@ if [ "$sub" = 1 ] && [ "$kind" != claude ]; then
   if [ "$kind_explicit" = 1 ]; then why="--kind $kind"; else why="角色 $role 的 kind 是 $kind（$rf）"; fi
   dk_die "這個任務是子代理模式，只支援 claude，而$why。兩條路：dk-spawn $role${alias:+ $alias} --kind claude …，或另開一個 dk-task-new … --workers panes 的任務"
 fi
-spec=$(dk_fm_tier "$rf" "$tier"); [ -n "$spec" ] || dk_die "role $role has no tier $tier"
-if [ "$kind" != "$(dk_fm "$rf" kind)" ]; then dk_kind_load "$kind"; spec=$(echo "$KIND_DEFAULT_TIERS" | tr ' ' '\n' | awk -F= -v t="$tier" '$1==t{print $2}'); fi
-# --model／--effort 各換 spec 的一半，沒給的那半照檔位（--tier S --model sonnet → sonnet/<S 的 effort>）。
+spec=$(dk_kind_spec "$kind" "$(dk_role_who "$role")" "$tier" "$rf") || exit 1
+# --model／--effort 各換 spec 的一半，沒給的那半照預設（--model opus → opus/<預設的 effort>）。
 # 檔位照實記在 process.md，試跑別的組合時事後還看得出這原本是哪一檔的工作。
 # 該 kind 有沒有這個模型、這個模型收不收這個 effort，交給下面的 dk_kind_args 驗。
 [ -z "$model" ] || spec="$model/${spec##*/}"

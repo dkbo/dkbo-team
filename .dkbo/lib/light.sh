@@ -339,12 +339,11 @@ dk_light_record() { # AGENT 結果 → 機器寫的紀錄，接在雜務檔後�
 }
 
 # ── 派人 ──────────────────────────────────────────────────────────────────────
-dk_light_spec() { # KIND MODEL EFFORT → 驗過的 model/effort；claude 預設 sonnet/medium，其他用該 kind 的 S 檔
-  local s=sonnet/medium
-  dk_kind_load "$1"
-  [ "$1" = claude ] || s=$(tr ' ' '\n' <<< "$KIND_DEFAULT_TIERS" | sed -n 's/^S=//p')
-  s="${2:-${s%%/*}}/${3:-${s##*/}}"
-  dk_kind_args "$1" "$s" >/dev/null || return 1
+dk_light_spec() { # work|review KIND MODEL EFFORT → 驗過的 model/effort；claude 照 DK_PROFILE，其他用該 kind 的 S 檔
+  local s
+  s=$(dk_kind_spec "$2" "$1" S) || return 1
+  s="${3:-${s%%/*}}/${4:-${s##*/}}"
+  dk_kind_args "$2" "$s" >/dev/null || return 1
   printf '%s' "$s"
 }
 dk_light_subs_ready() { # 子代理模式的前置（同 dk-task-new）；缺的一次列完

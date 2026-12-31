@@ -25,7 +25,7 @@ teardown() { teardown_project; }
   echo 'DK_LEADER_KIND="codex"' >> "$DK_ROOT/settings.env"
   run dk-leader pay 金流 --kind claude; [ "$status" -eq 0 ]
   # --name <產品>・<任務>：CLI 那側的 session 標題（kinds/claude.sh 的 kind_session_args）
-  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort low --permission-mode auto --add-dir '"$PROJECT"' --settings '"$DK_ROOT"'/hooks/claude-leader.settings.json --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
+  grep -q '^agent start leader-pay --kind claude --pane wC:p2 -- --model opus --effort medium --permission-mode auto --add-dir '"$PROJECT"' --settings '"$DK_ROOT"'/hooks/claude-leader.settings.json --name '"$(basename "$PROJECT")"'・金流$' "$HERDR_STUB_LOG"
 }
 
 @test "init skill asks for the leader kind" {
@@ -45,8 +45,8 @@ teardown() { teardown_project; }
   run bash -c '. "$DK_ROOT/lib/common.sh"; dk_settings 2>/dev/null; env | grep "^DK_REVIEW_TIER="'
   [ "$status" -eq 0 ]; [ "$output" = "DK_REVIEW_TIER=L" ]
 }
-@test "settings.env ships DK_REVIEW_TIER as the eighth key" {
-  grep -q '^DK_REVIEW_TIER=' "$DK_ROOT/settings.env"
+@test "settings.env 帶 DK_PROFILE" {
+  grep -q '^DK_PROFILE=' "$DK_ROOT/settings.env"
 }
 
 @test "並跑 AC2: DK_HOTSPOTS —— 本倉 settings.env 設熱點清單，seed 是空字串加一句註解" {

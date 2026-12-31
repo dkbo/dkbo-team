@@ -1,10 +1,6 @@
 ---
 name: it
 kind: claude
-tiers:
-  S: haiku/high
-  M: sonnet/medium
-  L: opus/low
 worktree: true
 group: dev
 mcp: []

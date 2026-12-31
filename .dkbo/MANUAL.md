@@ -38,14 +38,18 @@
 - 自動修 issue：`/dkbo-auto`，或直接說「開始自動修 issue」，見下方「自動佇列與待決清單」。
 - 多個產品一起管：`/dkbo-boss`（或說「開 BOSS」），見下方「BOSS 層」。
 - 實跑驗收 dkbo（改了版本、換了機器、懷疑哪裡壞了）：`/dkbo-verify`，見下方「實跑驗收」。
-- 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 取該 kind `KIND_DEFAULT_TIERS` 的 L 檔；`--kind` / `--model` / `--effort` 可逐次覆寫。
-- 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，人數與檔位照改動的等級，見下「審查分級」）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
+- 第二位領導：在任何 herdr shell 執行 `.dkbo/bin/dk-leader pay "金流"`。它的 kind 取 `DK_LEADER_KIND`，model/effort 照模型配法（見下）；`--kind` / `--model` / `--effort` 可逐次覆寫。
+- 模型配法（只管 claude）：`settings.env` 的 `DK_PROFILE`，兩種選一種，不分工作難易。`efficient`（效率版，預設）：領導與規劃 `opus/medium`、做事 `sonnet/medium`、審查（計畫、程式、總審）`opus/medium`。`economy`（經濟版）：全部 `sonnet/medium`。輕量路線也照它。
+  - 子代理模式的領導就是你開的那個對話，設定改不到，自己用 `/model` 選：效率版建議 opus/medium，經濟版建議 sonnet/medium。
+  - 想單獨改：一次性用 `--model`／`--effort`；某個角色固定改，在 `.dkbo/roles/<角色>.md` 加 `tiers:`。角色檔已有 `tiers:` 的（舊版改過的）照舊有效，刪掉那幾行就回到配法。舊設定 `DK_REVIEW_TIER="M"` 也照舊：審查改用做事那一種。
+  - codex、agy 沒有配法，照 `.dkbo/kinds/<kind>.sh` 的 `KIND_DEFAULT_TIERS`：做事 M、審查與領導 L。
+- 每波自動附審查：dev DONE 後領導派 1–3 位 reviewer（kind 依 `.dkbo/settings.env` 的 `DK_REVIEW_KINDS`，人數照改動的等級，見下「審查分級」）與 qa 並行；wave-close 會檢查裁定、每位 dev 的 report、`DK_TEST_CMD`，以及拿 worktree 的真實 git diff 比對本波的檔案所有權（沒人擁有的檔一律不放行），四道全過才關 pane 並在 worktree 內 commit 這一波。純文件波在 brief 審查欄寫 `skip: <理由>`。
 - 審查分級：`dk-tier [N | --task]` 看 diff 判 small／medium／heavy，印等級、理由、行數、程式檔數、危險類別；規則只有 `lib/tier.sh` 一份。
   - 行數只算程式的增＋刪，不算測試、文件、圖片、`changes/`、`.dkbo/tasks/`；改名算刪掉舊檔加上新檔。多 repo 各自算、加起來判一個等級。
   - small：130 行以內。heavy：碰到任一危險類別，或超過 400 行，或超過 20 個程式檔。其餘 medium。判不出來 exit 1，一律當 heavy。
   - 危險類別內建登入與權限、金流、資料庫 migration、刪除或覆蓋資料、併發與鎖、密鑰、CI 設定，看程式檔的路徑與增刪的行（註解也算，寧可多判）。專案自己的寫在 `settings.env` 的 `DK_RISK_PATHS`（空白分隔的 glob，`*` 會跨 `/`，多 repo 可加 `<名>:` 前綴）；沒有這個鍵就是沒有。只認進版控的那一份。
   - `dk-review` 與 `dk-brief-review` 都收 `--model M`、`--effort E`，兩種派工方式都有效；名單裡有一個 kind 不支援就一位都不派。`dk-brief-review --recheck` 續看同一位時不能換模型，只用在替補。
-  - `dk-review` 沒帶 `--tier` 就照等級派：small 一位 M 檔（`DK_REVIEW_MIN` 要更多就照它）；medium 照 `DK_REVIEW_KINDS` 與 `DK_REVIEW_TIER`；heavy 至少兩位，一位照驗收標準核對、一位專找漏洞，只設一個 kind 就派兩位同 kind。只有一波的任務一律 L 檔 high effort。帶了 `--tier` 就照指定的，等級只記錄。
+  - `dk-review` 沒帶 `--tier` 就照等級派：small 一位（`DK_REVIEW_MIN` 要更多就照它）；medium 照 `DK_REVIEW_KINDS`；heavy 至少兩位，一位照驗收標準核對、一位專找漏洞，只設一個 kind 就派兩位同 kind。模型照模型配法，不分等級。
   - 領導只能往上調：`dk-tier N --raise medium|heavy "<理由>"`，記 `tier-raise`；往下調 exit 2。
   - 等級記在 process 的 `tier N …` 行。`dk-metrics` 印每波的等級，`--all` 另有 `## 審查等級` 表（任務數、審查抓到的 Important、審後才發現的問題），少於 20 個任務標「樣本不足」，舊任務是「未記錄」。
   - 審查後只改了一般文件（`changes/*.md`、`README*`、`docs/` 裡的文字與圖片）記 `review-docs`，不用重審。測試、程式註解、會影響 AI 的文件（`SKILL.md`、`LEADER.md`、`PROTOCOL.md`、`ENTRY.md`、`AGENTS.md`、`CLAUDE.md`、`roles/`、`templates/`、`methods/`、`skills/`）照舊記 `review-drift`；混到一個就整個算 `review-drift`。
@@ -113,7 +117,7 @@
 - 限流：GitHub 對未登入的查詢每小時只給 60 次（同一個對外 IP 共用）。預設 120 秒查一次、一輪只查一次，被限流（403／429）就退避，不當成 CI 紅。
 
 ## PR 交付（收件分支只收 PR）
-遠端的長期分支只收 PR 時（例：`beta`），在 `settings.env` 寫 `DK_PR_BASE="beta"`。空字串（出廠值）＝不走這條路，行為照舊。設了之後 `dk-ship push` 一律 exit 2，改用 `dk-ship deliver`。**這條流程只用替身測過，尚未在真的 GitHub 上實跑。**
+遠端的長期分支只收 PR 時（例：`beta`），在 `settings.env` 寫 `DK_PR_BASE="beta"`。空字串（出廠值）＝不走這條路，行為照舊。設了之後 `dk-ship push` 一律 exit 2，改用 `dk-ship deliver`。`dk-ship deliver` 在真的 GitHub 上跑成過（2026-12-29，開 PR、等 CI、合併進 `beta`）；結案後自動交付（`auto-deliver`）還只用替身測過。
 - **收件分支**是 `DK_PR_BASE` 指的遠端分支。**工作分支**是主樹簽出、不是收件分支也不是遠端預設分支的分支，用 `git switch -c host/<名字>` 開一條。任務、雜務、紀錄照舊合併、commit 在工作分支上；**交付**是把它上面收件分支沒有的 commit，經一個 PR 合進收件分支，再拉回工作分支。
 - `dk-ship sync`：只拉不推，不需要原話。`git fetch` 後把收件分支併進工作分支，能快轉就快轉，否則一般合併；衝突就 `merge --abort`、exit 3、列出衝突檔；主樹有會被覆蓋的未 commit 改動也 exit 3、不動。進行中任務的未 commit 紀錄是常態：收件分支也改到同一個紀錄檔時，先把本機那幾個紀錄檔的改動 commit 進工作分支再合。`tasks/INDEX.md` 衝突時以共同祖先做三方比較、一列一列合（鍵是日期＋名稱）：只有一邊改過的列取改過的那邊，兩邊都改過取本機，各自新加的都留，撞鍵時兩列都留。`BACKLOG.md`、`decisions.md` 在 git 自己合得起來時照 git 的結果（刪列也照合）；合不起來時只自動合兩邊各自加的列，任一邊刪過或改過列就算衝突。其他檔的衝突一律算衝突。動主樹時持有 `.sessions/merge.lock`，和任務、雜務結案互斥。`dk-leader --run` 切 worktree 之前會先跑一次（失敗只警告、照樣開工）。
 - `dk-ship deliver ["<人的原話>"] [--allow <短 sha>,…] [--interval <秒>] [--max-min <分>]`：要有登入好的 `gh`。依序 `sync` → 沒有新 commit 就結束 → 私有字檢查 → 推工作分支（同名遠端分支）→ 開 PR（同來源已有開著的就沿用、更新內文）→ 背景監看。收件分支上有 `changes/README.md` 的專案，動到紀錄以外的檔就要附 `changes/` 小檔，PR 內文放小檔內容與任務名清單；沒有這個慣例的只放任務名清單。
@@ -223,7 +227,7 @@ DK_SETUP_CMD="pnpm install --frozen-lockfile --prefer-offline"
 `settings.env` 進版控、每台機器共用。某一台要不一樣（自己的電腦、VPS、雲端 session）就放一份 `.dkbo/settings.local.env`，只寫要改的行；沒有這個檔行為完全不變。範本在 `templates/settings.local.env`，`install.sh` 會把它加進 `.gitignore`。
 
 - 能設的鍵：`DK_RC`、`DK_LAYOUT`、`DK_TAB1_SLOTS`、`DK_LEADER_KIND`、`DK_REVIEW_KINDS`、`DK_REVIEW_TIMEOUT_MIN`、`DK_WAVE_TIMEOUT_MIN`、`DK_CTX_WARN`、`DK_TEST_CMD`、`DK_SETUP_CMD`（含 `_<名>`），兩個描述這台 GitHub 能力的鍵，以及 `DK_PRIVATE_WORDS`。
-- 不能設的：審查人數與檔位、員工 guard、關卡①、`DK_REPOS` 等其餘的鍵。那是專案的規矩，寫了會被略過並警告一次。
+- 不能設的：審查人數、模型配法、員工 guard、關卡①、`DK_REPOS` 等其餘的鍵。那是專案的規矩，寫了會被略過並警告一次。
 - `DK_GH`：`"auto"`（預設）照 `gh auth status` 判斷；`"api"` 是這台只有 `gh api` 能用（例如經過代理的雲端主機，`gh auth status` 會誤報沒登入），查 CI 與 `deliver` 都改走 REST（分不出留言解決了沒，有行內留言就停下來等人）；Claude Code 雲端沒寫時預設就是它；`"off"` 完全不用 `gh`，查 CI 改走 `curl`。
 - `DK_PUSH_MAIN="0"`：這台不能動遠端主分支，`dk-ship push` 與 `dk-ship deliver` 一開始就 exit 2。
 - `DK_PRIVATE_WORDS`：交付前要擋下的私有字，只能寫在這個檔（見「PR 交付」）。
@@ -283,7 +287,7 @@ dk-chore --fix <agent> "<一句>"           # 必改或測試紅：退回同一�
 dk-chore-close <agent>                    # 核對全過才合併
 ```
 
-- 做的人與審的人都預設 `sonnet/medium`（不是 claude 的 kind 用它的 S 檔）。`--kind`、`--model`、`--effort` 改做的人，`--review-kind`、`--review-model`、`--review-effort` 改審的人。`--light` 不能跟 `--tier`、`--cwd` 併用，不加 `--code` 也一樣是程式雜務。
+- 做的人與審的人照模型配法（`DK_PROFILE`；不是 claude 的 kind 用它的 S 檔）。`--kind`、`--model`、`--effort` 改做的人，`--review-kind`、`--review-model`、`--review-effort` 改審的人。`--light` 不能跟 `--tier`、`--cwd` 併用，不加 `--code` 也一樣是程式雜務。
 - 開頭就要有測試指令：`DK_TEST_CMD`（多 repo 加 `--repo <名>`，用那個 repo 的）是空的就不派。
 - 全部成立才合併：這一輪審查交了件、結論是必改 0 而且跟清單條數一致、要合併的就是審過的那個 commit（收尾時腳本自己乾淨接進主分支的那一筆不用重審）、測試真的跑過而且綠。審完又 commit、測試紅了再修，都要重審。`--skip-tests` 不能用；主分支上本來就紅的測試也照擋，改走 `/dkbo-plan`。
 - 碰到 `DK_RISK_PATHS` 就擋，開頭、派審查、收尾各查一次，帶 `--allow-risk` 也不放行，改走 `/dkbo-plan`。`--files` 寫得太寬、可能碰到也擋，寫窄一點再派。改到 `--files` 以外的檔只提醒並記錄。
@@ -333,7 +337,7 @@ stdout 是單行 JSON，exit 0；找不到任務 exit 1，用法錯 exit 2。它
 | `ENTRY.md` | 唯一入口，`dk-whoami` 認身分；領導要自己叫 skill 才啟動 |
 | `LEADER.md` / `PROTOCOL.md` | 領導共同規範 / 通訊協定與升報規則 |
 | `skills/` | `init`、`add-role`、`auto`（自動佇列）、`boss`（BOSS 層）、`verify`（實跑驗收），與 `brain`／`plan`／`run` 三篇階段規範 |
-| `roles/` | 角色檔（kind、S/M/L 三檔、職責） |
+| `roles/` | 角色檔（kind、職責；要固定模型才加 `tiers:`） |
 | `kinds/` | 各 AI CLI 的旗標對應；每個 kind 檔要實作 `kind_guard_args`（claude 回 `--settings <DK_ROOT>/hooks/claude-employee.settings.json`，codex、agy 回空字串）；`kind_leader_args` 給 `dk-leader` 起的領導用、一行一個參數（claude 回 `--settings` 與 `<DK_ROOT>/hooks/claude-leader.settings.json`，codex、agy 回空；沒有這支的自訂 kind 照常啟動、只是沒有清對話恢復）；claude 另有 `KIND_BLOCK_GRACE_SEC`（審批守望寬限秒數，其他 kind 不設，視為 0） |
 | `hooks/` | 員工 guard：`dk-guard`、`claude-employee.settings.json`、`LICENSE-mattpocock-skills`；領導的清對話恢復：`dk-session`、`claude-leader.settings.json` |
 | `agents/` | 子代理模式的員工定義檔 `dkbo-worker.md`（`install.sh` 連到 `.claude/agents/`） |

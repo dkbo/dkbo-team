@@ -188,7 +188,7 @@ load 28_brief_review
   run dk-brief-review --recheck --kinds codex; [ "$status" -eq 1 ]; [[ "$output" == *"--kinds claude"* ]]; refute_grep 'round 2' "$d/process.md"; refute_grep TASK "$d/messages.log"
 }
 @test "subworker fix2: 子代理模式一位都沒派出時不說 check herdr" {
-  sub_plan; sed -i 's/^  L: .*/  L: bogus\/medium/' "$DK_ROOT/roles/reviewer.md"
+  sub_plan; sed -i 's/^kind: claude/&\ntiers:\n  L: bogus\/medium/' "$DK_ROOT/roles/reviewer.md"
   run dk-brief-review --kinds claude; [ "$status" -eq 1 ]; [[ "$output" == *"no reviewer spawned"* ]]; [[ "$output" != *"check herdr"* ]]
 }
 
