@@ -2,6 +2,20 @@
 
 新條目寫進 `changes/<任務資料夾名>.md`（一個任務一個小檔，規則見 `changes/README.md`），不再往 `## Unreleased` 加；出版時用 `tools/changelog-release <版本> --tests <N>` 合成新版本節。
 
+## 0.25.0 — 2026-12-31
+
+- fix(dk-task-new): 大任務自動過關卡①時，可改範圍寫成資料夾（`src/store/**`）也會看裡面現有的檔名，有危險檔就停下並點名是哪一個；以前只看範圍的字面，寫成資料夾會直接放行。測試、文件與一般資料夾不受影響
+- fix(dk-msg): 寫給 `leader` 的先寫進 `messages.log` 再叫醒他，領導在忙就改背景等，寄件人不陪等；以前領導在 turn 裡看 log、寄件人等他閒，兩邊會互等幾分鐘。叫不醒領導時另記一行 `[UNDELIVERED]`，不再回非零
+- feat(settings): 效率版的領導與規劃用 opus/medium（原本大任務是 opus/low）；做事 sonnet/medium、審查 opus/medium 不變。特難與極難兩題只換領導實測，修到同一標準後合計：opus/medium 83.5 分、27.5 美元，opus/low 105.4 分、34.7 美元，sonnet/medium 118.5 分、28.0 美元。每種只跑一次，差距大半來自計畫拆一波或兩波，品質看不出差別。
+- test(boss): 測試收尾等背景程式停手才刪資料夾，免得 CI 偶爾全部通過卻整檔算紅
+- feat(settings): 模型只留兩種配法，`settings.env` 的 `DK_PROFILE` 選一個，不分工作難易、不再用 haiku。`efficient`（效率版，預設）：領導與規劃 opus/medium、做事 sonnet/medium、計畫審查與程式審查與總審 opus/medium；`economy`（經濟版）：全部 sonnet/medium。輕量路線也照它
+- 移除（settings）：出廠角色檔的 `tiers:` 三檔、`DK_REVIEW_TIER` 這個設定，總審不再另外拉到 high。文件不再教人選檔位；波次表的難度欄只看份量，不決定模型
+- 升級（模型配法）：沒加 `DK_PROFILE` 就是效率版，審查會比以前貴一點，要省就加 `DK_PROFILE="economy"`。角色檔自己留著 `tiers:` 的、`DK_REVIEW_TIER="M"`、`--model` 與 `--effort` 都照舊有效；codex、agy 不受影響
+- docs(readme): 中英 README 照現況改寫：開頭講定位與兩種派工方式，安裝與「三種開始方式」移到最前面，skill 表獨立出來；補上怎麼選派工方式、`dk-detect`、`DK_PROFILE` 管不到子代理領導，並說明首頁是 `beta`、正式版要看 `master`
+- docs(manual): `dk-ship deliver` 改成已在真的 GitHub 上跑成（自動交付還沒）；`SUBAGENTS.md` 的整枝評議不再寫固定 high
+- docs(readme): 看進度的指令改成 `dk-resume <任務>` 與 `dk-queue`；原本寫的 `dk-status` 不帶 `--json` 會直接報錯
+- 測試：2254 bats（+9；無小檔測試明細）
+
 ## 0.24.0 — 2026-12-29
 
 - chore(settings): `.claude/settings.json` 加上只讀指令的允許清單（計畫檢查、`dk-kind`、`dk-whoami`、看 herdr 員工畫面、查雲端 session 狀態），在本倉開發時少按幾次允許；會寫入、推送、合併的指令照舊要問。
