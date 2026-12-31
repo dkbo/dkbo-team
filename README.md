@@ -8,7 +8,7 @@
 - **裝好就能用，也都能改**：附一份預設配置；角色、模型、測試指令、危險路徑都是 `.dkbo/` 裡的文字檔。
 - **不怕忘記**：所有記憶都是小型 markdown，領導失憶可一鍵恢復。整個套件就是一個可攜目錄 `.dkbo/`，複製進任何 git 專案即可用。
 
-- 目前版本：`.dkbo/VERSION`（0.24.0），變更紀錄見 [CHANGELOG.md](CHANGELOG.md)
+- 目前版本：`.dkbo/VERSION`（0.25.0），變更紀錄見 [CHANGELOG.md](CHANGELOG.md)
 - Repo：https://github.com/dkbo/dkbo-team
 - 首頁顯示的是開發中的 `beta` 分支，可能比裝到的正式版新：正式版的說明看 [`master` 的 README](https://github.com/dkbo/dkbo-team/blob/master/README.md)，還沒發版的改動列在 [changes/](https://github.com/dkbo/dkbo-team/tree/beta/changes)
 - 安裝、更新與疑難排解的完整手冊：**[.dkbo/MANUAL.md](.dkbo/MANUAL.md)**

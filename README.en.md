@@ -8,7 +8,7 @@ A development team kit for people who build with AI, for anything from a small f
 - **Works out of the box, and everything can be changed.** It ships with a default configuration; roles, models, test commands and risky paths are text files in `.dkbo/`.
 - **It does not forget.** Every piece of memory is a small markdown file, so a leader that loses its context recovers with one command. The whole kit is one portable directory, `.dkbo/`: copy it into any git project and it works.
 
-- Current version: `.dkbo/VERSION` (0.24.0); history in [CHANGELOG.md](CHANGELOG.md)
+- Current version: `.dkbo/VERSION` (0.25.0); history in [CHANGELOG.md](CHANGELOG.md)
 - Repo: https://github.com/dkbo/dkbo-team
 - The repository front page shows the development branch, `beta`, which can be ahead of the release you install. For the release, read the [README on `master`](https://github.com/dkbo/dkbo-team/blob/master/README.en.md); unreleased changes are listed in [changes/](https://github.com/dkbo/dkbo-team/tree/beta/changes) (Chinese)
 - Full install, update and troubleshooting manual: **[.dkbo/MANUAL.md](.dkbo/MANUAL.md)** (Traditional Chinese)
