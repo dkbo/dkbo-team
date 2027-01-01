@@ -1,0 +1,2 @@
+- docs(readme): 加「適合誰、要花多少」（跟單獨用 Claude Code 的對照，含 dkbo 比較貴的結果）與「安全試用」步驟，中英同步；說明只用 Claude Code 就能跑。
+- test: 38_status 的 workers 測試每年 1 月 1 日會紅（把當天的任務也當成舊日期那一筆排掉），改成比對完整日期。

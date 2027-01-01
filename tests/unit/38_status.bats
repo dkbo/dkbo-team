@@ -381,6 +381,6 @@ SUMMARY_KEYS='["branch","close_result","closed_at","counts","created_at","curren
 @test "subworker AC8: 任務摘要的 workers：凍結值照印；舊任務沒有這個鍵、或不認得的值＝panes" {
   sed -i '/^DK_TASK_WORKERS=/d' "$b/.task.env"; [ "$(detail beta '.task.workers')" = '"panes"' ]
   echo 'DK_TASK_WORKERS="subagents"' >> "$b/.task.env"; [ "$(detail beta '.task.workers')" = '"subagents"' ]
-  [ "$(dk-status --json | jq -r '.tasks[] | select(.dir | endswith("-01-01-beta") | not) | select(.short == "beta") | .workers')" = subagents ]
+  [ "$(dk-status --json | jq -r '.tasks[] | select(.dir | . != "2026-01-01-beta") | select(.short == "beta") | .workers')" = subagents ]
   sed -i 's/^DK_TASK_WORKERS=.*/DK_TASK_WORKERS="x"/' "$b/.task.env"; [ "$(detail beta '.task.workers')" = '"panes"' ]
 }

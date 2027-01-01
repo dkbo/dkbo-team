@@ -2,7 +2,7 @@
 
 [繁體中文](README.md) · **English**
 
-A development team kit for people who build with AI, for anything from a small fix to a large feature. You state the request; a leader (Claude Code) writes the plan, splits the work, dispatches AI workers, has the result reviewed, runs the tests and merges. It can wait for your approval at each gate, or, in the auto queue, run all the way to the merge once you say so (risky paths still stop and ask).
+A development team kit for people who build with AI. You state the request; a leader (Claude Code) writes the plan, splits the work, dispatches AI workers, has the result reviewed, runs the tests and merges. It can wait for your approval at each gate, or, in the auto queue, run all the way to the merge once you say so (risky paths still stop and ask).
 
 - **Runs locally, and can go to the cloud.** Workers are Claude Code subagents, so there is nothing extra to install. If you want to see every worker's screen, install herdr and use panes.
 - **Works out of the box, and everything can be changed.** It ships with a default configuration; roles, models, test commands and risky paths are text files in `.dkbo/`.
@@ -13,9 +13,47 @@ A development team kit for people who build with AI, for anything from a small f
 - The repository front page shows the development branch, `beta`, which can be ahead of the release you install. For the release, read the [README on `master`](https://github.com/dkbo/dkbo-team/blob/master/README.en.md); unreleased changes are listed in [changes/](https://github.com/dkbo/dkbo-team/tree/beta/changes) (Chinese)
 - Full install, update and troubleshooting manual: **[.dkbo/MANUAL.md](.dkbo/MANUAL.md)** (Traditional Chinese)
 
+## Who it is for, and what it costs
+
+**The short version: if a feature fits in one conversation, plain Claude Code is better value.** What dkbo charges extra for is a plan, divided work, review by someone other than the author, and the option to walk away while it carries on.
+
+Our own comparison (2027-01-01, the dkbo release of that day, efficient profile, subagents): the same request went to dkbo and to plain Claude Code without dkbo. Both tasks change an existing project of about 50 files. Every result was checked against one list, and whatever failed was fixed until everything passed.
+
+| Task | Setup | First pass | Items missed | Total once everything passed |
+|---|---|---|---|---|
+| Hard: partial returns plus 4 bugs described only by symptom (38 items) | dkbo (2 runs) | 32 min, $11.1 | 3, 4 | 48 min, $15.2 |
+| | Plain, Opus medium (2 runs) | 6 min, $1.6 | 5, 5 | 9 min, $2.4 |
+| | Plain, Sonnet medium (2 runs) | 4 min, $0.7 | 7, 7 | 8 min, $1.2 |
+| Extreme: one shop becomes many branches, with a way back to the old version (36 items) | dkbo (1 run) | 44 min, $13.7 | 2 | 54 min, $15.6 |
+| | Plain, Opus medium (2 runs) | 9 min, $2.4 | 3, 3 | 12 min, $3.1 |
+| | Plain, Sonnet medium (2 runs) | 8 min, $1.2 | 5, 4 | 14 min, $1.8 |
+
+- **Time and cost:** in total dkbo took about 5 times as long and cost about 5 times as much as plain Opus. Times and costs are averages; costs are converted at API prices.
+- **Quality:** dkbo missed slightly less on the first pass, but only by an item or two, and all of them were small. With plain Sonnet, 3 of 4 runs had a mistake that had to be fixed before merging, such as a wrong return interface or a closed month's report changing. We found none of that kind with dkbo or plain Opus (dkbo's result for the extreme task was not kept, so the closed-month check could not be repeated on it).
+- **Not tested:** features that take days and do not fit in one conversation, and working through many items overnight. That is what dkbo is designed for, but we have no numbers yet showing it does better there.
+- **Very small sample:** two tasks, 1 or 2 runs each. Re-running dkbo on the same task moved its total from $11.9 to $18.5. Part of the list was added after looking at earlier dkbo results. Read this as an order of magnitude, not an exact ratio.
+
+| Your situation | Suggestion |
+|---|---|
+| A line or two, or a feature that fits in one conversation | Use Claude Code directly; if you worry about gaps, have a second conversation review it |
+| A small change, but you want a record and a second reviewer before the merge | dkbo's light route: one worker, one reviewer, no written plan |
+| A feature too big for one conversation, that needs dividing up or a plan you approve first | Worth trying dkbo; expect $10 to $20 or more per task |
+| A list of items you want done while you are away | Worth trying `/dkbo-auto`, starting with a few small ones |
+| No automated tests, a tight quota, or changes you cannot read yourself | Do not use it yet, and do not turn on automatic merging |
+
+**Claude Code alone is enough.** Codex, agy and herdr are optional; the full process works without them.
+
+### Try it safely
+
+1. **Start with a test project.** Use something disposable or a copy of the real project, with tests that run. Install it as described in "Quick start" below, then run `/dkbo-init`.
+2. **Leave automatic start and merge off.** When `/dkbo-init` asks whether low-risk items may run automatically, answer no (the default). Keep a task's finish mode at `等人` (wait for me, the default), so it stops for you before merging.
+3. **Work on a trial branch.** The light route merges into your current local branch without asking once the review and tests pass, so do not try it while on `main`. It does not push unless you say so.
+4. **Look before you allow more.** Run one small and one medium item, check the changes with `git diff`, read the decisions it made for you in `report.md`, and look at how much quota it used.
+5. **Open up step by step.** Move to a real project only when you are satisfied, with the main branch protected on GitHub (PR and green CI required). Then set `DK_GATE1_AUTO="1"`, and only after that say "做到合併" (run through to the merge). If the project handles logins, payments or deletion, list those paths in `DK_RISK_PATHS` first.
+
 ## Quick start
 
-Prerequisites: git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo. If you want one window per worker, also install herdr ≥ 0.9.0 and open Claude Code in one of its panes (the version is enforced by every dk-* command and by `install.sh`: older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test). Without it dkbo uses subagents and needs no extra setup (see "Dispatch mode").
+Prerequisites: git >= 2.17, jq >= 1.5, bash 3.2+ (the version macOS ships is enough; `flock` is a soft dependency and its absence degrades to unlocked writes), and at least one of the three AI CLIs (`claude`, `codex`, `agy`; `claude` alone is enough). Which one drives the leader is set by `DK_LEADER_KIND` (default `claude`); the rest serve as workers and second/third opinions. The target project must be a clean git repo. If you want one window per worker, also install herdr ≥ 0.9.0 and open Claude Code in one of its panes (the version is enforced by every dk-* command and by `install.sh`: older refuses to run, newer than the verified 0.9.x prints a one-off nudge to run the integration test). Without it dkbo uses subagents and needs no extra setup (see "Dispatch mode").
 
 Paste this into a Claude Code session opened at the project root. It installs the latest official release:
 
@@ -50,7 +88,7 @@ All skills:
 
 ## Why
 
-A single agent working on a medium-sized feature hits three walls: it forgets things once its context fills up, it confirms its own mistakes without a second opinion, and it steps on files that belong to someone else. dkbo answers with three mechanisms:
+Once a feature no longer fits in one conversation, a single agent tends to hit three walls: it forgets things once its context fills up, it confirms its own mistakes without a second opinion, and it steps on files that belong to someone else. dkbo answers with three mechanisms:
 
 - **Memory lives on disk.** Everything about a task (brief, process log, each worker's state and report, the message log) is a file. For a claude leader started by `dk-leader`, just type `/clear`: it restores its own progress and carries on (in any other session, invoke `/dkbo-run` afterwards; its first step is `dk-resume`). Once the conversation reaches `DK_CTX_WARN` tokens (`"0"` or no key means no reminder) you are told it is a good time to clear. A dead worker is re-spawned with `--resume`.
 - **A multi-model review gate on every wave.** When a wave's implementation is done the leader dispatches one to three read-only reviewers, optionally of different kinds. `dk-wave-close` refuses until a verdict is recorded, every dev report has a filled test section, the project's test command passes, and the real diff stays inside the wave's declared ownership.
